@@ -23,6 +23,8 @@ class Job(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     kind: Mapped[str]  # check, preview, clean_up, deliver or sign_in
     subject: Mapped[UUID | None]
+    # The login that it uses. Jobs of one group are done one at a time, see queue.take.
+    group: Mapped[UUID | None]
     run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     urgent: Mapped[bool] = mapped_column(default=False, server_default="false")  # someone is waiting for it
     # Set while a checker is working on it. `taken_by` is new each time, so a checker that was

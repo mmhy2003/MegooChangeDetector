@@ -15,8 +15,11 @@ class Alert(Base):
     __table_args__ = (UniqueConstraint("watch_id", "problem_since", name="alert_once_per_problem"),)
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    kind: Mapped[str]  # change or problem
-    watch_id: Mapped[UUID] = mapped_column(ForeignKey("watch.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str]  # change, problem or sign_in
+    watch_id: Mapped[UUID | None] = mapped_column(ForeignKey("watch.id", ondelete="CASCADE"), index=True)
+    login_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("login.id", ondelete="CASCADE", name="alert_login"), index=True
+    )
     change_id: Mapped[UUID | None] = mapped_column(ForeignKey("change.id", ondelete="CASCADE"), unique=True)
     problem_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     title: Mapped[str]

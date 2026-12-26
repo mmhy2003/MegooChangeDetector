@@ -91,7 +91,7 @@ class Telegram:
             raise GaveUp(NOT_CONNECTED, by_user=True)
         token = read_token(bot)
         address = _address(alert, watch, account.app_address if account else None)
-        buttons = keyboard(watch) if alert.kind == "change" and watch else _see(address)
+        buttons = keyboard(watch) if alert.kind == "change" and watch else _open(address, alert.kind)
         try:
             await self._write(token, bot.chat, _text(alert), buttons)
         except Refused as error:
@@ -201,14 +201,15 @@ def without_addresses(buttons: Keyboard | None) -> Keyboard:
     return [row for row in rows if row]
 
 
-def _see(address: str | None) -> Keyboard | None:
-    return [[{"text": "See the watch", "url": address}]] if address else None
+def _open(address: str | None, kind: str) -> Keyboard | None:
+    label = "Sign in" if kind == "sign_in" else "See the watch"
+    return [[{"text": label, "url": address}]] if address else None
 
 
 def _address(alert: Alert, watch: Watch | None, app_address: str | None) -> str | None:
     if alert.kind == "change":
         return watch and watch.url
-    return f"{app_address}{alert.path}" if alert.kind == "problem" and app_address else None
+    return f"{app_address}{alert.path}" if alert.kind in ("problem", "sign_in") and app_address else None
 
 
 def _text(alert: Alert, address: str | None = None) -> str:

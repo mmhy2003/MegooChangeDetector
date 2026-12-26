@@ -1,21 +1,33 @@
 import asyncio
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 
+from playwright.async_api import Page
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.clock import Clock
 from app.events import tell
 from app.jobs import queue
 from app.jobs.models import Job
+from app.logins import service as logins
+from app.logins.visits import SignedOut, Visited, access, keep, visit
 from app.pages.browser import Chrome
-from app.pages.elements import pickable
+from app.pages.elements import Element, pickable
 from app.pages.loading import PageError, open_page
 from app.pages.models import Preview
-from app.pages.reading import read
+from app.pages.reading import Snapshot, read
 from app.pictures import store
 
 LIMIT = 75  # seconds. Someone is waiting
+LIMIT_WITH_LOGIN = 110
 MOST_TRIES = 2
+
+
+@dataclass(frozen=True)
+class _Found:
+    snapshot: Snapshot
+    height: int
+    elements: list[Element]
+    needs_login: bool
 
 
 class Previews:
@@ -32,35 +44,57 @@ class Previews:
             if preview is None:
                 await queue.finish(db, job)
                 return
-        found, problem = None, None
+            login = await access(db, preview.login_id) if preview.login_id else None
+        signed_out, visited = False, None
         try:
             if job.tries > MOST_TRIES:
                 raise PageError("browser_stopped")
-            async with (
-                asyncio.timeout(LIMIT),
-                open_page(await self.chrome.browser(), preview.url, quickly=False) as page,
-            ):
-                snapshot = await read(page, [None], picture=True)
-                height = snapshot.readings[0].box[3]
-                found = snapshot, height, await pickable(page)
+            if preview.login_id and login is None:
+                raise SignedOut
+            async with asyncio.timeout(LIMIT_WITH_LOGIN if login else LIMIT):
+                if login:
+                    browser = await self.chrome.browser()
+                    # Always make sure: nobody wants to pick something on a page for strangers.
+                    visited = await visit(browser, login, preview.url, _look, matters=lambda _: True)
+                else:
+                    async with open_page(await self.chrome.browser(), preview.url, quickly=False) as page:
+                        visited = Visited(await _look(page), None)
+            result = visited.found
         except TimeoutError:
-            problem = PageError("too_slow")
+            result = PageError("too_slow")
+        except SignedOut:
+            result, signed_out = PageError("signed_out"), True
         except PageError as error:
-            problem = error
+            result = error
 
         async with self.sessions.begin() as db:
             if not await queue.finish(db, job):
                 return
+            if login and signed_out:
+                # Without an alert: the user is looking at it.
+                await logins.signed_out(db, login.id, login.version, self.clock(), channels={})
+            elif login and visited:
+                await keep(db, login, visited.session)
             preview = await db.get(Preview, preview.id)
+            if preview is None:
+                return  # its login was deleted
             await tell(db, "preview", preview.id)
-            if problem:
+            if isinstance(result, PageError):
                 preview.state = "failed"
-                preview.problem, preview.problem_detail = problem.code, problem.detail
+                preview.problem, preview.problem_detail = result.code, result.detail
+                preview.needs_login = login is None and result.detail in ("401", "403")
                 return
-            snapshot, height, elements = found
+            snapshot = result.snapshot
             picture = await store.save(db, snapshot.picture, snapshot.picture_size, {}, self.clock())
             preview.state, preview.title, preview.picture_id = "ready", snapshot.title, picture.id
             preview.width, preview.height = snapshot.picture_size
-            preview.shortened = height > picture.height
+            preview.shortened = result.height > picture.height
             preview.text_shortened = snapshot.shortened
-            preview.elements = [asdict(e) for e in elements]
+            preview.elements = [asdict(e) for e in result.elements]
+            preview.needs_login = login is None and result.needs_login
+
+
+async def _look(page: Page) -> _Found:
+    snapshot = await read(page, [None], picture=True)
+    needs_login = await page.locator("input[type=password]:visible").count() > 0
+    return _Found(snapshot, snapshot.readings[0].box[3], await pickable(page), needs_login)

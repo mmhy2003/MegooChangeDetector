@@ -4,12 +4,13 @@ from pathlib import Path
 import pytest
 
 from app.checks.problems import PROBLEMS, explain
-from app.pages import browser, loading
+from app.logins import visits
+from app.pages import browser, loading, preview
 
 
 def test_every_code_has_wording():
     used = set()
-    for module in (browser, loading):
+    for module in (browser, loading, preview, visits):
         used |= set(re.findall(r'PageError\(\s*"(\w+)"', Path(module.__file__).read_text()))
     assert used | {"area_missing"} == set(PROBLEMS)
 

@@ -119,3 +119,48 @@ async def test_a_job_that_was_put_back_starts_over(db, take, clock):
     assert await queue.put_back(db, job, clock())
     await db.commit()
     assert (await take()).tries == 1
+
+
+async def test_jobs_of_one_group_are_done_one_at_a_time(db, take, clock, sessions):
+    """Two checks with the same login could overwrite each other's renewed session."""
+    shop, portal = uuid4(), uuid4()
+    for group in (shop, shop, shop, portal, None, None):
+        await queue.put(db, "check", uuid4(), clock(), group=group)
+    await db.commit()
+    taken = [job for job in await asyncio.gather(*(take() for _ in range(6))) if job]
+    assert sorted(str(job.group) for job in taken) == sorted(map(str, (shop, portal, None, None)))
+    (first,) = [job for job in taken if job.group == shop]
+    assert await take() is None
+    async with sessions.begin() as other:
+        await queue.finish(other, first)
+    assert (await take()).group == shop
+
+
+async def test_a_group_goes_on_after_its_worker_stopped(db, take, clock):
+    group = uuid4()
+    for _ in range(2):
+        await queue.put(db, "check", uuid4(), clock(), group=group)
+    await db.commit()
+    assert await take()
+    clock.advance(minutes=3)
+    assert await take()
+
+
+async def test_nobody_checks_while_the_user_signs_in(db, take, clock, sessions):
+    group = uuid4()
+    await queue.put(db, "check", uuid4(), clock(), group=group)
+    await queue.put(db, "sign_in", group, clock(), group=group)
+    await db.commit()
+    async with sessions.begin() as other:
+        assert await queue.take(other, clock(), queue.SIGN_INS)
+    assert await take() is None
+
+
+async def test_the_user_does_not_wait_for_a_check(db, take, clock, sessions):
+    group = uuid4()
+    await queue.put(db, "check", uuid4(), clock(), group=group)
+    await queue.put(db, "sign_in", group, clock(), group=group)
+    await db.commit()
+    assert await take()
+    async with sessions.begin() as other:
+        assert await queue.take(other, clock(), queue.SIGN_INS)

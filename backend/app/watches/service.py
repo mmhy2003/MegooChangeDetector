@@ -64,11 +64,13 @@ async def _check_login(db: AsyncSession, id: UUID | None) -> None:
 
 async def schedule(db: AsyncSession, watch: Watch, run_at: datetime, *, urgent: bool = False) -> None:
     """Plans the next check. A watch that is paused, or whose login isn't signed in, waits without one."""
-    login = await db.get(Login, watch.login_id) if watch.login_id else None
+    # Locked, so that signing in at the same moment either sees this watch, or is seen here.
+    lock = {"with_for_update": {"read": True}, "populate_existing": True}
+    login = await db.get(Login, watch.login_id, **lock) if watch.login_id else None
     if watch.paused or (login is not None and login.state != "ready"):
         await queue.remove(db, "check", watch.id)
     else:
-        await queue.put(db, "check", watch.id, run_at, urgent=urgent)
+        await queue.put(db, "check", watch.id, run_at, urgent=urgent, group=watch.login_id)
 
 
 async def create(db: AsyncSession, new: WatchIn, now: datetime) -> Watch:

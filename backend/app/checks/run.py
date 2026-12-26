@@ -2,6 +2,7 @@ import asyncio
 from dataclasses import dataclass, replace
 from uuid import UUID
 
+from playwright.async_api import Page
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.account.service import get_account
@@ -14,14 +15,18 @@ from app.clock import Clock
 from app.events import tell
 from app.jobs import queue
 from app.jobs.models import Job
+from app.logins import service as logins
+from app.logins.sessions import Session
+from app.logins.visits import Access, SignedOut, access, keep, visit
 from app.pages.browser import Chrome
-from app.pages.loading import PageError, open_page
+from app.pages.loading import PageError, go, open_page
 from app.pages.reading import Snapshot, Target, read
 from app.pictures import store
 from app.watches.models import Watch
 from app.watches.schedule import Schedule, next_check
 
 LIMIT = 90  # seconds for one check
+LIMIT_WITH_LOGIN = 150  # it may have to make sure that it was signed in, and twice
 MOST_TRIES = 3  # before something that goes wrong on our side is shown as a problem
 
 
@@ -37,6 +42,7 @@ class _Watch:
     areas: list[AreaBefore]
     targets: list[Target]
     has_picture: bool
+    login: Access | None
 
 
 @dataclass(frozen=True)
@@ -44,6 +50,16 @@ class _Result:
     snapshot: Snapshot
     decision: Decision
     quickly: bool | None
+
+
+@dataclass(frozen=True)
+class _Outcome:
+    """What a check found. Exactly one of the first three."""
+
+    result: _Result | None = None
+    problem: PageError | None = None
+    signed_out: bool = False
+    session: Session | None = None  # to keep, because the site has renewed it
 
 
 class Checks:
@@ -65,20 +81,25 @@ class Checks:
         watch = await self._load(job)
         if watch is None:
             return
-        outcome: _Result | PageError
         try:
             if job.tries > MOST_TRIES:
                 raise PageError("browser_stopped")  # nobody ever got to the end of this check
-            async with asyncio.timeout(LIMIT):
-                outcome = await self._look(watch)
+            if watch.login:
+                async with asyncio.timeout(LIMIT_WITH_LOGIN):
+                    outcome = await self._look_with_login(watch)
+            else:
+                async with asyncio.timeout(LIMIT):
+                    outcome = _Outcome(await self._look(watch))
         except TimeoutError:
-            outcome = PageError("too_slow")
+            outcome = _Outcome(problem=PageError("too_slow"))
+        except SignedOut:
+            outcome = _Outcome(signed_out=True)
         except PageError as error:
             if error.code == "browser_stopped" and job.tries < MOST_TRIES:
                 async with self.sessions.begin() as db:
                     await queue.retry(db, job, self.clock())
                 return
-            outcome = error
+            outcome = _Outcome(problem=error)
         await self._save(job, watch, outcome)
 
     async def _load(self, job: Job) -> _Watch | None:
@@ -86,6 +107,10 @@ class Checks:
             watch = await db.get(Watch, job.subject)
             if watch is None or watch.paused:
                 await queue.finish(db, job)
+                return None
+            login = await access(db, watch.login_id) if watch.login_id else None
+            if watch.login_id and login is None:
+                await queue.finish(db, job)  # it goes on when the user has signed in
                 return None
             await tell(db, "watch", watch.id)  # it's being checked
             automatic = watch.loading == "automatic"
@@ -98,6 +123,7 @@ class Checks:
                 areas=[AreaBefore(a.id, a.name, a.text, a.may_disappear) for a in watch.areas],
                 targets=[Target(a.selector, a.exact) for a in watch.areas],
                 has_picture=watch.picture_id is not None,
+                login=login,
             )
 
     # Looking at the page
@@ -168,6 +194,27 @@ class Checks:
         )
         return replace(result, snapshot=pictured)
 
+    async def _look_with_login(self, watch: _Watch) -> _Outcome:
+        """In one browser window from start to end, because some sites renew the session on every page."""
+
+        async def look(page: Page) -> _Result:
+            known = [area.text for area in watch.areas]
+            snapshot = await read(page, watch.targets, picture=True, known=known)
+            decision = decide(watch.areas, snapshot.readings)
+            if decision.look_again:
+                await go(page, watch.url, LIMIT)
+                snapshot = await read(page, watch.targets, picture=True, known=known)
+                decision = decide(watch.areas, snapshot.readings)
+            return _Result(snapshot, decision, None)
+
+        def matters(result: _Result) -> bool:
+            return bool(result.decision.new_texts or result.decision.missing)
+
+        visited = await visit(await self.chrome.browser(), watch.login, watch.url, look, matters)
+        if isinstance(visited.found, PageError):
+            return _Outcome(problem=visited.found, session=visited.session)
+        return _Outcome(visited.found, session=visited.session)
+
     async def _visit(self, watch: _Watch, quickly: bool) -> Snapshot:
         async with open_page(await self.chrome.browser(), watch.url, quickly) as page:
             known = [area.text for area in watch.areas]
@@ -175,13 +222,21 @@ class Checks:
 
     # Saving
 
-    async def _save(self, job: Job, before: _Watch, outcome: _Result | PageError) -> None:
+    async def _save(self, job: Job, before: _Watch, outcome: _Outcome) -> None:
         unused_picture = None
         async with self.sessions() as db, db.begin() as transaction:
             watch = await db.get(Watch, before.id, with_for_update=True)
+            # What the site renewed is worth keeping, whatever has happened to the watch.
+            if before.login:
+                await keep(db, before.login, outcome.session)
             if watch is None or watch.paused or watch.version != before.version:
                 return  # it was edited, paused or deleted meanwhile
             now = self.clock()
+            if outcome.signed_out:
+                login = before.login
+                if not await logins.signed_out(db, login.id, login.version, now, self.channels):
+                    await queue.put_back(db, job, now)  # the user has signed in just now
+                return
             account = await get_account(db)
             schedule = Schedule(watch.every_minutes, watch.active_from, watch.active_to, watch.active_days)
             next_time = next_check(now, schedule, account.timezone if account else "UTC")
@@ -189,11 +244,11 @@ class Checks:
                 await transaction.rollback()  # another checker has it by now
                 return
             watch.last_checked_at = now
-            if isinstance(outcome, PageError):
+            if outcome.problem:
                 watch.missing_areas = []
-                self._set_problem(watch, outcome.code, outcome.detail)
+                self._set_problem(watch, outcome.problem.code, outcome.problem.detail)
             else:
-                unused_picture = await self._save_result(db, watch, before, outcome)
+                unused_picture = await self._save_result(db, watch, before, outcome.result)
             await alert_about_problem(db, watch, now, self.channels)
             await tell(db, "watch", watch.id)
         if unused_picture:

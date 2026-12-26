@@ -1,6 +1,6 @@
 """When to alert. Called in the transaction that saves the reason for it."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Literal
 from uuid import UUID, uuid4
@@ -15,6 +15,7 @@ from app.alerts.models import Alert, Delivery
 from app.changes.models import Change
 from app.checks.problems import explain
 from app.jobs import queue
+from app.logins.models import Login
 from app.watches.models import Watch
 
 SERIOUS = 3  # failed checks in a row
@@ -29,7 +30,7 @@ async def alert_about_change(
     alert.watch_id, alert.title, alert.created_at = watch.id, watch.name, now
     db.add(alert)
     await db.flush()
-    await _send_out(db, watch, alert.id, now, channels)
+    await _send_out(db, [watch], alert.id, now, channels)
 
 
 async def alert_about_problem(db: AsyncSession, watch: Watch, now: datetime, channels: Channels) -> None:
@@ -51,18 +52,46 @@ async def alert_about_problem(db: AsyncSession, watch: Watch, now: datetime, cha
         alert.on_conflict_do_nothing(constraint="alert_once_per_problem").returning(Alert.id)
     )
     if new:
-        await _send_out(db, watch, new, now, channels)
+        await _send_out(db, [watch], new, now, channels)
 
 
-async def _send_out(db: AsyncSession, watch: Watch, alert: UUID, now: datetime, channels: Channels) -> None:
+def waiting(watches: Sequence[Watch]) -> str:
+    """How many watches wait for the user to sign in, in words. "" if none does."""
+    count = sum(not watch.paused for watch in watches)
+    if count == 0:
+        return ""
+    who = "1 watch waits" if count == 1 else f"{count} watches wait"
+    return f"{who} until you sign in again."
+
+
+async def alert_about_login(
+    db: AsyncSession, login: Login, watches: Sequence[Watch], now: datetime, channels: Channels
+) -> None:
+    body = f"Signed you out. {waiting(watches)}".strip()
+    alert = Alert(id=uuid4(), kind="sign_in", login_id=login.id, title=login.name, body=body, created_at=now)
+    alert.path = f"/logins/{login.id}/sign-in"
+    db.add(alert)
+    await db.flush()
+    await _send_out(db, watches, alert.id, now, channels, always=True)
+
+
+async def _send_out(
+    db: AsyncSession,
+    watches: Sequence[Watch],
+    alert: UUID,
+    now: datetime,
+    channels: Channels,
+    always: bool = False,
+) -> None:
+    """`always`: also through the channels that are on in Settings, whatever the watches want."""
     account = await get_account(db)
     if account is None:
         return
     for name, channel in channels.items():
-        # The watch's own choice, or else what's in Settings.
-        choice = getattr(watch, name)
-        wanted = getattr(account, f"{name}_on") if choice is None else choice
-        if wanted and await channel.is_ready(db):
+        usual = getattr(account, f"{name}_on")
+        # Each watch's own choice, or else what's in Settings.
+        choices = [usual if getattr(watch, name) is None else getattr(watch, name) for watch in watches]
+        if (any(choices) or (always and usual)) and await channel.is_ready(db):
             delivery = Delivery(id=uuid4(), alert_id=alert, channel=name)
             db.add(delivery)
             await queue.put(db, "deliver", delivery.id, now)

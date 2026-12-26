@@ -69,7 +69,8 @@ async def open_browser(id: UUID, body: BrowserIn, request: Request, db: Db) -> N
         await queue.remove(db, "sign_in", other.id)
         await bridge.close(other.id)
     if not bridge.is_open(id):  # or else the user has come back to it
-        await queue.put(db, "sign_in", login.id, request.app.state.clock(), urgent=True)
+        now = request.app.state.clock()
+        await queue.put(db, "sign_in", login.id, now, urgent=True, group=login.id)
 
 
 @router.delete("/logins/{id}/browser", status_code=204)

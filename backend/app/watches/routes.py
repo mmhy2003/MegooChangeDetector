@@ -26,6 +26,8 @@ async def _out(request: Request, db: AsyncSession, watches: Sequence[Watch]) -> 
     result = []
     for watch in watches:
         job, last = jobs.get(watch.id), changes.get(watch.id)
+        login = watch.login_id and logins[watch.login_id]
+        waits = bool(login) and login.state != "ready"  # that is what the user has to solve first
         extra = {
             "next_check_at": job and job.run_at,
             "checking": bool(job and job.taken_until and job.taken_until > now),
@@ -37,9 +39,13 @@ async def _out(request: Request, db: AsyncSession, watches: Sequence[Watch]) -> 
                 before=last.before,
                 after=last.after,
             ),
-            "login": watch.login_id and logins[watch.login_id],
-            "problem": watch.problem
-            and ProblemOut.of(watch.problem, watch.problem_detail, watch.problem_since, watch.failures),
+            "login": login,
+            "problem": (
+                watch.problem
+                and not waits
+                and ProblemOut.of(watch.problem, watch.problem_detail, watch.problem_since, watch.failures)
+            )
+            or None,
         }
         fields = {name: getattr(watch, name) for name in WatchOut.model_fields if name not in extra}
         result.append(WatchOut.model_validate(fields | extra, from_attributes=True))

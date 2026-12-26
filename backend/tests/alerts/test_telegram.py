@@ -510,3 +510,15 @@ async def test_disconnecting_with_an_alert_on_its_way(link, app_client, channel,
     with pytest.raises(GaveUp) as caught:
         await channel.send(alert)
     assert caught.value.by_user
+
+
+async def test_an_alert_about_a_login(link, channel, service, alert, app_client):
+    await link()
+    alert.kind, alert.watch_id, alert.path = "sign_in", None, "/logins/7/sign-in"
+    await channel.send(alert)
+    assert "reply_markup" not in service.calls("sendMessage")[-1]
+    await app_client.patch("/api/account", json={"app_address": "https://megoo.example.com"})
+    await channel.send(alert)
+    assert service.calls("sendMessage")[-1]["reply_markup"]["inline_keyboard"] == [
+        [{"text": "Sign in", "url": "https://megoo.example.com/logins/7/sign-in"}]
+    ]

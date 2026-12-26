@@ -5,15 +5,18 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
-from app.alerts.service import SERIOUS, DeliveryState, delivery_states
+from app.alerts.service import SERIOUS, DeliveryState, delivery_states, waiting
 from app.changes import service
 from app.changes.difference import difference
 from app.changes.models import Change
 from app.changes.schemas import ChangeList, ChangeListed, ChangeOut, PartOut, PictureOut, TextOut, WatchName
 from app.checks.problems import ProblemOut
 from app.db import Db
+from app.logins.models import Login
+from app.logins.service import watches_of
 from app.pictures.models import Picture
 from app.watches.models import Watch
+from app.watches.schemas import LoginName
 
 router = APIRouter()
 
@@ -77,19 +80,36 @@ async def mark_read(id: UUID, request: Request, db: Db) -> None:
 
 
 class Attention(BaseModel):
-    """A watch that needs the user."""
+    """A login or a watch that needs the user."""
 
-    watch: WatchName
+    login: LoginName | None = None
+    watch: WatchName | None = None
     problem: ProblemOut
 
 
 @router.get("/attention")
 async def attention(db: Db) -> list[Attention]:
-    query = select(Watch).where(~Watch.paused, Watch.problem.is_not(None), Watch.failures >= SERIOUS)
-    return [
+    signed_out = select(Login).where(Login.state == "signed_out").order_by(Login.signed_out_since)
+    logins = (await db.scalars(signed_out)).all()
+    watches = await watches_of(db, logins)
+    first = [
+        Attention(
+            login=LoginName(id=login.id, name=login.name, state="signed_out"),
+            problem=ProblemOut(
+                code="signed_out",
+                title="Signed you out",
+                advice=waiting(watches[login.id]) or "Sign in again to use it.",
+                since=login.signed_out_since,
+            ),
+        )
+        for login in logins
+    ]
+    waits = select(Login.id).where(Login.id == Watch.login_id, Login.state != "ready").exists()
+    broken = select(Watch).where(~Watch.paused, Watch.problem.is_not(None), Watch.failures >= SERIOUS, ~waits)
+    return first + [
         Attention(
             watch=WatchName(id=w.id, name=w.name),
             problem=ProblemOut.of(w.problem, w.problem_detail, w.problem_since, w.failures),
         )
-        for w in await db.scalars(query.order_by(Watch.problem_since))
+        for w in await db.scalars(broken.order_by(Watch.problem_since))
     ]

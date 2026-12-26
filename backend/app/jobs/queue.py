@@ -4,13 +4,15 @@ from collections.abc import Collection
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.jobs.models import Job
 
 HOLD = timedelta(minutes=2)
+TAKING = 0x74616B65  # a lock in the database
 RETRY_AFTER = timedelta(seconds=30)
 
 # The checker takes these separately, so that an alert never waits for a page.
@@ -20,10 +22,23 @@ SIGN_INS = ("sign_in",)  # each takes as long as the user does
 
 
 async def put(
-    db: AsyncSession, kind: str, subject: UUID | None, run_at: datetime, *, urgent: bool = False
+    db: AsyncSession,
+    kind: str,
+    subject: UUID | None,
+    run_at: datetime,
+    *,
+    urgent: bool = False,
+    group: UUID | None = None,
 ) -> None:
     """Adds a job, or starts the existing one over. A checker working on it can't finish it any more."""
-    fresh = {"run_at": run_at, "urgent": urgent, "taken_by": None, "taken_until": None, "tries": 0}
+    fresh = {
+        "run_at": run_at,
+        "urgent": urgent,
+        "group": group,
+        "taken_by": None,
+        "taken_until": None,
+        "tries": 0,
+    }
     new = insert(Job).values(id=uuid4(), kind=kind, subject=subject, **fresh)
     await db.execute(new.on_conflict_do_update(constraint="job_only_one", set_=fresh))
 
@@ -33,10 +48,20 @@ async def remove(db: AsyncSession, kind: str, subject: UUID) -> None:
 
 
 async def take(db: AsyncSession, now: datetime, kinds: Collection[str]) -> Job | None:
-    """A job to do, held for a while: what someone is waiting for, or else what has waited longest."""
+    """A job to do, held for a while: what someone is waiting for, or else what has waited longest.
+
+    Never one whose group is busy: two checks with the same login could overwrite each other's session.
+    Only a user who wants to sign in doesn't wait for that.
+    """
+    if set(kinds) & set(PAGES + SIGN_INS):
+        # One at a time, or two could start jobs of the same group without seeing each other.
+        await db.execute(select(func.pg_advisory_xact_lock(TAKING)))
+    other = aliased(Job)
+    busy = select(other.id).where(other.group == Job.group, other.id != Job.id, other.taken_until > now)
     waiting = (
         select(Job)
         .where(Job.kind.in_(kinds), Job.run_at <= now, or_(Job.taken_until.is_(None), Job.taken_until <= now))
+        .where(or_(Job.kind.in_(SIGN_INS), ~busy.exists()))
         .order_by(Job.urgent.desc(), Job.run_at)
         .limit(1)
         .with_for_update(skip_locked=True)

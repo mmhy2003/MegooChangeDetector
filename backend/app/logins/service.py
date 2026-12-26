@@ -6,8 +6,11 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
+from app.alerts.channel import Channels
+from app.alerts.service import alert_about_login
 from app.errors import AppError
 from app.events import tell
+from app.jobs import queue
 from app.logins.models import Login
 from app.logins.schemas import LoginChange, LoginIn
 from app.logins.sessions import Session
@@ -57,12 +60,14 @@ async def change(db: AsyncSession, id: UUID, change: LoginChange) -> Login:
 
 async def delete(db: AsyncSession, id: UUID) -> None:
     """Its watches can't see their pages any more, so they're paused."""
-    login = await get(db, id, lock=True)
+    # Watches are always locked before logins.
+    login = await get(db, id)
     for watch in (await watches_of(db, [login]))[login.id]:
         await watches.pause(db, watch.id)
         watch.login_id = None
         watch.version += 1
     await db.flush()
+    login = await get(db, id, lock=True)
     await db.delete(login)
     await tell(db, "login", id)
 
@@ -93,6 +98,25 @@ async def signed_in(
         await tell(db, "watch", watch.id)
     await tell(db, "login", login.id)
     return login
+
+
+async def signed_out(db: AsyncSession, id: UUID, version: int, now: datetime, channels: Channels) -> bool:
+    """A visit found that the site has ended the session. False if that isn't news.
+
+    Its watches wait from now on, and the user is asked to sign in, once.
+    """
+    login = await get(db, id, lock=True)
+    if login.state != "ready" or login.session_version != version:
+        return False
+    login.state, login.signed_out_since = "signed_out", now
+    await db.flush()
+    waiting = (await watches_of(db, [login]))[login.id]
+    for watch in waiting:
+        await queue.remove(db, "check", watch.id)
+        await tell(db, "watch", watch.id)
+    await tell(db, "login", id)
+    await alert_about_login(db, login, waiting, now, channels)
+    return True
 
 
 async def save_session(db: AsyncSession, id: UUID, version: int, session: Session) -> bool:

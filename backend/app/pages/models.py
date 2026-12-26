@@ -16,10 +16,15 @@ class Preview(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     url: Mapped[str]
+    login_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("login.id", ondelete="CASCADE", name="preview_login")
+    )
     state: Mapped[str]  # working, ready or failed
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     problem: Mapped[str | None]
     problem_detail: Mapped[str | None]
+    # It was opened without a login, and seems to need one.
+    needs_login: Mapped[bool] = mapped_column(default=False, server_default="false")
     title: Mapped[str] = mapped_column(default="")
     picture_id: Mapped[UUID | None] = mapped_column(ForeignKey("picture.id", ondelete="SET NULL"))
     width: Mapped[int] = mapped_column(default=0)

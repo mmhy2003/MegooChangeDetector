@@ -8,6 +8,7 @@ from app.checks.problems import ProblemOut
 from app.db import Db
 from app.errors import AppError
 from app.jobs import queue
+from app.logins import service as logins
 from app.pages.models import Preview
 from app.watches.schemas import usable_address
 
@@ -16,6 +17,7 @@ router = APIRouter()
 
 class PreviewIn(BaseModel):
     url: Annotated[str, AfterValidator(usable_address)]
+    login_id: UUID | None = None
 
 
 class PreviewStarted(BaseModel):
@@ -27,6 +29,7 @@ class PreviewOut(BaseModel):
     url: str
     state: Literal["working", "ready", "failed"]
     problem: ProblemOut | None
+    needs_login: bool
     title: str
     picture_id: UUID | None
     width: int
@@ -39,9 +42,13 @@ class PreviewOut(BaseModel):
 @router.post("/previews", status_code=202)
 async def start(body: PreviewIn, request: Request, db: Db) -> PreviewStarted:
     now = request.app.state.clock()
-    preview = Preview(id=uuid4(), url=body.url, state="working", created_at=now)
+    if body.login_id:
+        login = await logins.get(db, body.login_id)
+        if login.state != "ready":
+            raise AppError(409, "sign_in_first", f"Sign in to {login.name} first.")
+    preview = Preview(id=uuid4(), url=body.url, login_id=body.login_id, state="working", created_at=now)
     db.add(preview)
-    await queue.put(db, "preview", preview.id, now, urgent=True)
+    await queue.put(db, "preview", preview.id, now, urgent=True, group=body.login_id)
     return PreviewStarted(id=preview.id)
 
 

@@ -45,6 +45,14 @@ PROBLEMS = {
         "The app's browser stopped",
         "It usually comes back by itself. If this stays, run “make up” on the server.",
     ),
+    "signed_out": Problem(
+        "Signed you out",
+        "Sign in again, and then load the page once more.",
+    ),
+    "login_unclear": Problem(
+        "Can't tell whether you're still signed in",
+        "The site has changed. Sign in again, so that the app can learn what it looks like now.",
+    ),
     "area_missing": Problem(
         "Can't find “{detail}”",
         "The page has changed. Pick the area again.",
