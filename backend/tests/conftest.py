@@ -1,3 +1,5 @@
+import asyncio
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -6,7 +8,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from argon2 import PasswordHasher
-from sqlalchemy import text
+from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.account import service
@@ -21,8 +23,21 @@ def alembic_config():
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _migrated(alembic_config):
+def _migrated(alembic_config, worker_id):
+    """Tests run side by side, each worker with a database of its own."""
+    if worker_id != "master":
+        url = make_url(get_settings().database_url)
+        asyncio.run(_create_database(url, f"{url.database}_{worker_id}"))
+        os.environ["DATABASE_URL"] = url.set(database=f"{url.database}_{worker_id}").render_as_string(False)
+        get_settings.cache_clear()
     command.upgrade(alembic_config, "head")
+
+
+async def _create_database(url, name):
+    engine = create_async_engine(url, isolation_level="AUTOCOMMIT")
+    async with engine.connect() as connection:
+        await connection.execute(text(f"CREATE DATABASE {name}"))
+    await engine.dispose()
 
 
 @pytest.fixture
@@ -82,3 +97,15 @@ async def other_client(app):
     """Another device, at another address."""
     async with client_for(app, address="10.0.0.2") as client:
         yield client
+
+
+@pytest.fixture
+async def signed_in(client):
+    """The client, with an account and signed in."""
+    body = {
+        "code": service.setup_code(get_settings().secret_key),
+        "password": "correct horse battery",
+        "timezone": "Europe/Paris",
+    }
+    assert (await client.post("/api/account/setup", json=body)).status_code == 201
+    return client

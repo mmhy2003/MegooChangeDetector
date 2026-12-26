@@ -1,0 +1,91 @@
+from collections.abc import Sequence
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import Db
+from app.watches import service
+from app.watches.models import Watch
+from app.watches.schemas import WatchChange, WatchIn, WatchOut
+
+LONGEST_LISTED = 200  # characters of a text in the list. A whole page can be very long
+
+router = APIRouter()
+
+
+async def _out(request: Request, db: AsyncSession, watches: Sequence[Watch]) -> list[WatchOut]:
+    now = request.app.state.clock()
+    jobs = await service.jobs(db, watches)
+    result = []
+    for watch in watches:
+        job = jobs.get(watch.id)
+        watch.next_check_at = job and job.run_at
+        watch.checking = bool(job and job.taken_until and job.taken_until > now)
+        result.append(WatchOut.model_validate(watch, from_attributes=True))
+    return result
+
+
+async def _one(request: Request, db: AsyncSession, watch: Watch) -> WatchOut:
+    return (await _out(request, db, [watch]))[0]
+
+
+@router.get("/watches")
+async def find(
+    request: Request,
+    db: Db,
+    search: str = "",
+    tag: str = "",
+    state: Literal["", "active", "paused", "problem"] = "",
+) -> list[WatchOut]:
+    watches = await _out(request, db, await service.find(db, search, tag, state))
+    for area in (area for watch in watches for area in watch.areas):
+        if area.text and len(area.text) > LONGEST_LISTED:
+            area.text = area.text[: LONGEST_LISTED - 1] + "…"
+    return watches
+
+
+@router.post("/watches", status_code=201)
+async def create(body: WatchIn, request: Request, db: Db) -> WatchOut:
+    return await _one(request, db, await service.create(db, body, request.app.state.clock()))
+
+
+@router.get("/watches/{id}")
+async def read(id: UUID, request: Request, db: Db) -> WatchOut:
+    return await _one(request, db, await service.get(db, id))
+
+
+@router.patch("/watches/{id}")
+async def change(id: UUID, body: WatchChange, request: Request, db: Db) -> WatchOut:
+    return await _one(request, db, await service.change(db, id, body, request.app.state.clock()))
+
+
+@router.delete("/watches/{id}", status_code=204)
+async def delete(id: UUID, db: Db) -> None:
+    await service.delete(db, id)
+
+
+@router.post("/watches/{id}/check")
+async def check_now(id: UUID, request: Request, db: Db) -> WatchOut:
+    return await _one(request, db, await service.check_now(db, id, request.app.state.clock()))
+
+
+@router.post("/watches/{id}/pause")
+async def pause(id: UUID, request: Request, db: Db) -> WatchOut:
+    return await _one(request, db, await service.pause(db, id))
+
+
+@router.post("/watches/{id}/resume")
+async def resume(id: UUID, request: Request, db: Db) -> WatchOut:
+    return await _one(request, db, await service.resume(db, id, request.app.state.clock()))
+
+
+@router.post("/watches/{id}/duplicate", status_code=201)
+async def duplicate(id: UUID, request: Request, db: Db) -> WatchOut:
+    return await _one(request, db, await service.duplicate(db, id, request.app.state.clock()))
+
+
+@router.get("/tags")
+async def tags(db: Db) -> list[str]:
+    return list(await service.tags(db))

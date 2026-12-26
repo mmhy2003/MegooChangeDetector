@@ -1,0 +1,145 @@
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Literal
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from sqlalchemy import Text, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.errors import AppError
+from app.jobs import queue
+from app.jobs.models import Job
+from app.watches.models import Area, Watch
+from app.watches.schemas import AreaIn, WatchChange, WatchIn
+
+
+async def get(db: AsyncSession, id: UUID, *, lock: bool = False) -> Watch:
+    watch = await db.get(Watch, id, with_for_update=lock or None)
+    if watch is None:
+        raise AppError(404, "not_found", "This watch doesn't exist any more.")
+    return watch
+
+
+async def find(
+    db: AsyncSession, search: str = "", tag: str = "", state: Literal["", "active", "paused", "problem"] = ""
+) -> Sequence[Watch]:
+    query = select(Watch).order_by(func.lower(Watch.name), Watch.created_at)
+    if search := search.strip():
+        # Each part by itself, so that a match can't run from the name into the address.
+        parts = (Watch.name, Watch.url, func.array_to_string(Watch.tags, "\n", type_=Text))
+        query = query.where(or_(*(part.icontains(search, autoescape=True) for part in parts)))
+    if tag := tag.strip():
+        one = func.unnest(Watch.tags).column_valued("one")
+        query = query.where(select(one).where(func.lower(one) == func.lower(tag)).exists())
+    if state == "problem":
+        query = query.where(Watch.problem.is_not(None))
+    elif state:
+        query = query.where(Watch.paused == (state == "paused"))
+    return (await db.scalars(query)).all()
+
+
+async def tags(db: AsyncSession) -> Sequence[str]:
+    one = func.unnest(Watch.tags).label("tag")
+    every = select(one).distinct().subquery()
+    return (await db.scalars(select(every.c.tag).order_by(func.lower(every.c.tag)))).all()
+
+
+async def jobs(db: AsyncSession, watches: Sequence[Watch]) -> dict[UUID | None, Job]:
+    query = select(Job).where(Job.kind == "check", Job.subject.in_([w.id for w in watches]))
+    return {job.subject: job for job in await db.scalars(query)}
+
+
+async def create(db: AsyncSession, new: WatchIn, now: datetime) -> Watch:
+    settings = new.model_dump(exclude={"areas", "name"})
+    watch = Watch(**settings, name=new.name or urlsplit(new.url).hostname, created_at=now, areas=[])
+    _set_areas(watch, new.areas)
+    db.add(watch)
+    await db.flush()
+    await queue.put(db, "check", watch.id, now)
+    return watch
+
+
+async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime) -> Watch:
+    watch = await get(db, id, lock=True)
+    new_address = "url" in change.model_fields_set and change.url != watch.url
+    for setting in change.model_fields_set - {"areas"}:
+        setattr(watch, setting, getattr(change, setting))
+    watch.name = watch.name or urlsplit(watch.url).hostname
+    if "areas" in change.model_fields_set:
+        _set_areas(watch, change.areas)
+    if new_address:
+        for area in watch.areas:
+            area.text = None
+    # The edit may be what solves the problem, or what makes the quick way work.
+    watch.loads_quickly = None
+    _clear_problem(watch)
+    watch.version += 1
+    await db.flush()
+    if not watch.paused:
+        await queue.put(db, "check", watch.id, now)
+    return watch
+
+
+async def check_now(db: AsyncSession, id: UUID, now: datetime) -> Watch:
+    watch = await get(db, id, lock=True)
+    if watch.paused:
+        raise AppError(409, "paused", "This watch is paused. Resume it to check it.")
+    job = (await jobs(db, [watch])).get(watch.id)
+    if job is None or job.taken_until is None or job.taken_until <= now:  # or else it's being checked already
+        await queue.put(db, "check", watch.id, now)
+    return watch
+
+
+async def pause(db: AsyncSession, id: UUID) -> Watch:
+    watch = await get(db, id, lock=True)
+    if not watch.paused:
+        watch.paused = True
+        watch.version += 1
+        await queue.remove(db, "check", watch.id)
+    return watch
+
+
+async def resume(db: AsyncSession, id: UUID, now: datetime) -> Watch:
+    watch = await get(db, id, lock=True)
+    if watch.paused:
+        watch.paused = False
+        watch.version += 1
+        await queue.put(db, "check", watch.id, now)
+    return watch
+
+
+async def duplicate(db: AsyncSession, id: UUID, now: datetime) -> Watch:
+    watch = await get(db, id)
+    copy = WatchIn.model_validate(watch, from_attributes=True)
+    copy.name = f"{watch.name[:93]} (copy)"
+    for area in copy.areas:
+        area.id = None
+    return await create(db, copy, now)
+
+
+async def delete(db: AsyncSession, id: UUID) -> None:
+    watch = await get(db, id, lock=True)
+    await queue.remove(db, "check", watch.id)
+    await db.delete(watch)
+
+
+def _clear_problem(watch: Watch) -> None:
+    watch.problem = watch.problem_since = watch.problem_detail = None
+    watch.failures = 0
+
+
+def _set_areas(watch: Watch, areas: list[AreaIn]) -> None:
+    """Areas that stay keep their text, unless they now point to something else."""
+    existing = {area.id: area for area in watch.areas}
+    result = []
+    for position, new in enumerate(areas):
+        area = existing.pop(new.id, None) if new.id else None
+        if area is None:
+            area = Area(text=None)
+        elif area.selector != new.selector:
+            area.text = None
+        area.position, area.name = position, new.name
+        area.selector, area.may_disappear = new.selector, new.may_disappear
+        result.append(area)
+    watch.areas = result

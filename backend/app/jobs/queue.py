@@ -1,0 +1,60 @@
+"""Jobs for the checker. The caller decides when to commit."""
+
+from datetime import datetime, timedelta
+from uuid import UUID, uuid4
+
+from sqlalchemy import delete, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.jobs.models import Job
+
+HOLD = timedelta(minutes=2)
+
+
+async def put(db: AsyncSession, kind: str, subject: UUID | None, run_at: datetime) -> None:
+    """Adds a job, or starts the existing one over. A checker working on it can't finish it any more."""
+    fresh = {"run_at": run_at, "taken_by": None, "taken_until": None, "tries": 0}
+    new = insert(Job).values(id=uuid4(), kind=kind, subject=subject, **fresh)
+    await db.execute(new.on_conflict_do_update(constraint="job_only_one", set_=fresh))
+
+
+async def remove(db: AsyncSession, kind: str, subject: UUID) -> None:
+    await db.execute(delete(Job).filter_by(kind=kind, subject=subject))
+
+
+async def take(db: AsyncSession, now: datetime) -> Job | None:
+    """The job that has waited longest, held for a while. None if there's nothing to do."""
+    waiting = (
+        select(Job)
+        .where(Job.run_at <= now, or_(Job.taken_until.is_(None), Job.taken_until <= now))
+        .order_by(Job.run_at)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+    job = await db.scalar(waiting)
+    if job is not None:
+        job.taken_by, job.taken_until, job.tries = uuid4(), now + HOLD, job.tries + 1
+        await db.flush()
+        db.expunge(job)  # what it was when it was taken
+    return job
+
+
+async def keep(db: AsyncSession, job: Job, now: datetime) -> bool:
+    """Holds the job for longer. False if it's no longer ours."""
+    return await _if_ours(db, update(Job).values(taken_until=now + HOLD), job)
+
+
+async def finish(db: AsyncSession, job: Job) -> bool:
+    return await _if_ours(db, delete(Job), job)
+
+
+async def put_back(db: AsyncSession, job: Job, run_at: datetime) -> bool:
+    """For later. It counts as new, not as tried before."""
+    fresh = {"run_at": run_at, "taken_by": None, "taken_until": None, "tries": 0}
+    return await _if_ours(db, update(Job).values(**fresh), job)
+
+
+async def _if_ours(db: AsyncSession, change, job: Job) -> bool:
+    change = change.where(Job.id == job.id, Job.taken_by == job.taken_by)
+    return (await db.execute(change.execution_options(synchronize_session=False))).rowcount == 1

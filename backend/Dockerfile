@@ -7,7 +7,7 @@ COPY pyproject.toml uv.lock ./
 FROM base AS test
 RUN uv sync --frozen
 COPY . .
-CMD ["pytest", "-q"]
+CMD ["pytest", "-q", "-n", "8"]
 
 FROM base AS production
 RUN uv sync --frozen --no-dev

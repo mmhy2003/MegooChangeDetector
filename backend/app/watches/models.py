@@ -1,0 +1,54 @@
+from datetime import datetime, time
+from uuid import UUID, uuid4
+
+from sqlalchemy import DateTime, ForeignKey, Integer, String
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+
+class Watch(Base):
+    __tablename__ = "watch"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    name: Mapped[str]
+    url: Mapped[str]
+    tags: Mapped[list[str]] = mapped_column(ARRAY(String))
+    paused: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Goes up with every edit, so that a check that started before it isn't saved.
+    version: Mapped[int] = mapped_column(default=1)
+
+    every_minutes: Mapped[int]
+    active_from: Mapped[time | None]
+    active_to: Mapped[time | None]
+    active_days: Mapped[list[int]] = mapped_column(ARRAY(Integer))
+
+    loading: Mapped[str]  # automatic, quick or browser
+    loads_quickly: Mapped[bool | None]  # what was found to work, when loading is automatic
+
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Codes are in app/checks/problems.py.
+    problem: Mapped[str | None]
+    problem_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    problem_detail: Mapped[str | None]
+    failures: Mapped[int] = mapped_column(default=0)
+
+    areas: Mapped[list["Area"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True, order_by="Area.position", lazy="selectin"
+    )
+
+
+class Area(Base):
+    """A part of the page that is watched."""
+
+    __tablename__ = "area"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    watch_id: Mapped[UUID] = mapped_column(ForeignKey("watch.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int]
+    name: Mapped[str]
+    selector: Mapped[str | None]  # none is the whole page
+    may_disappear: Mapped[bool]
+    text: Mapped[str | None]  # the last good one. None until it has been read

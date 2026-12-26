@@ -1,0 +1,131 @@
+import re
+from datetime import datetime, time
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, StringConstraints, model_validator
+
+from app.errors import AppError
+
+MOST_AREAS = 20
+SHORTEST_INTERVAL = 5
+LONGEST_URL = 2000
+
+
+def usable_address(typed: str) -> str:
+    """The address of a web page, the way people type it: "example.com" is enough."""
+    unusable = AppError(422, "unusable_address", "That isn't the address of a web page.")
+    url = typed.strip()
+    # "localhost:8080" has no scheme, but "javascript:" does.
+    if not re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:(?!\d)", url):
+        url = f"https://{url}"
+    if len(url) > LONGEST_URL or re.search(r"[\s\x00-\x1f\x7f]", url):
+        raise unusable
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # raises if it isn't a number
+    except ValueError:
+        raise unusable from None
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        raise unusable
+    return url
+
+
+def _tidy_tags(tags: list[str]) -> list[str]:
+    tidy: dict[str, str] = {}
+    for tag in (t.strip() for t in tags):
+        if tag:
+            tidy.setdefault(tag.casefold(), tag)
+    return list(tidy.values())
+
+
+def _often_enough(minutes: int) -> int:
+    if minutes < SHORTEST_INTERVAL:
+        raise AppError(422, "too_often", f"Check every {SHORTEST_INTERVAL} minutes at most.")
+    return minutes
+
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
+Tag = Annotated[str, StringConstraints(max_length=30)]
+Day = Annotated[int, Field(ge=0, le=6)]
+Clock = Annotated[time, PlainSerializer(lambda t: t.strftime("%H:%M"), when_used="json")]
+
+
+class AreaIn(BaseModel):
+    id: UUID | None = None  # of an area that stays
+    name: Annotated[Name, Field(min_length=1)]
+    selector: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] | None
+    may_disappear: bool = False
+
+
+def _some_areas(areas: list[AreaIn]) -> list[AreaIn]:
+    if not areas:
+        raise AppError(422, "no_areas", "Choose at least one part of the page.")
+    if len(areas) > MOST_AREAS:
+        raise AppError(422, "too_many_areas", f"Choose at most {MOST_AREAS} parts of the page.")
+    return areas
+
+
+class _Settings(BaseModel):
+    @model_validator(mode="after")
+    def _both_hours_or_none(self):
+        if (self.active_from is None) != (self.active_to is None):
+            raise ValueError("active hours need a start and an end")
+        return self
+
+
+class WatchIn(_Settings):
+    url: Annotated[str, AfterValidator(usable_address)]
+    name: Name = ""
+    areas: Annotated[list[AreaIn], AfterValidator(_some_areas)]
+    tags: Annotated[list[Tag], AfterValidator(_tidy_tags)] = []
+    every_minutes: Annotated[int, Field(le=60 * 24 * 365), AfterValidator(_often_enough)] = 60
+    active_from: Clock | None = None
+    active_to: Clock | None = None
+    active_days: Annotated[list[Day], AfterValidator(lambda days: sorted(set(days)))] = []
+    loading: Literal["automatic", "quick", "browser"] = "automatic"
+
+
+class WatchChange(_Settings):
+    """Only what was sent is changed."""
+
+    url: Annotated[str, AfterValidator(usable_address)] = ""
+    name: Name = ""
+    areas: Annotated[list[AreaIn], AfterValidator(_some_areas)] = []
+    tags: Annotated[list[Tag], AfterValidator(_tidy_tags)] = []
+    every_minutes: Annotated[int, Field(le=60 * 24 * 365), AfterValidator(_often_enough)] = 60
+    active_from: Clock | None = None
+    active_to: Clock | None = None
+    active_days: Annotated[list[Day], AfterValidator(lambda days: sorted(set(days)))] = []
+    loading: Literal["automatic", "quick", "browser"] = "automatic"
+
+
+class AreaOut(BaseModel):
+    id: UUID
+    name: str
+    selector: str | None
+    may_disappear: bool
+    text: str | None
+
+
+class WatchOut(BaseModel):
+    id: UUID
+    name: str
+    url: str
+    tags: list[str]
+    paused: bool
+    created_at: datetime
+    every_minutes: int
+    active_from: Clock | None
+    active_to: Clock | None
+    active_days: list[int]
+    loading: str
+    areas: list[AreaOut]
+    last_checked_at: datetime | None
+    next_check_at: datetime | None
+    checking: bool
+    problem: str | None
+    problem_since: datetime | None
+    problem_detail: str | None
+    failures: int
