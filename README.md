@@ -2,7 +2,7 @@
 
 Watches web pages for you, including pages behind a login, and tells you when something you care about changes. It's installed on your own computer or server, for one person.
 
-> **Being built.** It watches public pages, shows every change with the text and a picture from before and after, and alerts you on your phone or in Telegram. Pages behind a login and filtering with AI come next. See the [plan](docs/PRD.md).
+> **Being built.** It watches public pages, shows every change with the text and a picture from before and after, and alerts you on your phone or in Telegram. It can also watch pages behind a login. Passing Cloudflare and filtering with AI come next. See the [plan](docs/PRD.md).
 
 ## Install
 
@@ -24,6 +24,14 @@ make up
 3. Choose **Start watching**. It checks every hour, unless you choose otherwise under **More options**.
 
 Changes appear on the home screen by themselves.
+
+## Watch pages behind a login
+
+1. Under **Logins**, add a login with the site's sign-in address. The site opens in a browser that runs on your server.
+2. Sign in as usual, go to a page that only you can see, and choose **Save session**.
+3. Choose this login when you add a watch.
+
+Your session is stored encrypted, and renewed with every check. When the site ends it, the watches wait and you get one alert, with a link to sign in again. With **Sign in for me**, the app tries that once by itself. It can't enter codes, and passkeys don't work.
 
 ## Get alerts
 

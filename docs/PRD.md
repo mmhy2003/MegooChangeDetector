@@ -87,7 +87,7 @@ changedetection.io already offers AI rules and summaries, so having AI isn't the
 2. The login browser opens: a real browser running on the server, shown live inside the app. Taps, clicks, scrolling, typing and paste go through to the page. Its window matches the size of the user's screen, so sites show their mobile layout on a phone.
 3. The user signs in as usual, including any code or captcha.
 4. The user goes to a page that is only visible when signed in and selects **Save session**. That page becomes the login's **test page (proposed)**.
-5. The app opens the test page in a new browser with the saved session. If it's still signed in, the login is ready. If not, the app says this site doesn't allow its session to be reused, and offers to try again.
+5. The app opens the test page twice in new browsers: with the saved session, and without it. The lines of text that only one of the two shows tell signed in from signed out later, in any language. If both look the same, the page isn't private, and the app asks for another one. If the session doesn't work in a new browser, the app says this site doesn't allow its session to be reused, and offers to try again.
 
 The login browser must handle pop-up windows, dropdowns and the on-screen keyboard. "Sign in with Google" and similar are best effort, because those providers may refuse an automated browser **(proposed)**. It closes after 10 minutes without input, and only one can be open at a time **(proposed)**.
 
@@ -96,13 +96,13 @@ The login browser must handle pop-up windows, dropdowns and the on-screen keyboa
 **Using it**
 
 - Each check opens with the login's latest session and saves the updated session afterwards, so renewed cookies are kept.
-- A session is only saved back if the check confirmed it was still signed in. A signed-out page must never overwrite a good session **(proposed)**.
+- Nothing from a check counts until the app is sure that it was signed in: no change, no first text, no renewed session. When something is new or the site has renewed the session, the app looks at the test page to make sure. A signed-out page must never overwrite a good session **(proposed)**.
 - Checks that share a login run one at a time, so two checks can't overwrite each other's renewed cookies **(proposed)**.
-- Some sites end a session when the browser identity changes, and Cloudflare clearance only works with FlareSolverr's. So the app's browser, including the login browser, uses FlareSolverr's identity from the first sign-in **(proposed)**. FlareSolverr's version is pinned, so the identity changes only when the app is updated. If a site ends the session then, the normal expiry steps apply.
+- Some sites end a session when the browser identity changes, and Cloudflare clearance only works with FlareSolverr's. For now the app's browser uses its own identity, because FlareSolverr's would claim a much older version on every site. Milestone 6 decides whether it takes over FlareSolverr's; some sites may then ask to sign in again **(proposed)**.
 
 **Noticing that a session has expired**
 
-A login counts as signed out when the check finds clear signs of it: a redirect to the sign-in address, a sign-in form where the page used to be, or a "not authorised" response. If the signs are mixed, the app opens the test page to decide **(proposed)**. An expired session is never recorded as a change.
+The test page always decides. A redirect to the sign-in address or a "not authorised" answer only makes the app look there at once, because a firewall can give the same answers to someone who is signed in. The app looks twice before it asks the user. An expired session is never recorded as a change.
 
 **When it expires**
 
@@ -111,7 +111,7 @@ A login counts as signed out when the check finds clear signs of it: a redirect 
 | **Ask me** (default) | The login's watches pause. One alert goes out, with a link that opens the login browser at the right page. After the user saves a new session, the watches resume and run a check. |
 | **Sign in for me** | The app signs in with the stored username and password, checks the result on the test page, then continues. It tries once. If it meets a wrong password, a code, a captcha or anything unexpected, it switches to **Ask me** for this expiry. |
 
-**Sign in for me** supports ordinary username and password forms, including those that ask for the two on separate pages. The app tests it when the user turns it on. After a failed attempt it doesn't try again until the user has signed in, because repeated attempts can lock an account.
+**Sign in for me** supports ordinary username and password forms, including those that ask for the two on separate pages. The app tests it when the user turns it on. After a failed attempt it doesn't try again until the user has signed in, because repeated attempts can lock an account. The password is only typed where it worked the first time, over https or at the sign-in address itself.
 
 ### 4.3 Creating a watch
 
@@ -337,10 +337,10 @@ The product owner chose **approach 2**.
 ```
                  ┌─ everything else ─→ frontend (Next.js 16)
 Browser → Caddy ─┤
-                 └─ /api/* ─→ api (FastAPI) ──┬─→ db (PostgreSQL: data and jobs)
-                                              └─→ browser (login browser)
+                 └─ /api/* ─→ api (FastAPI) ───→ db (PostgreSQL: data and jobs)
 
 checker (same code as api) ─┬─→ db
+                            ├─→ api (pictures and touches of the login browser)
                             ├─→ browser (Chromium through Playwright)
                             ├─→ flaresolverr
                             └─→ AI models, Telegram, push services
@@ -350,8 +350,8 @@ checker (same code as api) ─┬─→ db
 |---|---|
 | `caddy` | One address for everything, with automatic https |
 | `frontend` | Next.js 16, shadcn, Lucide |
-| `api` | FastAPI: accounts, data, live updates, login browser |
-| `checker` | Schedule, checks, AI, alerts |
+| `api` | FastAPI: accounts, data, live updates. Passes the login browser's pictures and touches on |
+| `checker` | Schedule, checks, AI, alerts, login browser |
 | `browser` | Chromium for checks and the login browser |
 | `flaresolverr` | Cloudflare challenges |
 | `db` | PostgreSQL, with Alembic migrations |
@@ -369,6 +369,7 @@ checker (same code as api) ─┬─→ db
 - **Jobs in PostgreSQL.** A job whose checker stops is picked up again. Two checkers must never run the same job, so that more can be added later.
 - **Browser limits.** Two pages at a time by default, with a memory limit and a time limit per check **(proposed)**. A crashed browser restarts by itself.
 - **Matching versions.** Playwright needs the same major and minor version in the browser container and the Python code. Pin both together, and choose the release whose Chromium version is closest to FlareSolverr's **(proposed)**.
+- **Only the checker talks to the browser.** The API isn't on the browser's network, where the pages being watched could reach it. The checker connects to the API, never the other way round.
 - **Login browser.** It shows a live picture of the page and passes input back. It is not a remote desktop (VNC) view, which would be unusable at 280 px.
 
 ### Commands
@@ -422,7 +423,7 @@ Checked by hand before release:
 
 ### What milestone 1 must show **(proposed)**
 
-**Outcome:** the tests on our own test site passed. The product owner chose to skip the real phone and real sites for now, so those rows are checked at the start of milestone 5 (sessions and login browser) and milestone 6 (Cloudflare). See the [findings](findings/milestone-1.md).
+**Outcome:** the tests on our own test site passed. The product owner chose to skip the real phone and real sites, also at the start of milestone 5. So the rows about sessions and the login browser are still open, and those about Cloudflare are checked at the start of milestone 6. See the findings of [milestone 1](findings/milestone-1.md) and [milestone 5](findings/milestone-5.md).
 
 Before those checks, the product owner names two or three real sites, ideally one with a login and one behind Cloudflare. **These haven't been chosen yet.** Tests run from a home address and from a rented server where possible.
 
