@@ -2,7 +2,7 @@
 
 Watches web pages for you, including pages behind a login, and tells you when something you care about changes. It's installed on your own computer or server, for one person.
 
-> **Being built.** It watches public pages and shows every change with the text and a picture from before and after. Alerts on your phone, pages behind a login and filtering with AI come next. See the [plan](docs/PRD.md).
+> **Being built.** It watches public pages, shows every change with the text and a picture from before and after, and alerts you on your phone or in Telegram. Pages behind a login and filtering with AI come next. See the [plan](docs/PRD.md).
 
 ## Install
 
@@ -24,6 +24,15 @@ make up
 3. Choose **Start watching**. It checks every hour, unless you choose otherwise under **More options**.
 
 Changes appear on the home screen by themselves.
+
+## Get alerts
+
+Both are under **Settings**, and each watch can differ under its **More options**.
+
+- **App alerts:** choose **Turn on for this device** on each phone or computer. This needs an `https://` address. On an iPhone, first add the app to the Home Screen; Settings shows how.
+- **Telegram:** make a bot with @BotFather and paste its token. This works on any address, also at home.
+
+An alert that can't be delivered is tried again for an hour. After that, the change says "Not delivered". You're also alerted when a watch fails three times in a row.
 
 ## Where it runs
 

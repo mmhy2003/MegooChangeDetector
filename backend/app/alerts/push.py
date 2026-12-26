@@ -62,7 +62,7 @@ class Push:
             raise TryLater(max((a.after for a in answers if a.after), default=None))
         if "refused" in results:
             raise GaveUp(
-                "The push service refuses alerts from this installation. Turn them off and on again."
+                "The push service refuses alerts from this installation. Remove this device, and turn alerts on again."
             )
         raise GaveUp("No device receives alerts any more. Turn them on again in Settings.")
 
@@ -74,7 +74,7 @@ class Push:
         test = Alert(id=uuid4(), title="Megoo", body="This is a test. Alerts arrive here.", path="/settings")
         (answer,) = await self._send_to([device], test)
         if answer.result != "accepted":
-            message = "The alert couldn't be delivered. Turn alerts on this device off and on again."
+            message = "The alert couldn't be delivered. Remove this device, and turn alerts on again."
             raise AppError(409, "not_delivered", message)
         async with self._sessions.begin() as db:
             await problem_solved(db, "push")

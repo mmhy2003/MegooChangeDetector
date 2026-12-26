@@ -250,17 +250,19 @@ There are two channels: **app push** and a **Telegram bot**. Each can be switche
 **App push**
 
 - The user turns it on separately on each device, by tapping a button. Settings lists the devices, each with "Send test" and "Remove".
+- Signing out ends a device's alerts, and so does changing the password on another device. Signing in again on the device brings them back.
+- A phone that is switched off gets its alerts for up to a day afterwards.
 - It needs a secure (https) address. Without one, the app explains why push isn't available and points to Telegram.
 - On an iPhone or iPad it works only after the app is added to the Home Screen. The app shows how.
 
 **Telegram**
 
-- The user creates a bot with Telegram's BotFather, pastes its token into the app, and sends the bot a message. The app shows who sent it and asks the user to confirm. From then on the bot ignores everyone else.
+- The user creates a bot with Telegram's BotFather, pastes its token into the app, and opens the bot with a link from the app. The link carries a code that works for 15 minutes, so a stranger who finds the bot can't be connected. The app shows who opened it and asks the user to confirm. From then on the bot ignores everyone else.
 - Alerts about changes have **Open page** and **Pause** buttons. Sign-in alerts have a **Sign in** button that opens the app.
 - The app collects messages from Telegram itself, so it works without a public address **(proposed)**.
 - Setup says that Telegram can read what the bot sends.
 
-**Delivery:** failed alerts are retried for an hour. After that the change is marked "not delivered" and the home screen says so **(proposed)**. If no channel is set up, the home screen says that too.
+**Delivery:** failed alerts are retried for an hour: after 30 seconds, then 1, 2, 5, 10 and 15 minutes, and then every 15 minutes, or later if the service asks for that. After that the change is marked "not delivered" and the home screen says so **(proposed)**. If no channel is set up, the home screen says that too.
 
 ### 4.10 Installable app (PWA)
 
