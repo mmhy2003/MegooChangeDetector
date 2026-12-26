@@ -13,6 +13,7 @@ from playwright.async_api import Error as PlaywrightError
 from app.checks.problems import explain
 from app.logins.sessions import Session, SessionTooLarge, capture, new_page, open_context
 from app.logins.signed_in import Marks, Seen, compare, lines_of, look
+from app.pages.identity import new_tab
 from app.pages.loading import PageError, explain_error
 
 log = logging.getLogger("checker")
@@ -266,7 +267,7 @@ class LoginBrowser:
     async def _open(self, width: int, height: int) -> None:
         self._size = (width, height)
         self._context = await open_context(
-            self._browser, self._session, width=width, height=height, scale=SCALE
+            self._browser, self._session, width=width, height=height, scale=SCALE, popups=True
         )
         self._context.set_default_timeout(10_000)
         page = await new_page(self._context, self._session)
@@ -306,7 +307,7 @@ class LoginBrowser:
             if self.page:
                 await self._show()
             elif self._context and not self.over.is_set():
-                await self._context.new_page()  # comes back through _page_opened
+                await new_tab(self._context)  # comes back through _page_opened
 
     async def _moved(self, page: Page, frame: Frame) -> None:
         if page is self.page and frame is page.main_frame:

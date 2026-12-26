@@ -2,6 +2,7 @@
 
 import secrets
 from dataclasses import dataclass, field
+from typing import Any
 
 USERNAME = "demo"
 PASSWORD = "correct horse"
@@ -62,6 +63,7 @@ class Store:
     phones: dict[str, Phone] = field(default_factory=dict)
     telegram: Telegram = field(default_factory=Telegram)
     users: dict[str, User] = field(default_factory=dict)
+    gates: dict[str, Any] = field(default_factory=dict)  # see challenge.py
 
     def user(self, name: str) -> User:
         return self.users.setdefault(name, User())

@@ -33,10 +33,3 @@ class Chrome:
                 except PlaywrightError:
                     raise PageError("browser_stopped") from None  # the message would contain the key
             return self._browser
-
-
-def identity(browser: Browser) -> str:
-    """What the browser calls itself, without mentioning that nobody is looking at it."""
-    major = browser.version.split(".")[0]
-    engine = "AppleWebKit/537.36 (KHTML, like Gecko)"
-    return f"Mozilla/5.0 (X11; Linux x86_64) {engine} Chrome/{major}.0.0.0 Safari/537.36"

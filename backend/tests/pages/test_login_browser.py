@@ -283,7 +283,7 @@ async def test_questions_of_the_page(opened, site, signed_in):
 
 
 async def test_closes_after_a_while_without_input(opened, sessions):
-    screen = await opened(f"{SITE}/cookie/login", idle=1.5)
+    screen = await opened(f"{SITE}/cookie/login", idle=6)
     assert (await screen.wait_for("closed"))["code"] == "idle"
     await asyncio.wait_for(screen.task, 10)
     async with sessions() as db:

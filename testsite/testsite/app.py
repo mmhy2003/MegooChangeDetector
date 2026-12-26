@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from testsite import pages
+from testsite.challenge import add_challenge
 from testsite.logins import add_logins
 from testsite.push import add_push
 from testsite.store import Order, Page, Store
@@ -68,6 +69,7 @@ def create_app() -> FastAPI:
         return pages.orders(store().order)
 
     add_logins(app)
+    add_challenge(app)  # last, so that it stands in front of everything
     add_push(app)
     add_telegram(app)
 
@@ -156,9 +158,11 @@ def create_app() -> FastAPI:
 
     # For tests
 
-    @app.get("/whoami")
-    def whoami(request: Request):
-        return {"user-agent": request.headers.get("user-agent")}
+    @app.get("/whoami", response_class=HTMLResponse)
+    def whoami(request: Request, inside: str = ""):
+        """What the visitor says about itself: in its headers, in scripts, in a frame and in a worker."""
+        said = {name: request.headers.get(name) for name in ("user-agent", "sec-ch-ua", "sec-ch-ua-platform")}
+        return pages.whoami(said, with_frame=not inside)
 
     @app.get("/control/state")
     def state():

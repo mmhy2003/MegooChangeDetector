@@ -7,6 +7,8 @@ from playwright.async_api import Browser, Page, Response, Route
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
+from app.pages.identity import new_context, new_tab
+
 LIMIT = 45  # seconds
 WIDTH, HEIGHT = 1280, 800
 SECOND_CHANCE = 5  # seconds in which a page that refused us can still let us in
@@ -24,18 +26,16 @@ class PageError(Exception):
 @asynccontextmanager
 async def open_page(browser: Browser, url: str, quickly: bool, limit: float = LIMIT) -> AsyncIterator[Page]:
     """Opens a page as a new visitor. `quickly` loads only its HTML, and runs no scripts."""
-    from app.pages.browser import identity
-
     context = None
     try:
-        context = await browser.new_context(
-            user_agent=identity(browser),
+        context = await new_context(
+            browser,
             viewport={"width": WIDTH, "height": HEIGHT},
             java_script_enabled=not quickly,
             accept_downloads=False,
             service_workers="block",
         )
-        page = await context.new_page()
+        page = await new_tab(context)
         if quickly:
             await context.route("**/*", _only_the_page)
         await go(page, url, limit, quickly)
@@ -71,7 +71,13 @@ async def go(page: Page, url: str, limit: float, quickly: bool = False) -> None:
             answers.append(response)
 
     page.on("response", keep)
-    response = await page.goto(url, wait_until="domcontentloaded", timeout=limit * 1000)
+    try:
+        response = await page.goto(url, wait_until="domcontentloaded", timeout=limit * 1000)
+    except PlaywrightError as error:
+        # An error without a page, for which the browser shows one of its own.
+        if "ERR_HTTP_RESPONSE_CODE_FAILURE" not in error.message or not answers:
+            raise
+        response = answers[-1]
     if response is None:
         raise PageError("no_answer")
     problem = _problem(response)

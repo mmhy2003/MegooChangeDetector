@@ -7,7 +7,7 @@ from typing import Self
 from playwright.async_api import Browser, BrowserContext, Page
 from playwright.async_api import Error as PlaywrightError
 
-from app.pages.browser import identity
+from app.pages.identity import new_context, new_tab
 from app.pages.loading import HEIGHT, WIDTH
 
 LARGEST = 10_000_000  # characters
@@ -39,11 +39,18 @@ class Session:
 
 
 async def open_context(
-    browser: Browser, session: Session | None, *, width: int = WIDTH, height: int = HEIGHT, scale: float = 1
+    browser: Browser,
+    session: Session | None,
+    *,
+    width: int = WIDTH,
+    height: int = HEIGHT,
+    scale: float = 1,
+    popups: bool = False,
 ) -> BrowserContext:
     """A new visitor, or one with a session. Its session storage comes with new_page."""
-    return await browser.new_context(
-        user_agent=identity(browser),
+    return await new_context(
+        browser,
+        popups=popups,
         viewport={"width": width, "height": height},
         device_scale_factor=scale,
         accept_downloads=False,
@@ -59,7 +66,7 @@ async def new_page(context: BrowserContext, session: Session | None) -> Page:
     before the site itself runs. That happens once: doing it on every page would undo what the site
     changes, such as a renewed token.
     """
-    page = await context.new_page()
+    page = await new_tab(context)
     for origin, items in (session.session_storage if session else {}).items():
         empty = f"{origin}/__megoo_restore"
         await page.route(empty, lambda route: route.fulfill(content_type="text/html", body=""))
