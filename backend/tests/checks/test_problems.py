@@ -1,0 +1,30 @@
+import re
+from pathlib import Path
+
+import pytest
+
+from app.checks.problems import PROBLEMS, explain
+from app.pages import browser, loading
+
+
+def test_every_code_has_wording():
+    used = set()
+    for module in (browser, loading):
+        used |= set(re.findall(r'PageError\(\s*"(\w+)"', Path(module.__file__).read_text()))
+    assert used | {"area_missing"} == set(PROBLEMS)
+
+
+@pytest.mark.parametrize("code", PROBLEMS)
+def test_wording(code):
+    problem = explain(code, "Delivery date")
+    assert problem.title and not problem.title.endswith(".")
+    assert problem.advice.endswith(".")
+    assert "{" not in problem.title + problem.advice
+
+
+def test_names_the_missing_area():
+    assert explain("area_missing", "Delivery date").title == "Can't find “Delivery date”"
+
+
+def test_mentions_the_status():
+    assert explain("site_error", "503").title == "The site has a problem (503)"

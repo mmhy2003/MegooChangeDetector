@@ -15,6 +15,7 @@ class Account(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False, default=1)
     password_hash: Mapped[str]
     timezone: Mapped[str]
+    keep_pictures_days: Mapped[int] = mapped_column(default=90, server_default="90")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

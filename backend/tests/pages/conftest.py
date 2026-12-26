@@ -14,11 +14,6 @@ from app.pages.reading import read
 SITE = "http://testsite:8000"
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _migrated():
-    """No database needed here."""
-
-
 @pytest.fixture
 async def chrome():
     async with Chrome(get_settings().browser_url) as chrome:

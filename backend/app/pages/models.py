@@ -1,0 +1,28 @@
+from datetime import datetime
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy import DateTime, ForeignKey
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+class Preview(Base):
+    """A page that was opened to pick something on it. Kept for a day."""
+
+    __tablename__ = "preview"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    url: Mapped[str]
+    state: Mapped[str]  # working, ready or failed
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    problem: Mapped[str | None]
+    problem_detail: Mapped[str | None]
+    title: Mapped[str] = mapped_column(default="")
+    picture_id: Mapped[UUID | None] = mapped_column(ForeignKey("picture.id", ondelete="SET NULL"))
+    width: Mapped[int] = mapped_column(default=0)
+    height: Mapped[int] = mapped_column(default=0)
+    shortened: Mapped[bool] = mapped_column(default=False)  # the page is longer than the picture
+    elements: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)

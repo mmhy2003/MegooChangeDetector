@@ -21,3 +21,8 @@ services:
     volumes:
       - ./frontend/src:/app/src
       - ./frontend/public:/app/public
+
+  checker:
+    build: {target: test}
+    volumes:
+      - ./backend:/app

@@ -34,7 +34,7 @@ run_e2e() {
       if (near.length || Object.keys(services.browser.networks).join() !== "pages") { console.log("FAILED: within reach of the browser:", near); process.exit(1); }
       if (mounted.length) { console.log("FAILED: updates would not reach files mounted into:", mounted); process.exit(1); }' || return 1
   # --profile: without it, the tests themselves would not be rebuilt
-  group e2e "${e2e[@]}" --profile test build && group e2e "${e2e[@]}" up -d --wait caddy &&
+  group e2e "${e2e[@]}" --profile test build && group e2e "${e2e[@]}" up -d --wait caddy checker testsite &&
     group e2e "${e2e[@]}" run --rm -T --no-deps e2e &&
     setup_code_is_easy_to_find "${e2e[@]}" &&
     group e2e "${e2e[@]}" stop api &&

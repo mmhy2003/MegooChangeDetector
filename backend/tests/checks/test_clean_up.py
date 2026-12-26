@@ -1,0 +1,84 @@
+import os
+from datetime import timedelta
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from app.account.models import Account
+from app.changes.models import Change
+from app.checks.clean_up import CleanUp
+from app.jobs import queue
+from app.jobs.models import Job
+from app.pages.models import Preview
+from app.pictures import store
+from app.pictures.models import Picture
+from app.watches import service
+from app.watches.schemas import WatchIn
+
+
+@pytest.fixture
+def clean_up(monkeypatch, tmp_path, db, clock):
+    monkeypatch.setattr(store, "folder", lambda: tmp_path)
+    sessions = async_sessionmaker(db.bind, expire_on_commit=False)
+
+    async def clean_up():
+        async with sessions.begin() as session:
+            await queue.put(session, "clean_up", None, clock())
+        async with sessions.begin() as session:
+            job = await queue.take(session, clock())
+        await CleanUp(sessions, clock).run(job)
+        db.expire_all()
+
+    return clean_up
+
+
+async def test_clean_up(db, clock, clean_up, signed_in, tmp_path):
+    areas = [{"name": "a", "selector": "#a"}]
+    watch = await service.create(db, WatchIn(url="https://x.com", areas=areas), clock())
+    pictures = {}
+    for name in ("old before", "shared", "new", "current", "preview", "nobody's"):
+        pictures[name] = (await store.save(db, b"x", (1, 1), {}, clock())).id
+    watch.picture_id = pictures["current"]
+
+    def change(before, after, days_ago):
+        found_at = clock() - timedelta(days=days_ago)
+        ids = {"before_picture_id": pictures[before], "after_picture_id": pictures[after]}
+        db.add(Change(watch_id=watch.id, found_at=found_at, texts=[], **ids))
+
+    change("old before", "shared", 91)
+    change("shared", "new", 89)
+    db.add(Preview(url="https://x.com", state="ready", picture_id=pictures["preview"], created_at=clock()))
+    await db.commit()
+    lost = tmp_path / f"{uuid4()}.jpg"
+    lost.write_bytes(b"x")
+    os.utime(lost, (0, 0))
+
+    clock.advance(hours=2)
+    await clean_up()
+    kept = {"shared", "new", "current", "preview"}
+    assert {p.id for p in await db.scalars(select(Picture))} == {pictures[n] for n in kept}
+    assert {f.stem for f in tmp_path.iterdir()} == {str(pictures[n]) for n in kept}
+    first, second = await db.scalars(select(Change).order_by(Change.found_at))
+    assert (first.before_picture_id, first.after_picture_id) == (None, None)
+    assert second.before_picture_id == pictures["shared"]
+
+    clock.advance(days=1)
+    await clean_up()
+    assert (await db.scalars(select(Preview))).all() == []
+    assert await db.get(Picture, pictures["preview"]) is None
+
+    await db.execute(update(Account).values(keep_pictures_days=30))
+    await db.commit()
+    await clean_up()
+    assert {p.id for p in await db.scalars(select(Picture))} == {pictures["current"]}
+    assert (await db.scalar(select(Job).where(Job.kind == "clean_up"))).run_at == clock() + timedelta(days=1)
+
+
+async def test_fresh_files_without_a_row_are_left_alone(clean_up, tmp_path, db):
+    # A check may have written it a moment ago and not saved its change yet.
+    fresh = tmp_path / f"{uuid4()}.jpg"
+    fresh.write_bytes(b"x")
+    await clean_up()
+    assert fresh.exists()

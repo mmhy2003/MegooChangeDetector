@@ -10,6 +10,15 @@ services:
       - type: tmpfs
         target: /var/lib/postgresql
 
+  # The pages that the tests watch. It's the only addition to the browser's network.
+  testsite:
+    build: {context: testsite, target: production}
+    networks: [pages, edge]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/control/state')"]
+      interval: 1s
+      retries: 60
+
   e2e:
     build: e2e
     network_mode: service:caddy

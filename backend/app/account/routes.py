@@ -70,6 +70,14 @@ class PasswordChange(BaseModel):
 
 class Preferences(BaseModel):
     timezone: str
+    keep_pictures_days: Literal[30, 90, 365]
+
+
+class PreferencesChange(BaseModel):
+    """Only what was sent is changed."""
+
+    timezone: str = ""
+    keep_pictures_days: Literal[30, 90, 365] = 90
 
 
 @router.get("/status")
@@ -115,14 +123,16 @@ async def sign_out(request: Request, response: Response, db: Db) -> None:
 
 @router.get("")
 async def read(account: CurrentAccount) -> Preferences:
-    return Preferences(timezone=account.timezone)
+    return Preferences.model_validate(account, from_attributes=True)
 
 
 @router.patch("")
-async def update(body: Preferences, account: CurrentAccount) -> Preferences:
-    service.check_timezone(body.timezone)
-    account.timezone = body.timezone
-    return body
+async def update(body: PreferencesChange, account: CurrentAccount) -> Preferences:
+    if "timezone" in body.model_fields_set:
+        service.check_timezone(body.timezone)
+    for name in body.model_fields_set:
+        setattr(account, name, getattr(body, name))
+    return Preferences.model_validate(account, from_attributes=True)
 
 
 @router.post("/password", status_code=204)

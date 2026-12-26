@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, StringConstraints, model_validator
 
+from app.checks.problems import ProblemOut
 from app.errors import AppError
 
 MOST_AREAS = 20
@@ -126,7 +127,4 @@ class WatchOut(BaseModel):
     next_check_at: datetime | None
     checking: bool
     picture_id: UUID | None
-    problem: str | None
-    problem_since: datetime | None
-    problem_detail: str | None
-    failures: int
+    problem: ProblemOut | None

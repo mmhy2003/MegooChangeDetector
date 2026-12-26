@@ -60,6 +60,28 @@ services:
       start_period: 60s
       start_interval: 1s
 
+  checker:
+    <<: *defaults
+    build: {context: backend, target: production}
+    command: python -m app.checker
+    # Time to finish the checks it's doing.
+    stop_grace_period: 30s
+    environment:
+      DATABASE_URL: postgresql+asyncpg://megoo:${POSTGRES_PASSWORD:?Run make setup first}@db/megoo
+      SECRET_KEY: ${SECRET_KEY:?Run make setup first}
+      BROWSER_URL: ws://browser:3000/${BROWSER_KEY:?Run make setup first}
+    volumes:
+      - pictures:/data/pictures
+    networks: [data, pages]
+    depends_on:
+      api: {condition: service_healthy}  # it brings the database up to date
+      browser: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, time; assert time.time() - os.path.getmtime('/tmp/alive') < 60"]
+      interval: 10s
+      start_period: 30s
+      start_interval: 1s
+
   browser:
     <<: *defaults
     build: browser

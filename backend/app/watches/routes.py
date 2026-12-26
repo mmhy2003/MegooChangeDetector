@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.checks.problems import ProblemOut
 from app.db import Db
 from app.watches import service
 from app.watches.models import Watch
@@ -21,9 +22,14 @@ async def _out(request: Request, db: AsyncSession, watches: Sequence[Watch]) -> 
     result = []
     for watch in watches:
         job = jobs.get(watch.id)
-        watch.next_check_at = job and job.run_at
-        watch.checking = bool(job and job.taken_until and job.taken_until > now)
-        result.append(WatchOut.model_validate(watch, from_attributes=True))
+        extra = {
+            "next_check_at": job and job.run_at,
+            "checking": bool(job and job.taken_until and job.taken_until > now),
+            "problem": watch.problem
+            and ProblemOut.of(watch.problem, watch.problem_detail, watch.problem_since, watch.failures),
+        }
+        fields = {name: getattr(watch, name) for name in WatchOut.model_fields if name not in extra}
+        result.append(WatchOut.model_validate(fields | extra, from_attributes=True))
     return result
 
 

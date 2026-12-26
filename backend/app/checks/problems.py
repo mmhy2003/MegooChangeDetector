@@ -1,0 +1,74 @@
+"""Why a watch can't be checked, in words for the user."""
+
+from datetime import datetime
+from typing import NamedTuple, Self
+
+from pydantic import BaseModel
+
+
+class Problem(NamedTuple):
+    title: str
+    advice: str
+
+
+# {detail} is the status, a technical reason or the name of an area. It can be missing.
+PROBLEMS = {
+    "no_answer": Problem(
+        "The site doesn't answer",
+        "Check the address. If it's right, the site may be down, and the next check tries again.",
+    ),
+    "too_slow": Problem(
+        "The page takes too long to load",
+        "The next check tries again. If it stays slow, check it less often or choose fewer areas.",
+    ),
+    "refused": Problem(
+        "The site refuses to show the page ({detail})",
+        "It may need a login, or it may not want automatic visits. Checking less often can help.",
+    ),
+    "not_there": Problem(
+        "The page is gone",
+        "The site says this address no longer exists. If the page has moved, edit the watch.",
+    ),
+    "site_error": Problem(
+        "The site has a problem ({detail})",
+        "This usually passes by itself. The next check tries again.",
+    ),
+    "cloudflare": Problem(
+        "Blocked by Cloudflare",
+        "The site checks whether visitors are people, and the app can't pass that yet.",
+    ),
+    "not_a_page": Problem(
+        "This isn't a web page",
+        "The address leads to a file, and the app can only watch pages. Edit the watch to change it.",
+    ),
+    "browser_stopped": Problem(
+        "The app's browser stopped",
+        "It usually comes back by itself. If this stays, run “make up” on the server.",
+    ),
+    "area_missing": Problem(
+        "Can't find “{detail}”",
+        "The page has changed. Pick the area again.",
+    ),
+}
+
+
+def explain(code: str, detail: str | None = None) -> Problem:
+    title, advice = PROBLEMS[code]
+    if not detail:
+        title = title.replace(" ({detail})", "").replace("“{detail}”", "a part of the page")
+    return Problem(title.replace("{detail}", detail or ""), advice)
+
+
+class ProblemOut(BaseModel):
+    """A problem as the API gives it."""
+
+    code: str
+    title: str
+    advice: str
+    since: datetime | None = None
+    failures: int = 1
+
+    @classmethod
+    def of(cls, code: str, detail: str | None, since: datetime | None = None, failures: int = 1) -> Self:
+        title, advice = explain(code, detail)
+        return cls(code=code, title=title, advice=advice, since=since, failures=failures)

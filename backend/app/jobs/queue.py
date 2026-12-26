@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.jobs.models import Job
 
 HOLD = timedelta(minutes=2)
+RETRY_AFTER = timedelta(seconds=30)
 
 
 async def put(db: AsyncSession, kind: str, subject: UUID | None, run_at: datetime) -> None:
@@ -53,6 +54,12 @@ async def put_back(db: AsyncSession, job: Job, run_at: datetime) -> bool:
     """For later. It counts as new, not as tried before."""
     fresh = {"run_at": run_at, "taken_by": None, "taken_until": None, "tries": 0}
     return await _if_ours(db, update(Job).values(**fresh), job)
+
+
+async def retry(db: AsyncSession, job: Job, now: datetime) -> bool:
+    """Something went wrong on our side. Soon again, and it does count as tried."""
+    again = {"run_at": now + RETRY_AFTER, "taken_by": None, "taken_until": None}
+    return await _if_ours(db, update(Job).values(**again), job)
 
 
 async def _if_ours(db: AsyncSession, change, job: Job) -> bool:
