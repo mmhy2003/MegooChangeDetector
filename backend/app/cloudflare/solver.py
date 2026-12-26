@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
+from app.config import get_settings
 from app.pages.identity import Identity
 
 # What the browser of the version in compose.yaml says about itself. tests/solver asks it.
@@ -21,6 +22,9 @@ TITLE = "Just a moment..."  # of Cloudflare's page
 LONGEST = 60  # seconds for one page
 WAIT = 60  # seconds in line
 CONNECT_WITHIN = 3
+
+
+State = Literal["off", "ready", "not_answering"]
 
 
 @dataclass(frozen=True)
@@ -42,19 +46,24 @@ class NotSolved(Exception):
 
 
 class Solver:
-    def __init__(self, address: str):
+    def __init__(self, address: str, on: bool = True):
         self._address = address
+        self.on = on
         self._line = asyncio.Lock()  # each request starts a browser, which takes a lot of memory
 
-    async def is_there(self) -> bool:
+    async def state(self) -> State:
+        if not self.on:
+            return "off"
         try:
             async with self._http(CONNECT_WITHIN) as http, http.get(f"{self._address}/health") as answer:
-                return answer.status == 200
+                return "ready" if answer.status == 200 else "not_answering"
         except (aiohttp.ClientError, TimeoutError, OSError):
-            return False
+            return "not_answering"
 
     async def solve(self, url: str, cookies: Sequence[dict] = ()) -> Solved:
         """`cookies` the way `cookies_for` gives them. Raises NotSolved."""
+        if not self.on:
+            raise NotSolved("off")
         try:
             async with asyncio.timeout(WAIT):
                 await self._line.acquire()
@@ -89,8 +98,6 @@ class Solver:
                 http.post(f"{self._address}/v1", json=request) as response,
             ):
                 answer = json.loads(await response.read())
-        except aiohttp.ClientConnectorError:
-            raise NotSolved("off") from None
         except (aiohttp.ClientError, TimeoutError, OSError, ValueError):
             raise NotSolved("failed") from None
         return answer if isinstance(answer, dict) else {}
@@ -127,3 +134,9 @@ def _for_playwright(cookie: dict) -> dict:
         "secure": cookie.get("secure", False),
         "sameSite": cookie.get("sameSite", "Lax"),
     }
+
+
+def make_solver() -> Solver:
+    """The setting decides whether it's on, and not whether something answers to its name."""
+    settings = get_settings()
+    return Solver(settings.solver_address, on="cloudflare" in settings.compose_profiles.split(","))

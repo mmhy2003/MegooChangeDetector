@@ -6,7 +6,8 @@ import logging
 
 import pytest
 
-from app.cloudflare.solver import NotSolved, Solver, cookies_for
+from app.cloudflare.solver import NotSolved, Solver, cookies_for, make_solver
+from app.config import get_settings
 from tests.alerts.pretend import PretendService
 
 COOKIE = {"name": "cf_clearance", "value": "secret-clearance", "domain": ".x.com", "path": "/", "expiry": 99}
@@ -85,17 +86,31 @@ async def test_what_went_wrong(solver, flaresolverr, answer, reason):
     assert caught.value.reason == reason
 
 
-async def test_off_when_nobody_is_there():
-    for address in ("http://no-such-host.invalid:8191", "http://127.0.0.1:9"):
-        solver = Solver(address)
-        assert not await solver.is_there()
-        with pytest.raises(NotSolved) as caught:
-            await solver.solve("https://x.com/")
-        assert caught.value.reason == "off"
+async def test_off_asks_nobody(flaresolverr):
+    """Some providers answer unknown names with an address of their own, which mustn't get any cookies."""
+    solver = Solver(flaresolverr.address, on=False)
+    with pytest.raises(NotSolved) as caught:
+        await solver.solve("https://x.com/", [{"name": "sid", "value": "secret-session"}])
+    assert (caught.value.reason, await solver.state()) == ("off", "off")
+    assert flaresolverr.requests == []
 
 
-async def test_is_there(solver):
-    assert await solver.is_there()
+@pytest.mark.parametrize("address", ["http://no-such-host.invalid:8191", "http://127.0.0.1:9"])
+async def test_on_but_not_there(address):
+    solver = Solver(address)
+    with pytest.raises(NotSolved) as caught:
+        await solver.solve("https://x.com/")
+    assert (caught.value.reason, await solver.state()) == ("failed", "not_answering")
+
+
+@pytest.mark.parametrize(
+    ("profiles", "on"),
+    [("", False), ("cloudflare", True), ("other,cloudflare", True), ("cloudflared", False)],
+)
+def test_the_setting_decides(monkeypatch, profiles, on):
+    settings = get_settings().model_copy(update={"compose_profiles": profiles})
+    monkeypatch.setattr("app.cloudflare.solver.get_settings", lambda: settings)
+    assert make_solver().on is on
 
 
 async def test_tries_again_only_when_its_own_browser_did_not_start(solver, flaresolverr):

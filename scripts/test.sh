@@ -44,6 +44,10 @@ run_e2e_watching() { e2e_tests e2e_watching watching; }
 run_e2e_watches() { e2e_tests e2e_watches watches; }
 run_e2e_changes() { e2e_tests e2e_changes changes; }
 run_e2e_alerts() { e2e_tests e2e_alerts alerts; }
+run_e2e_cloudflare() {
+  export COMPOSE_PROFILES=cloudflare  # as in .env
+  group e2e_cloudflare "${E2E[@]}" up -d --wait flaresolverr && e2e_tests e2e_cloudflare cloudflare
+}
 run_e2e_logins() { e2e_tests e2e_logins logins && logs_have_no_secrets e2e_logins; }
 
 # "correct horse" is also the password of the test site, and "demo-…" are its users and cookies.
@@ -77,13 +81,13 @@ run_e2e() {
 
 clean_up() {
   case $1 in
-    e2e*) group "$1" "${E2E[@]}" --profile test down -v ;;
+    e2e*) group "$1" "${E2E[@]}" --profile test --profile cloudflare down -v ;;
     setup) ;;
     *) group "$1" -f compose.test.yaml down -v ;;
   esac
 }
 
-groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages frontend testsite setup e2e e2e_watching e2e_watches e2e_changes e2e_alerts e2e_logins)
+groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages frontend testsite setup e2e e2e_watching e2e_watches e2e_changes e2e_alerts e2e_logins e2e_cloudflare)
 logs=$(mktemp -d)
 pids=()
 for name in "${groups[@]}"; do

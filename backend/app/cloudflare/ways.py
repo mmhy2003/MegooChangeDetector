@@ -17,8 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.clock import Clock
 from app.cloudflare.models import Clearance
-from app.cloudflare.solver import IDENTITY, LONGEST, TITLE, WAIT, NotSolved, Solver
-from app.config import get_settings
+from app.cloudflare.solver import IDENTITY, LONGEST, TITLE, WAIT, NotSolved, Solver, make_solver
 from app.pages.identity import take_over
 from app.pages.loading import LIMIT, PageError, Pass, go, open_page
 from app.vault import VaultError, seal, unseal
@@ -213,7 +212,7 @@ def _pass(known: _Known | None) -> Pass | None:
 
 
 def make_doors(sessions: async_sessionmaker[AsyncSession], clock: Clock) -> Doors:
-    return Doors(sessions, Solver(get_settings().solver_address), clock)
+    return Doors(sessions, make_solver(), clock)
 
 
 def more_of(time: asyncio.Timeout) -> MoreTime:

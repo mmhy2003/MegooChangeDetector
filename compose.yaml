@@ -71,6 +71,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://megoo:${POSTGRES_PASSWORD:?Run make setup first}@db/megoo
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Run make setup first}
       BROWSER_URL: ws://browser:3000/${BROWSER_KEY:?Run make setup first}
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}  # whether FlareSolverr is on
     volumes:
       - pictures:/data/pictures
     networks: [data, pages, solver]

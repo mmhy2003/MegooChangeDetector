@@ -20,3 +20,12 @@ class Clearance(Base):
     only_page_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     failures: Mapped[int] = mapped_column(default=0)  # in a row
     leave_alone_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Helper(Base):
+    """Whether FlareSolverr is there, see state.py."""
+
+    __tablename__ = "helper"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False, default=1)
+    state: Mapped[str]

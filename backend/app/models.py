@@ -3,7 +3,7 @@
 from app.account.models import Account, SignIn, Tries
 from app.alerts.models import Alert, ChannelProblem, Delivery, PushDevice, PushKeys, TelegramBot
 from app.changes.models import Change, ChangedText
-from app.cloudflare.models import Clearance
+from app.cloudflare.models import Clearance, Helper
 from app.jobs.models import Job
 from app.logins.models import Login
 from app.pages.models import Preview
@@ -19,6 +19,7 @@ __all__ = [
     "ChannelProblem",
     "Clearance",
     "Delivery",
+    "Helper",
     "Job",
     "Login",
     "Picture",

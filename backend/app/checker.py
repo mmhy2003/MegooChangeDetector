@@ -19,6 +19,8 @@ from app.alerts.setup import make_channels
 from app.checks.clean_up import CleanUp
 from app.checks.run import Checks
 from app.clock import Clock
+from app.cloudflare.solver import make_solver
+from app.cloudflare.state import watch_helper
 from app.cloudflare.ways import make_doors
 from app.config import get_settings
 from app.jobs import queue
@@ -170,11 +172,13 @@ async def main() -> None:
         for name in (signal.SIGTERM, signal.SIGINT):
             asyncio.get_running_loop().add_signal_handler(name, checker.stop)
         await plan_clean_up(sessions, clock)
+        looking = asyncio.create_task(watch_helper(sessions, make_solver()))
         listening = asyncio.create_task(Bot(sessions, clock, channels["telegram"], engine).run())
         log.info("Checking pages")
         await checker.run()
-        listening.cancel()
-        await asyncio.gather(listening, return_exceptions=True)
+        for task in (listening, looking):
+            task.cancel()
+        await asyncio.gather(listening, looking, return_exceptions=True)
     await engine.dispose()
 
 

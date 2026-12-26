@@ -4,14 +4,19 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -e .env ] || { echo "There's no .env yet. Run: make setup"; exit 1; }
 
-docker compose up -d --build --wait --remove-orphans
-
 # What's set in the shell counts more than .env, as it does for Docker Compose.
 setting() {
   local value=${!1:-}
   [ -n "$value" ] || value=$(sed -n "s/^$1=//p" .env | tail -n 1)
   echo "${value:-$2}"
 }
+docker compose up -d --build --wait --remove-orphans
+# Compose leaves a container running when its profile is turned off.
+case ",$(setting COMPOSE_PROFILES "")," in
+  *,cloudflare,*) ;;
+  *) docker compose --progress quiet --profile cloudflare rm --stop --force flaresolverr > /dev/null 2>&1 || true ;;
+esac
+
 address=$(setting SITE_ADDRESS :80)
 port=$(setting HTTP_PORT 80)
 if [ "$port" = 80 ]; then port=""; else port=":$port"; fi

@@ -16,6 +16,7 @@ from app.alerts import routes as alerts
 from app.alerts.setup import make_channels
 from app.changes import routes as changes
 from app.clock import Clock
+from app.cloudflare import state as cloudflare
 from app.config import Settings, get_settings
 from app.db import Db
 from app.errors import AppError, add_error_handlers
@@ -93,6 +94,7 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
     api.include_router(events.router)
     api.include_router(alerts.router)
     api.include_router(logins.router)
+    api.include_router(cloudflare.router)
     app.include_router(api)
     app.include_router(bridge.sockets)  # each checks for itself who connects
     return app

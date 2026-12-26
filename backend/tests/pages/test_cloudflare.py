@@ -50,9 +50,6 @@ class PretendSolver:
         self.may_go_on = asyncio.Event()
         self.may_go_on.set()
 
-    async def is_there(self):
-        return self.trouble != "off"
-
     async def solve(self, url, cookies=()):
         self.asked.append(url)
         await self.may_go_on.wait()
