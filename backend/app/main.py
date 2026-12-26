@@ -1,31 +1,58 @@
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app import clock as real_clock
+from app.account import routes as account
+from app.account.service import get_account, setup_code
+from app.account.throttle import Throttle
+from app.clock import Clock
 from app.config import Settings, get_settings
+from app.db import Db
 from app.errors import AppError, add_error_handlers
 
+log = logging.getLogger("uvicorn.error")
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+# Everything else under /api needs sign-in, including routes added later.
+OPEN_ROUTES = {
+    "/api/health",
+    "/api/account/status",
+    "/api/account/setup",
+    "/api/account/sign-in",
+    "/api/account/sign-out",
+}
+
+
+async def guard(request: Request, response: Response, db: Db) -> None:
+    if request.url.path not in OPEN_ROUTES:
+        await account.require_sign_in(request, response, db)
+
+
+def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) -> FastAPI:
     settings = settings or get_settings()
     engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        async with sessions() as db:
+            if await get_account(db) is None:
+                log.info("Setup code: %s", setup_code(settings.secret_key))
         yield
         await engine.dispose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
-    app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
+    app.state.clock = clock
+    app.state.sessions = sessions
+    app.state.throttle = Throttle(clock)
     add_error_handlers(app)
 
-    api = APIRouter(prefix="/api")
-
-    @api.get("/health")
+    @app.get("/api/health")
     async def health():
         try:
             async with engine.connect() as connection:
@@ -34,5 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise AppError(503, "database_unavailable", "The database isn't answering.") from error
         return {"status": "ok"}
 
+    api = APIRouter(prefix="/api", dependencies=[Depends(guard)])
+    api.include_router(account.router)
     app.include_router(api)
     return app

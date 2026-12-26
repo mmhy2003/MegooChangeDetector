@@ -1,0 +1,129 @@
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Request, Response
+from pydantic import BaseModel
+
+from app.account import service
+from app.account.models import Account, SignIn
+from app.db import Db
+from app.errors import AppError
+
+COOKIE = "megoo_session"
+
+router = APIRouter(prefix="/account")
+
+
+def _set_cookie(request: Request, response: Response, token: str) -> None:
+    response.set_cookie(
+        COOKIE,
+        token,
+        max_age=int(service.SIGN_IN_LASTS.total_seconds()),
+        httponly=True,
+        samesite="lax",
+        # Over plain http, as on a home network, a "secure" cookie would never come back.
+        secure=request.url.scheme == "https",
+    )
+
+
+async def require_sign_in(request: Request, response: Response, db: Db) -> SignIn:
+    now = request.app.state.clock()
+    token = request.cookies.get(COOKIE)
+    sign_in = await service.find_sign_in(db, token, now)
+    if sign_in is None:
+        raise AppError(401, "signed_out", "You're signed out. Sign in again.")
+    if now - sign_in.last_used_at >= service.RECORD_USE_EVERY:
+        sign_in.last_used_at = now
+        _set_cookie(request, response, token)
+    return sign_in
+
+
+async def require_account(db: Db, _: Annotated[SignIn, Depends(require_sign_in)]) -> Account:
+    return await service.get_account(db)
+
+
+CurrentSignIn = Annotated[SignIn, Depends(require_sign_in)]
+CurrentAccount = Annotated[Account, Depends(require_account)]
+
+
+def _address(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+class Status(BaseModel):
+    state: Literal["setup", "signed_out", "signed_in"]
+
+
+class Setup(BaseModel):
+    code: str
+    password: str
+    timezone: str
+
+
+class Password(BaseModel):
+    password: str
+
+
+class PasswordChange(BaseModel):
+    current: str
+    new: str
+
+
+class Preferences(BaseModel):
+    timezone: str
+
+
+@router.get("/status")
+async def status(request: Request, db: Db) -> Status:
+    if await service.get_account(db) is None:
+        return Status(state="setup")
+    sign_in = await service.find_sign_in(db, request.cookies.get(COOKIE), request.app.state.clock())
+    return Status(state="signed_in" if sign_in else "signed_out")
+
+
+@router.post("/setup", status_code=201)
+async def set_up(body: Setup, request: Request, response: Response, db: Db) -> None:
+    if await service.get_account(db) is not None:
+        raise service.already_set_up()
+    throttle, now = request.app.state.throttle, request.app.state.clock()
+    throttle.attempt(_address(request))
+    service.check_setup_code(body.code, request.app.state.settings.secret_key)
+    throttle.succeeded(_address(request))
+    await service.create_account(db, body.password, body.timezone, now)
+    _set_cookie(request, response, await service.start_sign_in(db, now))
+
+
+@router.post("/sign-in", status_code=204)
+async def sign_in(body: Password, request: Request, response: Response, db: Db) -> None:
+    request.app.state.throttle.attempt(_address(request))
+    await service.check_password(await service.get_account(db), body.password)
+    request.app.state.throttle.succeeded(_address(request))
+    _set_cookie(request, response, await service.start_sign_in(db, request.app.state.clock()))
+
+
+@router.post("/sign-out", status_code=204)
+async def sign_out(request: Request, response: Response, db: Db) -> None:
+    if token := request.cookies.get(COOKIE):
+        await service.end_sign_in(db, token)
+    response.delete_cookie(COOKIE)
+
+
+@router.get("")
+async def read(account: CurrentAccount) -> Preferences:
+    return Preferences(timezone=account.timezone)
+
+
+@router.patch("")
+async def update(body: Preferences, account: CurrentAccount) -> Preferences:
+    service.check_timezone(body.timezone)
+    account.timezone = body.timezone
+    return body
+
+
+@router.post("/password", status_code=204)
+async def change_password(
+    body: PasswordChange, request: Request, account: CurrentAccount, current: CurrentSignIn, db: Db
+) -> None:
+    request.app.state.throttle.attempt(_address(request))
+    await service.check_password(account, body.current)
+    request.app.state.throttle.succeeded(_address(request))
+    await service.change_password(db, account, body.new, keep=current)

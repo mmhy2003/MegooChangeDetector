@@ -1,0 +1,129 @@
+import asyncio
+import base64
+import hashlib
+import hmac
+import secrets
+import unicodedata
+import zoneinfo
+from datetime import datetime, timedelta
+
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+from sqlalchemy import delete
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.account.models import Account, SignIn
+from app.errors import AppError
+
+SHORTEST_PASSWORD = 10
+LONGEST_PASSWORD = 1000
+SIGN_IN_LASTS = timedelta(days=90)
+RECORD_USE_EVERY = timedelta(hours=1)
+
+_hasher = PasswordHasher()
+
+
+# Setup code
+
+
+def setup_code(secret_key: str) -> str:
+    """Proves that whoever creates the account can see the server's output."""
+    digest = hmac.new(secret_key.encode(), b"setup-code", hashlib.sha256).digest()
+    code = base64.b32encode(digest[:5]).decode()
+    return f"{code[:4]}-{code[4:]}"
+
+
+def check_setup_code(typed: str, secret_key: str) -> None:
+    def plain(code: str) -> bytes:
+        return "".join(c for c in code.upper() if c.isalnum()).encode()
+
+    if not hmac.compare_digest(plain(typed), plain(setup_code(secret_key))):
+        raise AppError(403, "wrong_code", "That setup code isn't right.")
+
+
+# Passwords
+
+
+def _normal(password: str) -> bytes:
+    # Phones and computers can encode the same letter differently.
+    return unicodedata.normalize("NFC", password).encode("utf-8", "surrogatepass")
+
+
+async def hash_password(password: str) -> str:
+    if len(password) < SHORTEST_PASSWORD:
+        raise AppError(422, "weak_password", f"Use at least {SHORTEST_PASSWORD} characters.")
+    if len(password) > LONGEST_PASSWORD:
+        raise AppError(422, "weak_password", f"Use at most {LONGEST_PASSWORD:,} characters.")
+    return await asyncio.to_thread(_hasher.hash, _normal(password))
+
+
+async def check_password(account: Account | None, password: str) -> None:
+    wrong = AppError(401, "wrong_password", "That password isn't right.")
+    if account is None or len(password) > LONGEST_PASSWORD:
+        raise wrong
+    try:
+        await asyncio.to_thread(_hasher.verify, account.password_hash, _normal(password))
+    except VerifyMismatchError:
+        raise wrong from None
+
+
+# Account
+
+
+def check_timezone(timezone: str) -> None:
+    if timezone not in zoneinfo.available_timezones():
+        raise AppError(422, "unknown_timezone", "That time zone isn't known.")
+
+
+async def get_account(db: AsyncSession) -> Account | None:
+    return await db.get(Account, 1)
+
+
+async def create_account(db: AsyncSession, password: str, timezone: str, now: datetime) -> Account:
+    check_timezone(timezone)
+    account = Account(password_hash=await hash_password(password), timezone=timezone, created_at=now)
+    db.add(account)
+    try:
+        await db.flush()
+    except IntegrityError:
+        raise already_set_up() from None  # another device was a moment faster
+    return account
+
+
+def already_set_up() -> AppError:
+    return AppError(409, "already_set_up", "This installation already has an account. Sign in instead.")
+
+
+async def change_password(db: AsyncSession, account: Account, password: str, keep: SignIn | None) -> None:
+    """Sets the password and signs out every device except `keep`."""
+    account.password_hash = await hash_password(password)
+    others = delete(SignIn)
+    if keep is not None:
+        others = others.where(SignIn.token_hash != keep.token_hash)
+    await db.execute(others)
+
+
+# Signed-in devices
+
+
+def _hash_token(token: str) -> bytes:
+    return hashlib.sha256(token.encode("utf-8", "surrogatepass")).digest()
+
+
+async def start_sign_in(db: AsyncSession, now: datetime) -> str:
+    await db.execute(delete(SignIn).where(SignIn.last_used_at <= now - SIGN_IN_LASTS))
+    token = secrets.token_urlsafe(32)
+    db.add(SignIn(token_hash=_hash_token(token), created_at=now, last_used_at=now))
+    return token
+
+
+async def find_sign_in(db: AsyncSession, token: str | None, now: datetime) -> SignIn | None:
+    sign_in = await db.get(SignIn, _hash_token(token)) if token else None
+    if sign_in is None or sign_in.last_used_at <= now - SIGN_IN_LASTS:
+        return None
+    return sign_in
+
+
+async def end_sign_in(db: AsyncSession, token: str) -> None:
+    await db.execute(delete(SignIn).where(SignIn.token_hash == _hash_token(token)))

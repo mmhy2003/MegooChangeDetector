@@ -73,7 +73,8 @@ changedetection.io already offers AI rules and summaries, so having AI isn't the
 
 ### 4.1 Account
 
-- There is one account. The first visit to a new installation opens a setup screen that creates it.
+- There is one account, protected by a password. There is no username **(proposed)**. The first visit to a new installation opens a setup screen that creates it.
+- The account's time zone is taken from the browser at setup and can be changed in Settings **(proposed)**.
 - Setup asks for a one-time code printed in the server log, so a stranger who finds the address first can't claim the app **(proposed)**.
 - Repeated wrong passwords slow down further attempts **(proposed)**.
 - A forgotten password is reset with `make reset-password` on the server **(proposed)**.

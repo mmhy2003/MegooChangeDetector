@@ -1,0 +1,28 @@
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, DateTime, LargeBinary
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+class Account(Base):
+    """The one account. The database itself refuses a second one."""
+
+    __tablename__ = "account"
+    __table_args__ = (CheckConstraint("id = 1", name="account_only_one"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False, default=1)
+    password_hash: Mapped[str]
+    timezone: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SignIn(Base):
+    """A signed-in device. Holds a hash, so a copy of the database can't be used to sign in."""
+
+    __tablename__ = "sign_in"
+
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

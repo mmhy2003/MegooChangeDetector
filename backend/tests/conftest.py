@@ -1,12 +1,15 @@
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx2
 import pytest
 from alembic import command
 from alembic.config import Config
+from argon2 import PasswordHasher
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
+from app.account import service
 from app.config import get_settings
 from app.db import Base
 from app.main import create_app
@@ -34,18 +37,48 @@ async def db():
     await engine.dispose()
 
 
+@pytest.fixture(autouse=True)
+def _fast_hashing(monkeypatch):
+    """Hashing is slow on purpose, which only wastes time here."""
+    monkeypatch.setattr(service, "_hasher", PasswordHasher(time_cost=1, memory_cost=8, parallelism=1))
+
+
+class Clock:
+    def __init__(self):
+        self.now = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, **time):
+        self.now += timedelta(**time)
+
+
 @pytest.fixture
-async def app(db):
-    app = create_app()
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+async def app(db, clock):
+    app = create_app(clock=clock)
     async with app.router.lifespan_context(app):
         yield app
 
 
-def client_for(app):
-    return httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url="http://test")
+def client_for(app, address="10.0.0.1", base_url="http://test"):
+    transport = httpx2.ASGITransport(app, client=(address, 1234))
+    return httpx2.AsyncClient(transport=transport, base_url=base_url)
 
 
 @pytest.fixture
 async def client(app):
     async with client_for(app) as client:
+        yield client
+
+
+@pytest.fixture
+async def other_client(app):
+    """Another device, at another address."""
+    async with client_for(app, address="10.0.0.2") as client:
         yield client
