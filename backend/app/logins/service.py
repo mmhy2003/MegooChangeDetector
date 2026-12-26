@@ -79,13 +79,18 @@ def read_marks(login: Login) -> Marks | None:
     return Marks.from_json(unseal(login.marks)) if login.marks else None
 
 
-async def signed_in(db: AsyncSession, id: UUID, session: Session, marks: Marks, test_url: str) -> Login:
-    """Someone has signed in. Raises SessionTooLarge."""
+async def signed_in(
+    db: AsyncSession, id: UUID, session: Session, marks: Marks, test_url: str, now: datetime
+) -> Login:
+    """Someone has signed in, so its watches go on. Raises SessionTooLarge."""
     login = await get(db, id, lock=True)
     login.session, login.marks, login.test_url = seal(session.to_json()), seal(marks.to_json()), test_url
     login.session_version += 1
     login.state, login.signed_out_since = "ready", None
     await db.flush()
+    for watch in (await watches_of(db, [login]))[login.id]:
+        await watches.schedule(db, watch, now, urgent=True)
+        await tell(db, "watch", watch.id)
     await tell(db, "login", login.id)
     return login
 

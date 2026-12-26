@@ -36,8 +36,13 @@ def unseal(sealed: bytes) -> str:
         raise VaultError("This secret can't be opened. Has ENCRYPTION_KEY changed?") from None
 
 
-def _cipher() -> AESGCM:
+def derive(purpose: str) -> bytes:
+    """A key for one purpose, the same in the API and the checker."""
     key = get_settings().encryption_key
     if len(key) < SHORTEST_KEY:
         raise VaultError("ENCRYPTION_KEY is missing. Run make setup.")
-    return AESGCM(HKDF(SHA256(), 32, salt=None, info=b"megoo vault").derive(key.encode()))
+    return HKDF(SHA256(), 32, salt=None, info=f"megoo {purpose}".encode()).derive(key.encode())
+
+
+def _cipher() -> AESGCM:
+    return AESGCM(derive("vault"))

@@ -2,12 +2,16 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from fastapi import APIRouter, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import Db
+from app.errors import AppError
+from app.jobs import queue
+from app.jobs.models import Job
 from app.logins import service
 from app.logins.models import Login
-from app.logins.schemas import LoginChange, LoginIn, LoginOut
+from app.logins.schemas import BrowserIn, LoginChange, LoginIn, LoginOut
 
 router = APIRouter()
 
@@ -49,3 +53,26 @@ async def change(id: UUID, body: LoginChange, db: Db) -> LoginOut:
 @router.delete("/logins/{id}", status_code=204)
 async def delete(id: UUID, db: Db) -> None:
     await service.delete(db, id)
+
+
+# The login browser. See bridge.py for its WebSockets
+
+
+@router.post("/logins/{id}/browser", status_code=202)
+async def open_browser(id: UUID, body: BrowserIn, request: Request, db: Db) -> None:
+    """Asks the checker for one. `instead` closes the one of another login."""
+    login, bridge = await service.get(db, id), request.app.state.bridge
+    query = select(Login).join(Job, Job.subject == Login.id).where(Job.kind == "sign_in", Login.id != id)
+    for other in await db.scalars(query):
+        if not body.instead:
+            raise AppError(409, "another_open", f"You're still signing in to {other.name}.")
+        await queue.remove(db, "sign_in", other.id)
+        await bridge.close(other.id)
+    if not bridge.is_open(id):  # or else the user has come back to it
+        await queue.put(db, "sign_in", login.id, request.app.state.clock(), urgent=True)
+
+
+@router.delete("/logins/{id}/browser", status_code=204)
+async def close_browser(id: UUID, request: Request, db: Db) -> None:
+    await queue.remove(db, "sign_in", id)
+    await request.app.state.bridge.close(id)

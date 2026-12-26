@@ -62,6 +62,15 @@ async def _check_login(db: AsyncSession, id: UUID | None) -> None:
         raise AppError(422, "unknown_login", "This login doesn't exist any more. Choose another one.")
 
 
+async def schedule(db: AsyncSession, watch: Watch, run_at: datetime, *, urgent: bool = False) -> None:
+    """Plans the next check. A watch that is paused, or whose login isn't signed in, waits without one."""
+    login = await db.get(Login, watch.login_id) if watch.login_id else None
+    if watch.paused or (login is not None and login.state != "ready"):
+        await queue.remove(db, "check", watch.id)
+    else:
+        await queue.put(db, "check", watch.id, run_at, urgent=urgent)
+
+
 async def create(db: AsyncSession, new: WatchIn, now: datetime) -> Watch:
     await _check_login(db, new.login_id)
     settings = new.model_dump(exclude={"areas", "name"})
@@ -69,7 +78,7 @@ async def create(db: AsyncSession, new: WatchIn, now: datetime) -> Watch:
     _set_areas(watch, new.areas)
     db.add(watch)
     await db.flush()
-    await queue.put(db, "check", watch.id, now, urgent=True)
+    await schedule(db, watch, now, urgent=True)
     await tell(db, "watch", watch.id)
     return watch
 
@@ -96,7 +105,7 @@ async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime)
     watch.version += 1
     await db.flush()
     if not watch.paused:
-        await queue.put(db, "check", watch.id, now, urgent=True)
+        await schedule(db, watch, now, urgent=True)
     await tell(db, "watch", watch.id)
     return watch
 
@@ -105,9 +114,12 @@ async def check_now(db: AsyncSession, id: UUID, now: datetime) -> Watch:
     watch = await get(db, id, lock=True)
     if watch.paused:
         raise AppError(409, "paused", "This watch is paused. Resume it to check it.")
+    login = await db.get(Login, watch.login_id) if watch.login_id else None
+    if login is not None and login.state != "ready":
+        raise AppError(409, "sign_in_first", f"Sign in to {login.name} first.")
     job = (await jobs(db, [watch])).get(watch.id)
     if job is None or job.taken_until is None or job.taken_until <= now:  # or else it's being checked already
-        await queue.put(db, "check", watch.id, now, urgent=True)
+        await schedule(db, watch, now, urgent=True)
     return watch
 
 
@@ -126,7 +138,7 @@ async def resume(db: AsyncSession, id: UUID, now: datetime) -> Watch:
     if watch.paused:
         watch.paused = False
         watch.version += 1
-        await queue.put(db, "check", watch.id, now, urgent=True)
+        await schedule(db, watch, now, urgent=True)
         await tell(db, "watch", watch.id)
     return watch
 

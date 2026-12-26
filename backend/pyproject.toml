@@ -15,6 +15,7 @@ dependencies = [
   "sqlalchemy[asyncio]>=2.1,<2.2",
   "tzdata",
   "uvicorn>=0.58,<0.59",
+  "websockets>=15",
 ]
 
 [dependency-groups]
@@ -37,7 +38,8 @@ target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "RUF"]
-ignore = ["B008"]  # FastAPI declares dependencies in defaults
+# B008: FastAPI declares dependencies in defaults. ASYNC110: an Event only helps when we decide when it's set.
+ignore = ["ASYNC110", "B008"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101", "S105", "S106"]

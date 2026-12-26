@@ -23,6 +23,10 @@ class LoginChange(BaseModel):
     sign_in_url: Address = ""
 
 
+class BrowserIn(BaseModel):
+    instead: bool = False
+
+
 class LoginOut(BaseModel):
     """Never the session, or anything that was typed to get it."""
 

@@ -22,12 +22,13 @@ from app.clock import Clock
 from app.config import get_settings
 from app.jobs import queue
 from app.jobs.models import Job
+from app.logins.job import SignIns
 from app.pages.browser import Chrome
 from app.pages.preview import Previews
 
 log = logging.getLogger("checker")
 
-LANES = {queue.PAGES: 2, queue.ALERTS: 4}  # how many at once
+LANES = {queue.PAGES: 2, queue.ALERTS: 4, queue.SIGN_INS: 1}  # how many at once
 ALIVE = Path("/tmp/alive")  # noqa: S108  (the health check looks at its age)
 
 Work = Callable[[Job], Awaitable[None]]
@@ -160,6 +161,7 @@ async def main() -> None:
                 "preview": Previews(sessions, chrome, clock).run,
                 "clean_up": CleanUp(sessions, clock).run,
                 "deliver": Deliveries(sessions, channels, clock).run,
+                "sign_in": SignIns(sessions, chrome, clock, settings.api_address).run,
             },
         )
         for name in (signal.SIGTERM, signal.SIGINT):

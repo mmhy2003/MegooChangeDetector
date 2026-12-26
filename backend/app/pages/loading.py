@@ -41,7 +41,7 @@ async def open_page(browser: Browser, url: str, quickly: bool, limit: float = LI
         await go(page, url, limit, quickly)
         yield page
     except PlaywrightError as error:
-        raise _explain(error, browser) from error
+        raise explain_error(error, browser) from error
     finally:
         if context is not None and browser.is_connected():
             try:
@@ -102,7 +102,7 @@ def _problem(response: Response) -> PageError | None:
     return None
 
 
-def _explain(error: PlaywrightError, browser: Browser) -> PageError:
+def explain_error(error: PlaywrightError, browser: Browser) -> PageError:
     message = error.message
     if not browser.is_connected() or "has been closed" in message or "Target crashed" in message:
         return PageError("browser_stopped")

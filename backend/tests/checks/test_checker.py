@@ -178,3 +178,26 @@ async def test_clean_up_is_planned_once(db, clock, sessions):
     await plan_clean_up(sessions, clock)  # a restart doesn't move it
     db.expire_all()
     assert (await db.scalar(select(Job))).run_at == clock() - timedelta(hours=1)
+
+
+async def test_checks_go_on_while_someone_signs_in(db, clock, sessions, tmp_path):
+    """Signing in takes minutes."""
+    done, signing_in = [], asyncio.Event()
+
+    async def check(job):
+        async with sessions.begin() as session:
+            await queue.finish(session, job)
+        done.append(job)
+
+    async def sign_in(_):
+        signing_in.set()
+        await asyncio.Event().wait()
+
+    await queue.put(db, "sign_in", uuid4(), clock())
+    await add(db, clock, 4)
+    c = Checker(sessions, clock, {"check": check, "sign_in": sign_in}, tmp_path / "alive", 0.02, patience=0.1)
+    async with asyncio.TaskGroup() as group:
+        group.create_task(c.run())
+        await until(lambda: len(done) == 4)
+        assert signing_in.is_set()
+        c.stop()

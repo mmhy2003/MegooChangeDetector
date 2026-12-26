@@ -19,6 +19,7 @@ from app.clock import Clock
 from app.config import Settings, get_settings
 from app.db import Db
 from app.errors import AppError, add_error_handlers
+from app.logins import bridge
 from app.logins import routes as logins
 from app.pages import routes as previews
 from app.pictures import routes as pictures
@@ -70,6 +71,7 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
     app.state.channels = make_channels(sessions, clock)
     app.state.events = events.Events(settings.database_url)
     app.state.sessions = sessions
+    app.state.bridge = bridge.Bridge()
     app.state.throttle = Throttle(async_sessionmaker(throttle_engine), clock)
     add_error_handlers(app)
 
@@ -92,4 +94,5 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
     api.include_router(alerts.router)
     api.include_router(logins.router)
     app.include_router(api)
+    app.include_router(bridge.sockets)  # each checks for itself who connects
     return app

@@ -10,8 +10,8 @@ from app.db import Base
 class Job(Base):
     """Something for a checker to do. It's removed when it's done.
 
-    `subject` is the watch or preview it's about. There's never more than one job of a kind for
-    the same subject, so the jobs of kind "check" are the schedule of all active watches.
+    `subject` is the watch, preview, delivery or login it's about. There's never more than one job of a
+    kind for the same subject, so the jobs of kind "check" are the schedule of all active watches.
     """
 
     __tablename__ = "job"
@@ -21,7 +21,7 @@ class Job(Base):
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    kind: Mapped[str]  # check, preview, clean_up or deliver
+    kind: Mapped[str]  # check, preview, clean_up, deliver or sign_in
     subject: Mapped[UUID | None]
     run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     urgent: Mapped[bool] = mapped_column(default=False, server_default="false")  # someone is waiting for it

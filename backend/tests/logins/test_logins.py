@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -16,6 +17,7 @@ SESSION = Session(
     {"cookies": [{"name": "sid", "value": COOKIE}], "origins": []}, {"https://x.com": {"token": COOKIE}}
 )
 WATCH = {"url": "https://x.com/orders/1", "areas": [{"name": "Date", "selector": "#date"}]}
+NOW = datetime(2026, 1, 1, tzinfo=UTC)
 MARKS = Marks(["Hello Sam"], ["Log in"], None, 200)
 
 
@@ -28,7 +30,7 @@ async def add(client, name="Supplier portal", address="https://x.com/login"):
 async def ready(client, db, **more):
     """A login that the user has signed in to."""
     login = await add(client, **more)
-    await service.signed_in(db, login["id"], SESSION, MARKS, "https://x.com/orders")
+    await service.signed_in(db, login["id"], SESSION, MARKS, "https://x.com/orders", NOW)
     await db.commit()
     return login
 
@@ -125,7 +127,7 @@ async def test_an_older_check_cannot_save_over_a_new_sign_in(signed_in, db):
     login = await ready(signed_in, db)
     renewed = Session({"cookies": [], "origins": []}, {})
     assert await service.save_session(db, login["id"], 1, renewed)
-    await service.signed_in(db, login["id"], SESSION, MARKS, "https://x.com/orders")
+    await service.signed_in(db, login["id"], SESSION, MARKS, "https://x.com/orders", NOW)
     assert not await service.save_session(db, login["id"], 1, renewed)
     row = await service.get(db, login["id"], session=True)
     assert service.read_session(row) == SESSION
@@ -135,7 +137,7 @@ async def test_a_session_that_is_too_large(signed_in, db):
     login = await add(signed_in)
     huge = Session({"cookies": [], "origins": []}, {"https://x.com": {"a": "x" * 11_000_000}})
     with pytest.raises(SessionTooLarge):
-        await service.signed_in(db, login["id"], huge, MARKS, "https://x.com/orders")
+        await service.signed_in(db, login["id"], huge, MARKS, "https://x.com/orders", NOW)
 
 
 async def test_nothing_gives_away_the_session(signed_in, db):

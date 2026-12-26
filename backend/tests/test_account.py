@@ -286,8 +286,8 @@ async def test_every_other_route_needs_sign_in(app, client):
     }
     found = set()
     for route in iter_route_contexts(app.routes):
-        if route.path in open_routes:
-            continue
+        if route.path in open_routes or not hasattr(route, "methods") or route.methods is None:
+            continue  # WebSockets have tests of their own, in logins/test_bridge.py
         for method in route.methods - {"HEAD", "OPTIONS"}:
             found.add((method, route.path))
             r = await client.request(method, route.path, json={})
