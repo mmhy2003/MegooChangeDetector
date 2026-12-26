@@ -16,6 +16,11 @@ test.each([
   "/\t/evil.example",
   "\\\\evil.example",
   "javascript:alert(1)",
+  // The dots disappear when an address is read, which leaves "//evil.example".
+  "/.//evil.example",
+  "/..//evil.example",
+  "/a/..//evil.example",
+  "/./\\evil.example",
   "/sign-in?next=/sign-in",
   "/setup",
 ])("%j leads home", (next) => {

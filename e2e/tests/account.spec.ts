@@ -88,9 +88,21 @@ test("after the sign-in ends, the next action leads to sign-in and back", async 
   await expect(page).toHaveURL("/settings");
 });
 
+for (const [place, address] of [["Changes", "/"], ["Watches", "/watches"], ["Logins", "/logins"], ["Settings", "/settings"]]) {
+  test(`after the sign-in ends, opening ${place} from the menu leads to sign-in and back`, async ({ page }) => {
+    await createAccount(page);
+    if (address === "/") await page.goto("/logins");
+    await endSignIns();
+    await page.getByRole("link", { name: place }).click();
+    await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent(address)}`);
+    await signIn(page);
+    await expect(page).toHaveURL(address);
+  });
+}
+
 test("next can't lead to another site", async ({ page }) => {
   await createAccount(page);
-  for (const next of ["//evil.example", "/\\evil.example", "https://evil.example"]) {
+  for (const next of ["//evil.example", "/\\evil.example", "https://evil.example", "/.//evil.example/x", "/a/..//evil.example"]) {
     await endSignIns();
     await page.goto(`/sign-in?next=${encodeURIComponent(next)}`);
     await signIn(page);

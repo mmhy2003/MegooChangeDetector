@@ -1,6 +1,8 @@
 {
 	servers {
 		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32}
+		# Start from the address nearest to us. The far end is whatever the visitor claims.
+		trusted_proxies_strict
 	}
 }
 
@@ -15,7 +17,10 @@
 	}
 
 	handle /api/* {
-		reverse_proxy api:8000
+		reverse_proxy api:8000 {
+			# Only the address Caddy worked out. The API slows down guessing for each address.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	handle {
 		reverse_proxy frontend:3000

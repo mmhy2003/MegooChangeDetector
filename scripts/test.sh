@@ -12,6 +12,12 @@ run_frontend() { group frontend -f compose.test.yaml run --rm --build -T fronten
 run_testsite() { group testsite -f compose.test.yaml run --rm --build -T testsite-tests; }
 run_setup() { scripts/test-setup.sh; }
 
+# The setup screen sends people to `make logs`, which shows the last 100 lines.
+setup_code_is_easy_to_find() {
+  group e2e "$@" logs --tail 100 api | grep -q "Setup code: " && return
+  echo "FAILED: the setup code is no longer in the last 100 lines of the log"; return 1
+}
+
 run_e2e() {
   local e2e=(-f compose.yaml -f compose.e2e.yaml --env-file e2e/test.env)
   # Only Caddy may be reachable from outside.
@@ -19,10 +25,14 @@ run_e2e() {
     docker run --rm -i node:24-slim node -e '
       const { services } = JSON.parse(require("fs").readFileSync(0));
       const open = Object.keys(services).filter((name) => services[name].ports?.length);
-      if (open.join() !== "caddy") { console.log("FAILED: these publish ports:", open); process.exit(1); }' || return 1
+      if (open.join() !== "caddy") { console.log("FAILED: these publish ports:", open); process.exit(1); }
+      // "make up" replaces a container when its image changes, but not when a file mounted into it does.
+      const mounted = Object.keys(services).filter((name) => services[name].volumes?.some((v) => v.type === "bind"));
+      if (mounted.length) { console.log("FAILED: updates would not reach files mounted into:", mounted); process.exit(1); }' || return 1
   # --profile: without it, the tests themselves would not be rebuilt
   group e2e "${e2e[@]}" --profile test build && group e2e "${e2e[@]}" up -d --wait caddy &&
     group e2e "${e2e[@]}" run --rm -T --no-deps e2e &&
+    setup_code_is_easy_to_find "${e2e[@]}" &&
     group e2e "${e2e[@]}" stop api &&
     group e2e "${e2e[@]}" run --rm -T --no-deps -e API_DOWN=1 e2e
   local result=$?

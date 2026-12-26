@@ -7,6 +7,19 @@ test("one address serves the app and the API", async ({ request }) => {
   expect(await health.json()).toEqual({ status: "ok" });
 });
 
+test("guessing can't be hidden behind made-up addresses", async ({ request }) => {
+  // These tests reach Caddy from 127.0.0.1, which it trusts like a proxy in front of it. Such a proxy
+  // adds the visitor's real address (last) to whatever the visitor claimed (first).
+  const guess = (claimed: string) =>
+    request.post("http://127.0.0.1/api/account/sign-in", {
+      data: { password: "not the password" },
+      headers: { "X-Forwarded-For": `${claimed}, 203.0.113.9` },
+    });
+  const answers = [];
+  for (let n = 1; n <= 7; n++) answers.push((await guess(`198.51.100.${n}`)).status());
+  expect(answers).toEqual([401, 401, 401, 401, 401, 429, 429]);
+});
+
 test("an unknown API address is answered by the API", async ({ request }) => {
   const answer = await request.get("/api/nothing");
   expect(answer.status()).toBe(404);

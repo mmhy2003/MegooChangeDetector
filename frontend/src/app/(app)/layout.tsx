@@ -1,17 +1,9 @@
-import { headers } from "next/headers";
-import { redirect } from "next/navigation";
-
 import { AppNav } from "@/components/app-nav";
 import { KeepSignedIn } from "@/components/keep-signed-in";
-import { accountState } from "@/lib/server-api";
+import { requireSignedIn } from "@/lib/server-api";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
-  const state = await accountState();
-  if (state === "setup") redirect("/setup");
-  if (state === "signed_out") {
-    const page = (await headers()).get("x-page") ?? "/";
-    redirect(`/sign-in?next=${encodeURIComponent(page)}`);
-  }
+  await requireSignedIn(); // so that the menu isn't drawn first
   return (
     <div className="min-h-dvh sm:flex">
       <a

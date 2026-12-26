@@ -28,7 +28,7 @@ The settings are in `.env`. Run `make up` again after changing them.
 | Before you start | Nothing | Point the domain at the server, and open ports 80 and 443 |
 
 - **Port 80 is taken:** set `HTTP_PORT`, for example to `8088`.
-- **There's already another proxy:** keep `SITE_ADDRESS=:80`, set `HTTP_PORT`, send the proxy there, and put its address in `TRUSTED_PROXIES`.
+- **There's already another proxy:** keep `SITE_ADDRESS=:80`, set `HTTP_PORT`, send the proxy there, and set `TRUSTED_PROXIES`. If that proxy runs on the same computer, `make proxy-address` shows the value.
 
 ## Look after it
 

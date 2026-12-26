@@ -6,13 +6,14 @@ import { SignOut } from "@/app/(app)/settings/sign-out";
 import { TimezoneChoice } from "@/app/(app)/settings/timezone-choice";
 import { PageHeader } from "@/components/page-header";
 import { ThemeChoice } from "@/components/theme-choice";
-import { serverApi } from "@/lib/server-api";
+import { requireSignedIn, serverApi } from "@/lib/server-api";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
+  await requireSignedIn();
   const account = await serverApi<{ timezone: string }>("/api/account");
-  if (!account) redirect("/sign-in?next=%2Fsettings");
+  if (!account) redirect("/sign-in?next=%2Fsettings"); // it ended just now
   // Listed here and not in the browser, whose list can differ.
   const timezones = [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone"), account.timezone])].sort();
   return (
