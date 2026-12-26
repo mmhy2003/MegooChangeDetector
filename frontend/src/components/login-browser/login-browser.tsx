@@ -28,12 +28,13 @@ export function LoginBrowser({ login, level = 1, onSaved, onClose }: Props) {
   const picture = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const before = useRef(EMPTY);
+  // Into a password field, or the phone's keyboard learns the password and suggests it later. In the
+  // state, because React resets what is set on the element itself.
+  const [secret, setSecret] = useState(false);
 
   const browser = useLoginBrowser(login.id, {
     onFocus(editable, secret, tapped) {
-      if (!field.current) return;
-      // Into a password field, or the phone's keyboard learns the password and suggests it later.
-      field.current.type = secret ? "password" : "text";
+      setSecret(secret);
       if (!editable && tapped && document.activeElement === field.current) picture.current?.focus({ preventScroll: true });
     },
   });
@@ -108,7 +109,7 @@ export function LoginBrowser({ login, level = 1, onSaved, onClose }: Props) {
       if (event.key === "Enter" || event.key === "Tab") {
         field.current!.value = before.current = EMPTY;
         // It may lead to the password. Until the site has said what's next, better safe than sorry.
-        field.current!.type = "password";
+        setSecret(true);
       }
     }
   }
@@ -164,6 +165,7 @@ export function LoginBrowser({ login, level = 1, onSaved, onClose }: Props) {
         {/* Off screen but not hidden, or it couldn't open the keyboard. 16 px keep iPhones from zooming in. */}
         <input
           ref={field}
+          type={secret ? "password" : "text"}
           aria-label="Type into the site"
           tabIndex={-1}
           onInput={onInput}

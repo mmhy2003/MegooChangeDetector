@@ -99,6 +99,7 @@ class LoginBrowser:
         self._last_input = time.monotonic()
         self._stream: bytes | None = None
         self._focus: dict | None = None  # what the screen was told
+        self._focusing = asyncio.Lock()  # or an older answer could be sent last
         self._changed = asyncio.Event()
         self._seen = asyncio.Event()
         self._lock = asyncio.Lock()  # one change of page or size at a time
@@ -174,16 +175,18 @@ class LoginBrowser:
             await self._send({"t": "options", "options": await self._select.evaluate(OPTIONS)})
             return
         await page.mouse.click(x, y)
-        self._focus = await _focus_of(page)
-        await self._send({"t": "focus", **self._focus, "tapped": True})
+        async with self._focusing:
+            self._focus = await _focus_of(page)
+            await self._send({"t": "focus", **self._focus, "tapped": True})
 
     async def _tell_focus(self, page: Page) -> None:
         """Sites move it as well, such as to the password after Enter. The screen has to know that before
         the user goes on typing, so that the phone's keyboard doesn't learn the password."""
-        focus = await _focus_of(page)
-        if focus != self._focus and page is self.page:
-            self._focus = focus
-            await self._send({"t": "focus", **focus, "tapped": False})
+        async with self._focusing:
+            focus = await _focus_of(page)
+            if focus != self._focus and page is self.page:
+                self._focus = focus
+                await self._send({"t": "focus", **focus, "tapped": False})
 
     async def _answer(self, ok: bool) -> None:
         question, self._question = self._question, None
