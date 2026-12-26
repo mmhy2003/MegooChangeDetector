@@ -1,0 +1,437 @@
+# MegooChangeDetector: product requirements
+
+| | |
+|---|---|
+| Status | Approved |
+| Date | 26 December 2026 |
+| Covers | Version 1 |
+| Design files | [Screens](design/screens.html), [logo](design/logo.svg) |
+
+Items marked **(proposed)** are the author's calls, made to fill gaps. Everything else was agreed with the product owner.
+
+## 1. What this is and why
+
+MegooChangeDetector watches web pages for one person and tells them when something they care about changes. It takes its idea from [changedetection.io](https://github.com/dgtlmoon/changedetection.io) and is a fresh build, not a fork.
+
+**The main reason it exists is pages behind a login.** changedetection.io doesn't keep a login session between checks. People paste in a cookie that later expires, or replay the login steps on every check. Requests for a fix ([#1836](https://github.com/dgtlmoon/changedetection.io/issues/1836), [#3690](https://github.com/dgtlmoon/changedetection.io/issues/3690)) are still open.
+
+MegooChangeDetector improves on it in four ways:
+
+1. **Saved logins.** You sign in once in a real browser inside the app. Every check reuses that session.
+2. **Cloudflare handling.** When Cloudflare blocks a check, the app tries to get past it with FlareSolverr.
+3. **AI from the first step.** You describe what matters in your own words. AI finds it on the page, filters out noise and writes the alert.
+4. **An interface built around what changed**, which works on a desktop, a phone and a folded Galaxy Fold.
+
+changedetection.io already offers AI rules and summaries, so having AI isn't the difference. The difference is that setup starts with AI, and that every decision it makes is visible and can be corrected.
+
+## 2. Goals, non-goals and failures to avoid
+
+### Goals
+
+- Monitor pages behind a login without signing in for every check.
+- Never mistake a signed-out page, a block or a loading error for a change.
+- Set up a watch without writing a selector.
+- Send alerts that make sense without opening the app.
+- Make every screen fully usable at 280 pixels wide.
+- Run on one machine with one command, either at home or on a rented server.
+
+### Not in version 1
+
+| Later | Not planned |
+|---|---|
+| Price and stock tracking with graphs | Teams, roles and sign-ups |
+| PDF and JSON/API monitoring | Billing, or hosting for other people |
+| Visual (screenshot) comparison | Solving every captcha |
+| Click-and-type steps before a check | A plugin system |
+| Browser extension | Email, Slack, Discord and other alert channels |
+| Importing from changedetection.io | |
+| Public API and MCP server | |
+| Per-watch proxies | |
+| Generating two-step codes during automatic sign-in **(proposed)** | |
+
+### What would make it a failure even if it works
+
+- A signed-out or blocked page reported as a change.
+- A watch that stops working without telling anyone.
+- A change that AI ignored and the user can't find.
+- A stored password that shows up in a log, an AI request, an alert or a screen.
+- A normal setup that forces the user to learn CSS or XPath.
+
+## 3. Words used in this document
+
+| Word | Meaning |
+|---|---|
+| **Watch** | A page, what to look for on it, and how often to check |
+| **Area** | A named part of the page being watched, such as "Delivery date". A watch has one or more |
+| **Login** | A saved sign-in for a site, shared by any number of watches |
+| **Session** | The cookies and browser storage that keep a login signed in |
+| **Check** | One visit to a watch's page |
+| **Change** | A difference found by a check, whether or not it caused an alert |
+| **Problem** | A reason a watch can't be checked properly |
+
+## 4. Features
+
+### 4.1 Account
+
+- There is one account. The first visit to a new installation opens a setup screen that creates it.
+- Setup asks for a one-time code printed in the server log, so a stranger who finds the address first can't claim the app **(proposed)**.
+- Repeated wrong passwords slow down further attempts **(proposed)**.
+- A forgotten password is reset with `make reset-password` on the server **(proposed)**.
+
+### 4.2 Saved logins
+
+**Creating one**
+
+1. The user enters a name and the site's sign-in address.
+2. The login browser opens: a real browser running on the server, shown live inside the app. Taps, clicks, scrolling, typing and paste go through to the page. Its window matches the size of the user's screen, so sites show their mobile layout on a phone.
+3. The user signs in as usual, including any code or captcha.
+4. The user goes to a page that is only visible when signed in and selects **Save session**. That page becomes the login's **test page (proposed)**.
+5. The app opens the test page in a new browser with the saved session. If it's still signed in, the login is ready. If not, the app says this site doesn't allow its session to be reused, and offers to try again.
+
+The login browser must handle pop-up windows, dropdowns and the on-screen keyboard. "Sign in with Google" and similar are best effort, because those providers may refuse an automated browser **(proposed)**. It closes after 10 minutes without input, and only one can be open at a time **(proposed)**.
+
+**What a session holds:** cookies, local storage, IndexedDB and session storage. Playwright saves the first three when IndexedDB is switched on. It doesn't save session storage, so the app must do that itself. Passkeys are not supported in version 1 **(proposed)**.
+
+**Using it**
+
+- Each check opens with the login's latest session and saves the updated session afterwards, so renewed cookies are kept.
+- A session is only saved back if the check confirmed it was still signed in. A signed-out page must never overwrite a good session **(proposed)**.
+- Checks that share a login run one at a time, so two checks can't overwrite each other's renewed cookies **(proposed)**.
+- Some sites end a session when the browser identity changes, and Cloudflare clearance only works with FlareSolverr's. So the app's browser, including the login browser, uses FlareSolverr's identity from the first sign-in **(proposed)**. FlareSolverr's version is pinned, so the identity changes only when the app is updated. If a site ends the session then, the normal expiry steps apply.
+
+**Noticing that a session has expired**
+
+A login counts as signed out when the check finds clear signs of it: a redirect to the sign-in address, a sign-in form where the page used to be, or a "not authorised" response. If the signs are mixed, the app opens the test page to decide **(proposed)**. An expired session is never recorded as a change.
+
+**When it expires**
+
+| Setting | What happens |
+|---|---|
+| **Ask me** (default) | The login's watches pause. One alert goes out, with a link that opens the login browser at the right page. After the user saves a new session, the watches resume and run a check. |
+| **Sign in for me** | The app signs in with the stored username and password, checks the result on the test page, then continues. It tries once. If it meets a wrong password, a code, a captcha or anything unexpected, it switches to **Ask me** for this expiry. |
+
+**Sign in for me** supports ordinary username and password forms, including those that ask for the two on separate pages. The app tests it when the user turns it on. After a failed attempt it doesn't try again until the user has signed in, because repeated attempts can lock an account.
+
+### 4.3 Creating a watch
+
+One screen, as in the "New watch" design:
+
+1. **Page:** the address.
+2. **Login:** none, a saved one, or a new one. If the page looks signed out, the app suggests adding a login.
+3. **Tell me when:** what the user cares about, in their own words.
+4. **Found on the page:** the areas AI picked, each with a name and its current value.
+5. **Start watching**, or **Pick the area myself**.
+
+Schedule, tags, alert channels and AI options sit in a closed "More options" section with working defaults.
+
+**How AI picks areas**
+
+- AI chooses from the elements that are actually on the page. The app checks that each choice exists before showing it.
+- If the user describes something that isn't there yet, such as "a slot opens", AI picks the lasting part of the page around the place where it would appear. An area with nothing in it yet is allowed and shows as "Empty now" **(proposed)**.
+- If AI finds nothing suitable, the app says so and opens the manual picker.
+
+**Picking by hand:** the user taps on a picture of the loaded page. The element under the finger is outlined, and "larger" and "smaller" buttons adjust the selection, because precise tapping is hard on a phone. **Whole page** is always an option. An advanced field accepts a CSS selector or XPath.
+
+**Areas that come and go:** for something like an "On hold" banner, the area can be marked "may disappear". AI sets this when it fits, and the user can change it **(proposed)**.
+
+**Tell me when** is optional. Left empty, the user hears about every change in the chosen areas.
+
+### 4.4 Checking a page
+
+**Schedule**
+
+- Every X minutes, hours or days. The default is 1 hour and the minimum is 5 minutes **(proposed)**.
+- Optional active hours and days, in the account's time zone.
+- **Check now** works at any time.
+- After downtime, an overdue watch is checked once, not once for each missed slot **(proposed)**.
+
+**Loading the page**
+
+- **Quick fetch** requests the page without a browser. **Browser** loads it in Chromium. The default is **Automatic**: at setup the app tries both and uses quick fetch only if it finds the same area values **(proposed)**.
+- A watch with a login always uses the browser.
+- If a quick fetch stops finding an area or meets a Cloudflare challenge, the check is repeated in the browser **(proposed)**.
+
+**Deciding what happened.** Steps 1 to 3 are about the whole page, and the first match ends the check. Steps 4 to 6 are done for each area separately, so a missing area never hides a change in another one **(proposed)**.
+
+1. The page didn't load → problem: **Page error**.
+2. Cloudflare is blocking it → try FlareSolverr (4.5). Still blocked → problem: **Blocked by Cloudflare**.
+3. The login is signed out → follow the login's setting (4.2).
+4. An area is missing, or is empty when it had content before → reload once and look again.
+   - Still missing → problem: **Area not found**, with a "Find it again" button. If the area is marked "may disappear", it counts as empty instead.
+   - There but empty → "empty" is its new value, so this is a change.
+5. The text matches the last good version, ignoring differences in spacing → no change.
+6. The text differs → it's a change. All changed areas from one check are saved as one change with its screenshots, then the app decides whether to alert (4.6).
+
+**Problems**
+
+- A problem never counts as a change and never replaces the last good version.
+- An expired login alerts straight away. Other problems alert after three failed checks in a row, once per problem. Later checks clear the problem automatically when they succeed **(proposed)**.
+- Every problem says what happened, when it started and what to do next.
+
+### 4.5 Cloudflare
+
+FlareSolverr runs as its own container. It is used only when a check meets a Cloudflare challenge. It must not be reachable from outside the server.
+
+**How it works**
+
+1. The app recognises the challenge page.
+2. It asks FlareSolverr to open the address. FlareSolverr returns the page, the cookies and the browser identity it used.
+3. The app adds those cookies to its own browser, uses the same browser identity and the same outgoing internet address, and loads the page with the login's session.
+4. It keeps the clearance for that site and reuses it until Cloudflare challenges it again.
+
+**This is the biggest technical risk in the project.** FlareSolverr's documentation says its cookies work elsewhere if the browser identity matches. Cloudflare's documentation says clearance is tied to the device it was issued to, to prevent reuse across machines. Some sites will probably refuse step 3. FlareSolverr also accepts only cookies, so it can't carry a session kept in other browser storage.
+
+If step 3 is refused, the app tries these in order **(proposed)**:
+
+1. Let FlareSolverr load the page itself, passing the login's cookies if there are any, and use the page it returns.
+2. Report **Blocked by Cloudflare** and say why. If the watch has a login, the app offers to open the login browser, where the user can pass the challenge while signing in.
+
+For a page without a login, "blocked" is the end of the road in version 1. The app doesn't offer to pass the challenge by hand, because that clearance may not last and the user could be asked again and again **(proposed)**.
+
+Results also depend on where the app runs, because sites are often stricter with data-centre addresses than home ones. Milestone 1 tests all of this against real sites before anything depends on it. The app never promises that a site will work.
+
+### 4.6 AI
+
+AI runs through LiteLLM. It has three jobs:
+
+| Job | When it runs | What it returns |
+|---|---|---|
+| **Setup** | Creating a watch, or "Find it again" | Areas to watch, with names |
+| **Filtering** | Only when the text changed and "Tell me when" is filled in | Alert or ignore, with a reason |
+| **Summary** | Only when an alert will be sent | One plain sentence, and the words to highlight |
+
+Filtering and summary share one request **(proposed)**.
+
+**Rules**
+
+- **When unsure, alert.** A missed change is worse than an unnecessary alert.
+- **Nothing disappears.** Ignored changes stay in the history with the reason, and the home screen shows how many there were.
+- **The app works without AI.** With no model set up, the user picks areas by hand, every change alerts, and alerts show the plain before and after.
+- **If AI fails**, the change alerts with the plain before and after. It is never held back.
+- **Small steps add up.** AI sees the previous version and the last version the user was alerted about, so a slow drift isn't ignored step by step **(proposed)**.
+- **Corrections count.** "Not useful" on an alert and "Should have told me" on an ignored change are kept as examples for that watch's later decisions **(proposed)**.
+
+**Models and privacy**
+
+- The user can add several models: hosted providers, or a local one such as Ollama. One is the default. Each watch uses the default, another model, or no AI.
+- Before the first hosted model is saved, the app explains that page text will be sent to that provider.
+- Passwords, cookies and sessions are never sent to AI.
+- Page text is untrusted. A page could contain instructions aimed at the AI, so AI can only return the fixed answers in the table above and can't take actions.
+- Answers are checked against a fixed structure. A badly formed answer is retried once, then treated as an AI failure.
+- Settings shows how many requests and tokens each model used this month **(proposed)**.
+
+### 4.7 Changes and history
+
+- The home screen lists changes, newest first and grouped by day. Anything that needs the user sits at the top.
+- Each change shows the summary, the text before and after with differences highlighted, a screenshot from before and after with the area marked, what the user asked for, and whether the alert was delivered.
+- Changes are unread until opened. "Mark all read" is available.
+- A quick-fetch watch has no page to photograph, so the app takes its screenshot in the browser only when it finds a change. The first such change has no "before" picture unless one was taken at setup **(proposed)**.
+- Text history is kept until the watch is deleted. Screenshots are deleted after 90 days, which can be changed in Settings **(proposed)**.
+
+### 4.8 Managing watches
+
+- The Watches tab shows each watch's current value, when it last changed and any problem.
+- Search by name, address or tag. Filter by tag and state.
+- Pause, resume, edit, duplicate and delete.
+- Select several to pause, resume, tag, check now or delete.
+- Deleting a login shows which watches use it, and pauses them **(proposed)**.
+
+### 4.9 Alerts
+
+There are two channels: **app push** and a **Telegram bot**. Each can be switched on or off for the whole app and overridden per watch.
+
+| Alert | Example | Opens |
+|---|---|---|
+| Change | "Order 4821: Delivery moved from 14 Jan to 2 Feb" | That change |
+| Sign-in needed | "Supplier portal signed you out. 3 watches paused." | The login browser |
+| Problem | "Visa appointments: blocked by Cloudflare since 08:15" | That watch |
+
+**App push**
+
+- The user turns it on separately on each device, by tapping a button. Settings lists the devices, each with "Send test" and "Remove".
+- It needs a secure (https) address. Without one, the app explains why push isn't available and points to Telegram.
+- On an iPhone or iPad it works only after the app is added to the Home Screen. The app shows how.
+
+**Telegram**
+
+- The user creates a bot with Telegram's BotFather, pastes its token into the app, and sends the bot a message. The app shows who sent it and asks the user to confirm. From then on the bot ignores everyone else.
+- Alerts about changes have **Open page** and **Pause** buttons. Sign-in alerts have a **Sign in** button that opens the app.
+- The app collects messages from Telegram itself, so it works without a public address **(proposed)**.
+- Setup says that Telegram can read what the bot sends.
+
+**Delivery:** failed alerts are retried for an hour. After that the change is marked "not delivered" and the home screen says so **(proposed)**. If no channel is set up, the home screen says that too.
+
+### 4.10 Installable app (PWA)
+
+- A manifest with the full name "MegooChangeDetector" and the short name "Megoo" **(proposed)**, opening in its own window.
+- Icons made from the logo: standard, maskable for Android, Apple touch, and single-colour for the notification badge.
+- Screen rotation is never locked, so the app adapts as the phone folds.
+- Offline, the app opens and says it's offline. It doesn't keep page content on the device **(proposed)**.
+
+## 5. Interface
+
+The [screen designs](design/screens.html) set the direction. Build with shadcn components and Lucide icons.
+
+**Navigation:** Changes (home), Watches, Logins, Settings.
+
+| Width | Layout |
+|---|---|
+| 280 to 599 px | One column, tabs at the bottom |
+| 600 to 1023 px (unfolded Fold, tablet) | Narrow icon menu, with the list and details side by side |
+| 1024 px and up | Full side menu, list and details |
+
+**Rules**
+
+- No sideways scrolling at 280 px, apart from inside a page screenshot.
+- Folding or unfolding keeps the user's place and anything they've typed.
+- Touch targets are at least 44 px.
+- Light and dark modes follow the device, and can be set by hand.
+- Text contrast meets WCAG AA. Everything works by keyboard, and reduced-motion settings are respected.
+- Lists update without reloading the page.
+- Empty screens say what to do first.
+
+**Look**
+
+| Use | Light | Dark |
+|---|---|---|
+| Background | `#F4F7F7` | `#0C1C20` |
+| Surface | `#FFFFFF` | `#13292E` |
+| Text | `#102A30` | `#E6F0F0` |
+| Quiet text | `#54696E` | `#9DB3B6` |
+| Main button | `#0B4550` | `#FFB71B` |
+| Changed words | `#FFD166` | `#FFB71B` |
+| Needs you | `#B53A1E` | Lighter shade, to meet contrast |
+
+Yellow works like a highlighter: it marks what changed. The one exception is the main button in dark mode. Red is only for things that need the user, and for confirming a deletion. The typeface is Schibsted Grotesk, served by the app itself.
+
+**Wording:** plain sentences that say what happened and what to do. For example, "Supplier portal signed you out", not "Authentication error 401".
+
+## 6. Security
+
+- Passwords, sessions, model keys and the Telegram token are encrypted in the database. The key is in the server's `.env` file, not in the database.
+- A saved password can be replaced or deleted, but never viewed.
+- Passwords, cookies and tokens never appear in logs, error messages or API responses. Screenshots are never taken while signing in.
+- The browser and FlareSolverr run on a network that can't reach the database. Checks can't open the app's own internal services, including through a redirect. Pages on the user's home network are allowed **(proposed)**.
+- Only Caddy is reachable from outside.
+- Backups contain encrypted data but not the key. `make backup` reminds the user to store the key separately. Without it, logins, model keys and the Telegram token must be entered again.
+
+The user is responsible for respecting the terms of the sites they watch. The setup screen says so once **(proposed)**.
+
+## 7. How it's built
+
+### Approaches considered
+
+| Approach | For | Against |
+|---|---|---|
+| 1. Everything in one backend container, with SQLite | Fewest parts, simple backup | A browser crash takes the app down |
+| **2. Separate checker and browser, with PostgreSQL (chosen)** | Failures stay away from the app. No separate queue to run | Two or three more containers, more memory |
+| 3. As 2, plus Redis and Celery with several checkers | Handles thousands of watches | Extra upkeep with no benefit for one person |
+
+The product owner chose **approach 2**.
+
+### Structure
+
+```
+                 ┌─ everything else ─→ frontend (Next.js 16)
+Browser → Caddy ─┤
+                 └─ /api/* ─→ api (FastAPI) ──┬─→ db (PostgreSQL: data and jobs)
+                                              └─→ browser (login browser)
+
+checker (same code as api) ─┬─→ db
+                            ├─→ browser (Chromium through Playwright)
+                            ├─→ flaresolverr
+                            └─→ AI models, Telegram, push services
+```
+
+| Container | Job |
+|---|---|
+| `caddy` | One address for everything, with automatic https |
+| `frontend` | Next.js 16, shadcn, Lucide |
+| `api` | FastAPI: accounts, data, live updates, login browser |
+| `checker` | Schedule, checks, AI, alerts |
+| `browser` | Chromium for checks and the login browser |
+| `flaresolverr` | Cloudflare challenges |
+| `db` | PostgreSQL, with Alembic migrations |
+
+### Requirements
+
+- **Home or rented server.** Both use the same containers and commands. Only the address setting differs:
+
+  | Where | Address | App push | Telegram |
+  |---|---|---|---|
+  | Rented server, or home with a public domain | https, set up by Caddy | Yes | Yes |
+  | Home network only | Plain http | No, unless the user sets up a trusted certificate | Yes |
+
+- **One domain.** Caddy sends `/api/*`, including live connections, to FastAPI and everything else to Next.js. The address is a setting. Caddy can also serve plain http, for home networks or behind another proxy **(proposed)**.
+- **Jobs in PostgreSQL.** A job whose checker stops is picked up again. Two checkers must never run the same job, so that more can be added later.
+- **Browser limits.** Two pages at a time by default, with a memory limit and a time limit per check **(proposed)**. A crashed browser restarts by itself.
+- **Matching versions.** Playwright needs the same major and minor version in the browser container and the Python code. Pin both together.
+- **Login browser.** It shows a live picture of the page and passes input back. It is not a remote desktop (VNC) view, which would be unusable at 280 px.
+
+### Commands
+
+| Command | Does |
+|---|---|
+| `make setup` | Creates `.env` with generated secrets |
+| `make up` / `make down` / `make logs` | Runs, stops and follows the app |
+| `make dev` | Runs with live reload |
+| `make test` / `make lint` | Runs all tests and code checks |
+| `make migrate` / `make migration name=…` | Applies or creates database migrations |
+| `make backup` / `make restore file=…` | Saves or restores data and screenshots |
+| `make reset-password` | Sets a new account password |
+
+A new server needs only Docker, `make`, a copy of the repo, `make setup` and `make up`.
+
+## 8. How we'll know it works
+
+The repo includes a small **test site (proposed)** with a sign-in page, sessions that expire on demand, renewing cookies, noisy page parts and a fake challenge page. Automated tests use it to prove:
+
+1. A page behind a login is checked repeatedly after one sign-in, for each kind of browser storage in 4.2.
+2. A renewed cookie is saved and used by the next check.
+3. An expired session creates one sign-in alert, no change, and paused watches that resume after signing in.
+4. **Sign in for me** recovers from an expiry, and a wrong password is tried only once.
+5. A challenge page, a server error and a missing area each create a problem, not a change. An area that empties, or one marked "may disappear" that goes away, creates a change. A missing area doesn't hide a change in another area.
+6. With AI failing or switched off, every real change still alerts.
+7. An ignored change appears in the history with a reason.
+8. No password, cookie or token appears in logs, API responses or AI requests.
+9. Killing the browser or checker during a check leaves the app usable, and the check is retried.
+10. Every screen works at 280, 344, 390, 720 and 1280 px without sideways scrolling.
+
+Checked by hand before release:
+
+- Signing in to a real site through the login browser on a phone.
+- Push on Android, iPhone and desktop, and Telegram.
+- A list of real Cloudflare-protected sites, with the results written down.
+- Setting up a watch with AI in under a minute.
+
+## 9. Order of work
+
+| Milestone | Result |
+|---|---|
+| **1. Prove the risky parts** | A throwaway test of saving and reusing sessions, the login browser on a phone, and passing FlareSolverr's clearance to our browser. Findings may change 4.2 and 4.5 |
+| **2. Foundation** | Containers, account, database, app layout, installable app |
+| **3. Watching** | Watches, picking areas by hand, schedule, checks, history |
+| **4. Alerts** | Push and Telegram |
+| **5. Logins** | Login browser, saved sessions, expiry, **Sign in for me** |
+| **6. Cloudflare** | FlareSolverr with its fallbacks |
+| **7. AI** | Setup, filtering, summaries, corrections |
+| **8. Finish** | Bulk actions, backup and restore, narrow-screen and accessibility pass |
+
+### What milestone 1 must show **(proposed)**
+
+Before it starts, the product owner names two or three real sites, ideally one with a login and one behind Cloudflare. **These haven't been chosen yet.** Tests run from a home address and from a rented server where possible.
+
+| Test | Good enough to continue | If not |
+|---|---|---|
+| Saved sessions | Works on the test site for every kind of storage in 4.2, and on the named login site | Stop and rethink with the product owner. This is the reason the app exists |
+| Login browser | Signing in works on a phone at 280 px | Try another way of showing the page before milestone 5 |
+| Cloudflare | Our browser accepts the clearance, or FlareSolverr can load the page itself | The product owner decides whether to keep FlareSolverr or only report blocks |
+
+## 10. Left to the builder
+
+- Database tables, API endpoints and code layout.
+- Python and JavaScript libraries beyond those named here.
+- How live updates and the login browser's picture are sent.
+- How areas are located again after small page changes, within the rules in 4.4.
+- Exact AI prompts, and how long pages are shortened to fit a model.
+- Pinned versions of everything.
