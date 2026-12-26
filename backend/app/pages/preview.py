@@ -5,9 +5,7 @@ from playwright.async_api import Page
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.clock import Clock
-from app.cloudflare.solver import Solver
-from app.cloudflare.ways import Doors
-from app.config import get_settings
+from app.cloudflare.ways import Doors, make_doors, more_of
 from app.events import tell
 from app.jobs import queue
 from app.jobs.models import Job
@@ -47,7 +45,7 @@ class Previews:
         self.sessions = sessions
         self.chrome = chrome
         self.clock = clock
-        self.doors = doors or Doors(sessions, Solver(get_settings().solver_address), clock)
+        self.doors = doors or make_doors(sessions, clock)
 
     async def run(self, job: Job) -> None:
         async with self.sessions.begin() as db:
@@ -63,19 +61,25 @@ class Previews:
             if preview.login_id and login is None:
                 raise SignedOut
             async with asyncio.timeout(LIMIT_WITH_LOGIN if login else LIMIT) as time:
+                more = more_of(time)
                 if login:
                     browser = await self.chrome.browser()
                     # Always make sure: nobody wants to pick something on a page for strangers.
                     try:
-                        visited = await visit(browser, login, preview.url, _look, matters=lambda _: True)
+                        visited = await visit(
+                            browser, login, preview.url, _look, lambda _: True, self.doors, more
+                        )
                     except SignedOut:
-                        if not await Automatic(self.sessions, self.chrome, self.clock).recover(login):
+                        if not await Automatic(self.sessions, self.chrome, self.clock, self.doors).recover(
+                            login
+                        ):
                             raise
                         async with self.sessions() as db:
                             login = await access(db, preview.login_id)
-                        visited = await visit(browser, login, preview.url, _look, matters=lambda _: True)
+                        visited = await visit(
+                            browser, login, preview.url, _look, lambda _: True, self.doors, more
+                        )
                 else:
-                    more = lambda seconds: time.reschedule(time.when() + seconds)  # noqa: E731
                     browser = await self.chrome.browser()
                     async with self.doors.open(browser, preview.url, more_time=more) as page:
                         visited = Visited(await _look(page), None)

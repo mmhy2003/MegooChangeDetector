@@ -67,7 +67,11 @@ class PretendSolver:
         )
         page = await self.client.get(url.removeprefix("http://testsite:8000"), headers=headers)
         found = [{"name": "cf_clearance", "value": clearance}, {"name": "__cf_bm", "value": "x"}]
+        # What it was given, and what the site has renewed.
+        jar = {c["name"]: c["value"] for c in cookies} | dict(page.cookies.items())
+        found += [{"name": n, "value": v} for n, v in jar.items() if n not in ("cf_clearance", "__cf_bm")]
         whole = [{**c, "domain": "testsite", "path": "/", "expires": -1} for c in found]
+        self.client.cookies.clear()
         return Solved(url, page.text, whole)
 
 

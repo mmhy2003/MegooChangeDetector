@@ -34,23 +34,25 @@ async def new_context(
     own version.
     """
     if identity and popups:
-        brands = ", ".join(f'"{name}";v="{version}"' for name, version in identity.brands)
-        options |= {
-            "user_agent": identity.user_agent,
-            "extra_http_headers": {"user-agent": identity.user_agent, "sec-ch-ua": brands},
-        }
+        options |= {"user_agent": identity.user_agent, "extra_http_headers": _headers(identity)}
     context = await browser.new_context(**options)
     if identity:
         _identities[context] = identity
-        running: set[asyncio.Task] = set()
+    running: set[asyncio.Task] = set()
 
-        def opened(page: Page) -> None:
-            task = asyncio.create_task(_quietly_apply(page, identity))
+    def opened(page: Page) -> None:
+        if now := _identities.get(context):
+            task = asyncio.create_task(_quietly_apply(page, now))
             running.add(task)
             task.add_done_callback(running.discard)
 
-        context.on("page", opened)
+    context.on("page", opened)
     return context
+
+
+def _headers(identity: Identity) -> dict[str, str]:
+    brands = ", ".join(f'"{name}";v="{version}"' for name, version in identity.brands)
+    return {"user-agent": identity.user_agent, "sec-ch-ua": brands}
 
 
 async def new_tab(context: BrowserContext) -> Page:
@@ -60,9 +62,15 @@ async def new_tab(context: BrowserContext) -> Page:
     return page
 
 
-async def take_over(page: Page, identity: Identity) -> None:
-    """Changes what an open page says from now on."""
-    await _apply(page, identity)
+async def take_over(context: BrowserContext, identity: Identity, secure: bool) -> None:
+    """Changes what an open context says from now on. `secure`: the site has https."""
+    _identities[context] = identity
+    headers = _headers(identity)
+    if not secure:
+        del headers["sec-ch-ua"]  # browsers don't send it there
+    await context.set_extra_http_headers(headers)
+    for page in context.pages:
+        await _apply(page, identity)
 
 
 async def _quietly_apply(page: Page, identity: Identity) -> None:

@@ -2,7 +2,7 @@ import asyncio
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from playwright.async_api import Browser, Page, Response, Route
 from playwright.async_api import Error as PlaywrightError
@@ -32,19 +32,22 @@ class Pass:
     cookies: list[dict]
     html: str | None = None  # the page itself, if the site only gives it to FlareSolverr's browser
     address: str | None = None  # where that ended
+    # Of the site itself. It may have renewed the session while FlareSolverr was there.
+    fresh: list[dict] = field(default_factory=list)
 
     async def use(self, page: Page, url: str) -> str:
         """Prepares the page, and gives back which address to open."""
         await page.context.add_cookies(self.cookies)
         if self.html is None:
             return url
-        waiting = [self.html]
 
         async def give(route: Route) -> None:
-            if waiting and route.request.is_navigation_request():
-                await route.fulfill(content_type="text/html; charset=utf-8", body=waiting.pop())
+            request = route.request
+            if request.is_navigation_request() and request.frame.parent_frame is None:
+                # Every time: a check that misses something loads the page once more.
+                await route.fulfill(content_type="text/html; charset=utf-8", body=self.html)
             else:
-                await route.fallback()  # styles and pictures
+                await route.fallback()  # styles, pictures and frames
 
         await page.route("**/*", give)
         return self.address or url

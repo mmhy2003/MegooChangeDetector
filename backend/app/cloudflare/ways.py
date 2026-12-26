@@ -7,7 +7,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
@@ -17,16 +17,22 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.clock import Clock
 from app.cloudflare.models import Clearance
-from app.cloudflare.solver import IDENTITY, LONGEST, TITLE, WAIT, NotSolved, Solved, Solver
-from app.pages.loading import LIMIT, PageError, Pass, open_page
+from app.cloudflare.solver import IDENTITY, LONGEST, TITLE, WAIT, NotSolved, Solver
+from app.config import get_settings
+from app.pages.identity import take_over
+from app.pages.loading import LIMIT, PageError, Pass, go, open_page
 from app.vault import VaultError, seal, unseal
 
-CLEARANCE_COOKIES = ("cf_clearance", "__cf_bm")
 TRY_COOKIES_AGAIN_AFTER = timedelta(days=7)
 LONGEST_PAUSE = 24  # hours
 EXTRA_TIME = WAIT + LONGEST  # seconds that a visit gets when it needs FlareSolverr
 
 MoreTime = Callable[[float], None]
+
+
+def is_cloudflares(cookie: str) -> bool:
+    """These belong to the clearance and not to a session, and they change all the time."""
+    return cookie in ("cf_clearance", "__cf_bm", "_cfuvid") or cookie.startswith("cf_chl_")
 
 
 @dataclass(frozen=True)
@@ -100,21 +106,48 @@ class Doors:
                         raise
             if newer and newer.leave_alone_until and self._clock() < newer.leave_alone_until:
                 raise PageError("cloudflare_blocked")
-            solved = await self._ask(host, url, cookies())
+            solved = await self.ask(url, cookies())
             if not (newer and newer.only_page_until and self._clock() < newer.only_page_until):
+                clearance = replace(solved, html=None)
                 try:
-                    entered = await enter(Pass(IDENTITY, _clearance_of(solved)))
+                    entered = await enter(clearance)
                 except PageError as error:
                     if error.code != "cloudflare":
+                        await self._remember(host, "cookies", clearance.cookies)  # it did let us in
                         raise
+                except Exception:
+                    await self._remember(host, "cookies", clearance.cookies)
+                    raise
                 else:
-                    await self._remember(host, "cookies", _clearance_of(solved))
+                    await self._remember(host, "cookies", clearance.cookies)
                     return entered
-            entered = await enter(Pass(IDENTITY, _clearance_of(solved), solved.html, solved.url))
+            try:
+                entered = await enter(solved)
+            except PageError as error:
+                if error.code == "cloudflare_blocked":
+                    await self._blocked(host)  # its page is of no use here
+                raise
             await self._remember(host, "page", None)
             return entered
 
-    async def _ask(self, host: str, url: str, cookies: list[dict]) -> Solved:
+    async def open_in(
+        self, page: Page, url: str, *, more_time: MoreTime = lambda _: None, cookies: list[dict] | None = None
+    ) -> None:
+        """For a page that is open already, and stays: someone is signing in there."""
+
+        async def enter(with_: Pass | None) -> None:
+            if with_:
+                if with_.html is not None:
+                    raise PageError("cloudflare_blocked")  # nobody can sign in on a page without scripts
+                await page.context.add_cookies([*with_.cookies, *with_.fresh])
+                await take_over(page.context, with_.identity, secure=url.startswith("https:"))
+            await go(page, url, LIMIT)
+
+        await self.through(url, enter, more_time=more_time, cookies=lambda: cookies or [])
+
+    async def ask(self, url: str, cookies: list[dict]) -> Pass:
+        """What FlareSolverr gets there. Raises PageError if it's of no use."""
+        host = urlsplit(url).netloc
         try:
             solved = await self._solver.solve(url, cookies)
         except NotSolved as error:
@@ -126,7 +159,11 @@ class Doors:
         if solved is None or f"<title>{TITLE}</title>" in solved.html:
             await self._blocked(host)
             raise PageError("cloudflare_blocked")
-        return solved
+        ours, others = [], []
+        for cookie in solved.cookies:
+            (ours if cookie["name"] in ("cf_clearance", "__cf_bm") else others).append(cookie)
+        fresh = [cookie for cookie in others if not is_cloudflares(cookie["name"])]
+        return Pass(IDENTITY, ours, solved.html, solved.url, fresh)
 
     # What is known about a site
 
@@ -175,5 +212,14 @@ def _pass(known: _Known | None) -> Pass | None:
     return Pass(IDENTITY, known.cookies) if known and known.cookies else None
 
 
-def _clearance_of(solved: Solved) -> list[dict]:
-    return [cookie for cookie in solved.cookies if cookie["name"] in CLEARANCE_COOKIES]
+def make_doors(sessions: async_sessionmaker[AsyncSession], clock: Clock) -> Doors:
+    return Doors(sessions, Solver(get_settings().solver_address), clock)
+
+
+def more_of(time: asyncio.Timeout) -> MoreTime:
+    """Makes a limit longer."""
+
+    def more(seconds: float) -> None:
+        time.reschedule(time.when() + seconds)
+
+    return more

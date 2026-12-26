@@ -1,14 +1,16 @@
 """Taking a session out of a browser, and putting it into a new one."""
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from operator import itemgetter
 from typing import Self
 
 from playwright.async_api import Browser, BrowserContext, Page
 from playwright.async_api import Error as PlaywrightError
 
+from app.cloudflare.ways import is_cloudflares
 from app.pages.identity import new_context, new_tab
-from app.pages.loading import HEIGHT, WIDTH
+from app.pages.loading import HEIGHT, WIDTH, Pass
 
 LARGEST = 10_000_000  # characters
 
@@ -38,6 +40,9 @@ class Session:
         return cls(**json.loads(text))
 
 
+EMPTY = Session({"cookies": [], "origins": []}, {})
+
+
 async def open_context(
     browser: Browser,
     session: Session | None,
@@ -46,10 +51,12 @@ async def open_context(
     height: int = HEIGHT,
     scale: float = 1,
     popups: bool = False,
+    with_: Pass | None = None,
 ) -> BrowserContext:
     """A new visitor, or one with a session. Its session storage comes with new_page."""
-    return await new_context(
+    context = await new_context(
         browser,
+        with_.identity if with_ else None,
         popups=popups,
         viewport={"width": width, "height": height},
         device_scale_factor=scale,
@@ -57,6 +64,9 @@ async def open_context(
         service_workers="block",
         storage_state=session.storage_state if session else None,
     )
+    if with_:
+        await context.add_cookies(with_.cookies)
+    return context
 
 
 async def new_page(context: BrowserContext, session: Session | None) -> Page:
@@ -89,4 +99,18 @@ async def capture(context: BrowserContext, before: Session | None) -> Session:
             session_storage[origin] = items
         else:
             session_storage.pop(origin, None)
-    return Session(await context.storage_state(indexed_db=True), session_storage)
+    state = await context.storage_state(indexed_db=True)
+    # They'd be renewed with every visit, and each time the login would have to be confirmed.
+    state["cookies"] = [cookie for cookie in state["cookies"] if not is_cloudflares(cookie["name"])]
+    return Session(state, session_storage)
+
+
+def with_cookies(session: Session, cookies: list[dict]) -> Session:
+    """The session with what the site has changed in another browser."""
+    key = itemgetter("name", "domain", "path")
+    known = {key(cookie): cookie for cookie in session.storage_state["cookies"]}
+    for cookie in cookies:
+        # The others come back without the date on which they expire.
+        if key(cookie) not in known or known[key(cookie)]["value"] != cookie["value"]:
+            known[key(cookie)] = cookie
+    return replace(session, storage_state=session.storage_state | {"cookies": list(known.values())})
