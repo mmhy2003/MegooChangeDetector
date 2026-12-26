@@ -70,7 +70,11 @@ function showPicture(blob) {
 }
 
 function receive(message) {
-  if (message.t === 'focus' && !message.editable) typing.blur();
+  if (message.t === 'focus') {
+    // A password field stops the phone's keyboard from learning what is typed.
+    typing.type = message.secret ? 'password' : 'text';
+    if (!message.editable) typing.blur();
+  }
   if (message.t === 'options') showOptions(message.options);
   if (message.t === 'page') $('address').textContent = message.url;
   if (message.message) $('message').textContent = message.message;

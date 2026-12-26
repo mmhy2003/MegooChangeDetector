@@ -19,6 +19,7 @@ class Store:
     clearances: dict[str, str] = field(default_factory=dict)  # token -> user agent
     order: Order = field(default_factory=Order)
     login_attempts: int = 0
+    delay: float = 0  # seconds before order data is sent
 
     def sign_in(self, username: str, password: str) -> str | None:
         """Return a new session token, or None if the details are wrong."""

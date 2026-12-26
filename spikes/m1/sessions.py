@@ -5,19 +5,13 @@ import json
 import time
 from dataclasses import asdict, dataclass
 from enum import StrEnum
+from urllib.parse import urlsplit
 
 import httpx2
-from playwright.async_api import Browser, BrowserContext
+from playwright.async_api import Browser, BrowserContext, Page
 from playwright.async_api import Error as PlaywrightError
 
-# Runs on every page load, so it must write only once per tab. Otherwise it would
-# put an old token back after the site had renewed it.
-RESTORE_SESSION_STORAGE = """(saved => {
-  const items = saved[location.origin];
-  if (!items || sessionStorage.getItem('__restored')) return;
-  for (const [key, value] of Object.entries(items)) sessionStorage.setItem(key, value);
-  sessionStorage.setItem('__restored', '1');
-})(%s)"""
+SIGNED_OUT_SECONDS = 1  # a slow page can look signed out for a moment
 
 
 @dataclass(frozen=True)
@@ -61,15 +55,30 @@ async def open_context(
     height: int = 800,
     scale: float = 1,
 ) -> BrowserContext:
-    context = await browser.new_context(
+    """Holds everything in the session except session storage, which open_page restores."""
+    return await browser.new_context(
         user_agent=user_agent,
         viewport={"width": width, "height": height},
         device_scale_factor=scale,
         storage_state=saved.storage_state if saved else None,
     )
-    if saved and saved.session_storage:
-        await context.add_init_script(RESTORE_SESSION_STORAGE % json.dumps(saved.session_storage))
-    return context
+
+
+async def open_page(context: BrowserContext, saved: SavedSession | None = None) -> Page:
+    """A new tab with the saved session storage already in it.
+
+    Session storage belongs to one tab, so it's filled in through an empty page at the
+    site's address, before the site itself runs. That happens once. Doing it on every page
+    load would undo any change the site makes, such as renewing a token or signing out.
+    """
+    page = await context.new_page()
+    for origin, items in (saved.session_storage if saved else {}).items():
+        empty_page = f"{origin}/__restore_session"
+        await page.route(empty_page, lambda route: route.fulfill(content_type="text/html", body=""))
+        await page.goto(empty_page)
+        await page.evaluate("items => Object.entries(items).forEach(([k, v]) => sessionStorage.setItem(k, v))", items)
+        await page.unroute(empty_page)
+    return page
 
 
 async def capture(
@@ -81,7 +90,6 @@ async def capture(
             origin, items = await page.evaluate("[location.origin, {...sessionStorage}]")
         except PlaywrightError:
             continue  # blank and error pages have no storage
-        items.pop("__restored", None)
         if items:
             session_storage[origin] = items
         else:
@@ -99,12 +107,17 @@ async def check(
 ) -> CheckResult:
     context = await open_context(browser, saved.user_agent, saved)
     try:
-        state = await _visit(await context.new_page(), url, login_url, signed_in_text, timeout_ms)
+        state = await _visit(await open_page(context, saved), url, login_url, signed_in_text, timeout_ms)
         if state == PageState.SIGNED_IN:
             saved = await capture(context, saved.user_agent, saved)
         return CheckResult(state, saved)
     finally:
         await context.close()
+
+
+def _same_page(a: str, b: str) -> bool:
+    a, b = urlsplit(a), urlsplit(b)
+    return (a.scheme, a.netloc, a.path.rstrip("/")) == (b.scheme, b.netloc, b.path.rstrip("/"))
 
 
 async def _visit(page, url: str, login_url: str | None, signed_in_text: str, timeout_ms: int) -> PageState:
@@ -119,18 +132,28 @@ async def _visit(page, url: str, login_url: str | None, signed_in_text: str, tim
     if response and response.headers.get("cf-mitigated") == "challenge":
         return PageState.CHALLENGED
 
+    # When the app and its sign-in page share an address, the address says nothing.
+    watch_address = login_url is not None and not _same_page(url, login_url)
+    looks_signed_out_since = None
+
     # Some sites only show who you are, or send you to sign in, after their scripts run.
     while time.monotonic() < deadline:
         try:
             if await page.get_by_text(signed_in_text).first.is_visible():
                 return PageState.SIGNED_IN
-            if (
-                status in (401, 403)
-                or (login_url and page.url.startswith(login_url))
-                or await page.locator("input[type=password]").first.is_visible()
-            ):
+            if status in (401, 403):
+                return PageState.SIGNED_OUT
+            looks_signed_out = (
+                watch_address and _same_page(page.url, login_url)
+            ) or await page.locator("input[type=password]").first.is_visible()
+            if not looks_signed_out:
+                looks_signed_out_since = None
+            elif looks_signed_out_since is None:
+                looks_signed_out_since = time.monotonic()
+            elif time.monotonic() - looks_signed_out_since >= SIGNED_OUT_SECONDS:
                 return PageState.SIGNED_OUT
         except PlaywrightError:
             pass  # the page moved on while we were looking
         await asyncio.sleep(0.1)
     return PageState.ERROR
+

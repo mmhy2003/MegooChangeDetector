@@ -176,6 +176,24 @@ async def test_reconnecting_keeps_the_page(viewer, phone):
     await phone.reload()
     assert await phone.remote_value("[name=username]") == "demo"
 
+    async def address():
+        return await phone.page.locator("#address").inner_text()
+
+    assert await until(address) == f"{SITE}/cookie/login"
+
+
+async def test_password_is_typed_into_a_password_field(viewer, phone):
+    # Otherwise the phone's keyboard may learn the password and suggest it later.
+    await phone.open(viewer("/cookie/login"))
+    for field, kind in [("password", "password"), ("username", "text")]:
+        await phone.tap(f"[name={field}]")
+
+        async def matches():
+            return await phone.page.locator("#typing").get_attribute("type") == kind
+
+        await until(matches)
+        await phone.type("abc")
+
 
 async def test_unfolding_keeps_what_was_typed(viewer, phone):
     await phone.open(viewer("/cookie/login"))

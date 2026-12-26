@@ -33,7 +33,10 @@ for g in "${names[@]}"; do
   (
     IFS=: read -r file which <<< "${groups[$g]}"
     compose "$g" up -d --wait testsite browser flaresolverr &&
-      compose "$g" run --rm -T --no-deps spike pytest -q "tests/$file" -k "$which"
+      compose "$g" run --rm -T --no-deps spike pytest -q "tests/$file" -k "$which" &&
+      if compose "$g" logs flaresolverr | grep -qE "'?(sid|cf_clearance)'?"; then
+        echo "FAILED: FlareSolverr wrote cookies to its log"; exit 1
+      fi
   ) > "$logs/$g" 2>&1 &
   pids+=($!)
 done

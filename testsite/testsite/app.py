@@ -1,5 +1,6 @@
 """A site that behaves like the ones MegooChangeDetector has to cope with."""
 
+import time
 from dataclasses import asdict
 from typing import Annotated, Literal
 
@@ -11,7 +12,7 @@ from testsite import pages
 from testsite.store import Order, Store
 
 CookieKind = Literal["cookie", "renewing", "tricky", "guarded"]
-TokenKind = Literal["local", "indexeddb", "session"]
+TokenKind = Literal["local", "indexeddb", "session", "session-renewing"]
 
 
 class Credentials(BaseModel):
@@ -22,6 +23,10 @@ class Credentials(BaseModel):
 class OrderChange(BaseModel):
     delivery_date: str
     status: str
+
+
+class Slowness(BaseModel):
+    seconds: float
 
 
 def create_app() -> FastAPI:
@@ -59,8 +64,16 @@ def create_app() -> FastAPI:
             raise HTTPException(401)
         return {"token": token}
 
+    @app.post("/api/renew")
+    def renew_token(authorization: Annotated[str, Header()] = ""):
+        token = authorization.removeprefix("Bearer ")
+        if token not in store().sessions:
+            raise HTTPException(401)
+        return {"token": store().renew(token)}
+
     @app.get("/api/orders")
     def order_data(authorization: Annotated[str, Header()] = ""):
+        time.sleep(store().delay)
         if authorization.removeprefix("Bearer ") not in store().sessions:
             raise HTTPException(401)
         return asdict(store().order)
@@ -119,6 +132,10 @@ def create_app() -> FastAPI:
     @app.post("/control/expire", status_code=204)
     def expire():
         store().sessions.clear()
+
+    @app.post("/control/slow", status_code=204)
+    def slow_down(slowness: Slowness):
+        store().delay = slowness.seconds
 
     @app.post("/control/orders", status_code=204)
     def change_order(change: OrderChange):

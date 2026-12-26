@@ -8,6 +8,7 @@ import httpx2
 
 from sessions import SavedSession
 
+ADDRESS = "http://flaresolverr:8191/v1"
 CHALLENGE_TITLE = "Just a moment..."
 CLEARANCE_COOKIES = {"cf_clearance", "__cf_bm"}
 
@@ -31,10 +32,14 @@ class SolveFailed(Exception):
 async def solve(url: str, cookies: Iterable[dict] = (), timeout_ms: int = 60_000) -> Solved:
     request = {"cmd": "request.get", "url": url, "cookies": list(cookies), "maxTimeout": timeout_ms}
     async with httpx2.AsyncClient(timeout=timeout_ms / 1000 + 30) as client:
-        try:
-            answer = (await client.post("http://flaresolverr:8191/v1", json=request)).json()
-        except httpx2.TransportError as error:
-            raise SolveFailed("FlareSolverr didn't answer", blocked=False) from error
+        for _ in range(2):
+            try:
+                answer = (await client.post(ADDRESS, json=request)).json()
+            except httpx2.TransportError as error:
+                raise SolveFailed("FlareSolverr didn't answer", blocked=False) from error
+            # Now and then its own Chrome doesn't start, which says nothing about the site.
+            if "session not created" not in answer.get("message", ""):
+                break
     if answer["status"] != "ok":
         message = answer["message"]
         raise SolveFailed(message, blocked="Timeout after" in message or "Cloudflare has blocked" in message)

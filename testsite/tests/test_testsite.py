@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -77,3 +79,19 @@ def test_guarded_needs_both_clearance_and_sign_in(client):
     assert client.get("/guarded/orders").headers["cf-mitigated"] == "challenge"
     client.post("/challenge/solve")
     assert "Your orders" in client.get("/guarded/orders").text
+
+
+def test_renewing_a_token_ends_the_old_one(client):
+    r = client.post("/api/session-renewing/login", json={"username": "demo", "password": "correct horse"})
+    old = {"Authorization": f"Bearer {r.json()['token']}"}
+    new = {"Authorization": f"Bearer {client.post('/api/renew', headers=old).json()['token']}"}
+    assert client.get("/api/orders", headers=old).status_code == 401
+    assert client.get("/api/orders", headers=new).status_code == 200
+    assert client.post("/api/renew", headers=old).status_code == 401
+
+
+def test_order_data_can_be_slow(client):
+    client.post("/control/slow", json={"seconds": 0.2})
+    start = time.monotonic()
+    client.get("/api/orders")
+    assert time.monotonic() - start >= 0.2

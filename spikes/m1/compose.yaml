@@ -24,6 +24,8 @@ services:
   flaresolverr:
     image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
     mem_limit: 4gb
+    environment:
+      LOG_LEVEL: warning  # at the default level it logs every cookie it is given
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8191/health')"]
       interval: 2s

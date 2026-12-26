@@ -27,12 +27,13 @@ TAKEN_OVER = 4001
 SELECT_AT = "([x, y]) => document.elementFromPoint(x, y)?.closest('select')"
 SELECT_OPTIONS = "s => [...s.options].map(o => ({value: o.value, label: o.label}))"
 # An iframe hides what has focus inside it, so assume it may want the keyboard.
-IS_EDITABLE = """() => {
+FOCUS = """() => {
   const e = document.activeElement;
-  if (!e) return false;
+  if (!e) return {editable: false, secret: false};
   const buttons = ['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image', 'range', 'color'];
-  return e.isContentEditable || e.matches('textarea, iframe')
+  const editable = e.isContentEditable || e.matches('textarea, iframe')
     || (e.matches('input') && !buttons.includes(e.type));
+  return {editable, secret: e.type === 'password'};
 }"""
 SHOW_FOCUSED = """() => {
   const e = document.activeElement;
@@ -60,6 +61,8 @@ class LoginBrowser:
         self.frame: bytes | None = None
         self.new_frame = asyncio.Event()
         self.lock = asyncio.Lock()  # one change of page or size at a time
+        # A screenshot puts the page back to the size it had when it began, undoing a resize.
+        self.drawing = asyncio.Lock()
         self.tasks: set[asyncio.Task] = set()
 
     @property
@@ -74,6 +77,8 @@ class LoginBrowser:
             await previous.close(TAKEN_OVER)
         sender = asyncio.create_task(self._send_frames(socket))
         self.new_frame.set()  # show the current picture straight away
+        if self.page:
+            await self._send(t="page", url=self.page.url)
         try:
             async for text in socket.iter_text():
                 self.last_input = time.monotonic()
@@ -100,12 +105,13 @@ class LoginBrowser:
         The live stream ignores the scale and is too blurry for small print, so it only
         tells us when something changed. The picture itself is a screenshot.
         """
-        if not self.page:
-            return None
-        try:
-            return await self.page.screenshot(type="jpeg", quality=70, scale="device", caret="initial", timeout=2000)
-        except PlaywrightError:
-            return self.frame  # better blurry than nothing
+        async with self.drawing:
+            if not self.page:
+                return None
+            try:
+                return await self.page.screenshot(type="jpeg", quality=70, scale="device", caret="initial", timeout=2000)
+            except PlaywrightError:
+                return self.frame  # better blurry than nothing
 
     async def _send(self, **message):
         if self.socket:
@@ -153,10 +159,10 @@ class LoginBrowser:
             return
         await self.page.mouse.click(x, y)
         try:
-            editable = await self.page.evaluate(IS_EDITABLE)
+            focus = await self.page.evaluate(FOCUS)
         except PlaywrightError:
-            editable = False  # the tap led to another page
-        await self._send(t="focus", editable=editable)
+            focus = {"editable": False, "secret": False}  # the tap led to another page
+        await self._send(t="focus", **focus)
 
     async def _save(self):
         if not await self.page.get_by_text(self.test_text).first.is_visible():
@@ -217,7 +223,8 @@ class LoginBrowser:
         page, (width, height) = self.page, self.size
         await self._send(t="page", url=page.url)
         await page.screencast.stop()
-        await page.set_viewport_size({"width": width, "height": height})
+        async with self.drawing:
+            await page.set_viewport_size({"width": width, "height": height})
         await page.screencast.start(
             on_frame=lambda frame: self._got_frame(page, frame["data"]),
             size={"width": width, "height": height},

@@ -1,9 +1,13 @@
 import json
+import threading
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
 from conftest import SITE, sign_in
-from flaresolverr import to_flaresolverr_cookies, to_playwright_cookies
+import flaresolverr
+from flaresolverr import SolveFailed, solve, to_flaresolverr_cookies, to_playwright_cookies
 from probe import Site, probe, watch
 from sessions import PageState, SavedSession, capture, check, open_context
 
@@ -38,6 +42,54 @@ def test_only_this_sites_cookies_are_sent():
     )
     names = {c["name"] for c in to_flaresolverr_cookies(saved, "https://www.shop.com/orders")}
     assert names == {"mine", "sub"}
+
+
+CHROME_DID_NOT_START = {
+    "status": "error",
+    "message": "Error: Error solving the challenge. Message: session not created: cannot connect to chrome",
+}
+SITE_REFUSED = {"status": "error", "message": "Error: Error solving the challenge. Message: net::ERR_CONNECTION_REFUSED"}
+SOLVED = {"status": "ok", "solution": {"url": "http://x/", "response": "<p>Hi</p>", "cookies": [], "userAgent": "A"}}
+
+
+@contextmanager
+def flaresolverr_that_answers(monkeypatch, *answers):
+    """Stands in for FlareSolverr, whose Chrome fails to start too rarely to test for real."""
+    waiting = list(answers)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            body = json.dumps(waiting.pop(0)).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(flaresolverr, "ADDRESS", f"http://127.0.0.1:{server.server_port}/v1")
+    yield waiting
+    server.shutdown()
+
+
+async def test_tries_again_when_its_chrome_did_not_start(monkeypatch):
+    with flaresolverr_that_answers(monkeypatch, CHROME_DID_NOT_START, SOLVED):
+        assert (await solve("http://x/")).html == "<p>Hi</p>"
+
+
+async def test_tries_again_only_once_and_only_for_that(monkeypatch):
+    with flaresolverr_that_answers(monkeypatch, CHROME_DID_NOT_START, CHROME_DID_NOT_START, SOLVED) as unused:
+        with pytest.raises(SolveFailed):
+            await solve("http://x/")
+        assert unused == [SOLVED]
+    with flaresolverr_that_answers(monkeypatch, SITE_REFUSED, SOLVED) as unused:
+        with pytest.raises(SolveFailed):
+            await solve("http://x/")
+        assert unused == [SOLVED]
 
 
 async def test_our_browser_is_challenged(browser, user_agent, site):

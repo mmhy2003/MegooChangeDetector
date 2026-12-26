@@ -14,6 +14,21 @@ const writeToken = async (token) => localStorage.setItem('token', token);
 const readToken = async () => sessionStorage.getItem('token');
 const writeToken = async (token) => sessionStorage.setItem('token', token);
 """,
+    # Swaps the token on every visit, clearing everything else the way some sites do.
+    "session-renewing": """
+const readToken = async () => {
+  const headers = {Authorization: `Bearer ${sessionStorage.getItem('token')}`};
+  const response = await fetch('/api/renew', {method: 'POST', headers});
+  if (!response.ok) return null;
+  const {token} = await response.json();
+  await writeToken(token);
+  return token;
+};
+const writeToken = async (token) => {
+  sessionStorage.clear();
+  sessionStorage.setItem('token', token);
+};
+""",
     "indexeddb": """
 const done = (request) => new Promise((resolve, reject) => {
   request.onsuccess = () => resolve(request.result);
