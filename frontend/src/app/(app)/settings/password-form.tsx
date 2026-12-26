@@ -1,0 +1,32 @@
+"use client";
+
+import { useState } from "react";
+
+import { FormError, HiddenUsername, PasswordField, useSend } from "@/components/form";
+import { Button } from "@/components/ui/button";
+import { api } from "@/lib/api";
+
+export function PasswordForm() {
+  const [changed, setChanged] = useState(false);
+  const { error, sending, onSubmit } = useSend(async (values, form) => {
+    setChanged(false);
+    await api("/api/account/password", { method: "POST", body: { current: values.current, new: values.new } });
+    form.reset();
+    setChanged(true);
+  });
+  return (
+    <form onSubmit={onSubmit} className="grid gap-4">
+      <h2 className="font-semibold">Change password</h2>
+      <HiddenUsername />
+      <PasswordField label="Current password" name="current" autoComplete="current-password" />
+      <PasswordField label="New password" name="new" autoComplete="new-password" hint="At least 10 characters." />
+      <FormError>{error}</FormError>
+      <p role="status" className="text-sm empty:hidden">
+        {changed && "Password changed. Your other devices are signed out."}
+      </p>
+      <Button type="submit" variant="outline" disabled={sending}>
+        Change password
+      </Button>
+    </form>
+  );
+}

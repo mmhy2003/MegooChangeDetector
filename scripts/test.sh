@@ -20,8 +20,11 @@ run_e2e() {
       const { services } = JSON.parse(require("fs").readFileSync(0));
       const open = Object.keys(services).filter((name) => services[name].ports?.length);
       if (open.join() !== "caddy") { console.log("FAILED: these publish ports:", open); process.exit(1); }' || return 1
-  group e2e "${e2e[@]}" build && group e2e "${e2e[@]}" up -d --wait caddy &&
-    group e2e "${e2e[@]}" run --rm -T e2e
+  # --profile: without it, the tests themselves would not be rebuilt
+  group e2e "${e2e[@]}" --profile test build && group e2e "${e2e[@]}" up -d --wait caddy &&
+    group e2e "${e2e[@]}" run --rm -T --no-deps e2e &&
+    group e2e "${e2e[@]}" stop api &&
+    group e2e "${e2e[@]}" run --rm -T --no-deps -e API_DOWN=1 e2e
   local result=$?
   [ $result = 0 ] || group e2e "${e2e[@]}" logs --tail 20 api frontend caddy
   return $result
@@ -49,7 +52,7 @@ for i in "${!groups[@]}"; do
   if wait "${pids[$i]}"; then
     echo "== $name: passed"; tail -n 3 "$logs/$name"
   else
-    failed+=("$name"); echo "== $name: FAILED"; tail -n 80 "$logs/$name"
+    failed+=("$name"); echo "== $name: FAILED"; tail -n 400 "$logs/$name"
   fi
 done
 rm -r "$logs"

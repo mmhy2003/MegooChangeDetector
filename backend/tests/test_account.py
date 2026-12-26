@@ -273,3 +273,19 @@ async def test_setup_code_is_logged_until_there_is_an_account(app, client, caplo
     await set_up(client)
     async with app.router.lifespan_context(app):
         assert "Setup code" not in caplog.text
+
+
+async def test_opening_the_app_renews_the_sign_in(client, clock):
+    # The app asks for its status every time it opens.
+    await set_up(client)
+    for _ in range(3):
+        clock.advance(days=60)
+        r = await client.get("/api/account/status")
+        assert r.json() == {"state": "signed_in"}
+        assert "Max-Age=7776000" in r.headers["set-cookie"]
+
+
+async def test_status_sets_no_cookie_when_signed_out(client):
+    await set_up(client)
+    await client.post("/api/account/sign-out")
+    assert "set-cookie" not in (await client.get("/api/account/status")).headers

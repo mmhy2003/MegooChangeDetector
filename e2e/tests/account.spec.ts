@@ -1,0 +1,155 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { endSignIns, reset, setupCode } from "./database.ts";
+
+const PASSWORD = "correct horse battery";
+
+test.beforeEach(reset);
+
+async function createAccount(page: Page, at = "/") {
+  await page.goto(at);
+  await page.getByLabel("Setup code").fill(setupCode());
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("heading", { name: "Changes", level: 1 })).toBeVisible();
+}
+
+async function signIn(page: Page, password = PASSWORD) {
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+test("a new installation leads to setup, and setup leads home", async ({ page }) => {
+  await page.goto("/watches");
+  await expect(page).toHaveURL("/setup");
+  await createAccount(page);
+  await page.goto("/setup");
+  await expect(page).toHaveURL("/");
+  await page.goto("/sign-in");
+  await expect(page).toHaveURL("/");
+});
+
+test("a wrong setup code says so and keeps the password typed", async ({ page }) => {
+  await page.goto("/setup");
+  await page.getByLabel("Setup code").fill("AAAA-AAAA");
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "That setup code isn't right." })).toBeVisible();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveValue(PASSWORD);
+  await page.getByLabel("Setup code").fill(setupCode());
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL("/");
+});
+
+test("the time zone comes from the browser", async ({ browser }) => {
+  const context = await browser.newContext({ timezoneId: "Asia/Riyadh" });
+  const page = await context.newPage();
+  await createAccount(page);
+  await page.goto("/settings");
+  await expect(page.getByLabel("Time zone")).toHaveValue("Asia/Riyadh");
+  await page.getByLabel("Time zone").selectOption("Europe/Paris");
+  await expect(page.getByText("Saved")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Time zone")).toHaveValue("Europe/Paris");
+  await context.close();
+});
+
+test("signing out and in again", async ({ page }) => {
+  await createAccount(page);
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL("/sign-in");
+  await page.goto("/logins");
+  await expect(page).toHaveURL("/sign-in?next=%2Flogins");
+  await signIn(page, "not the password");
+  await expect(page.getByRole("alert").filter({ hasText: "That password isn't right." })).toBeVisible();
+  await signIn(page);
+  await expect(page).toHaveURL("/logins");
+});
+
+test("the password can be shown and hidden", async ({ page }) => {
+  await page.goto("/setup");
+  const password = page.getByLabel("Password", { exact: true });
+  await password.fill("abc");
+  await expect(password).toHaveAttribute("type", "password");
+  await page.getByRole("button", { name: "Show password" }).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Hide password" }).click();
+  await expect(password).toHaveAttribute("type", "password");
+});
+
+test("after the sign-in ends, the next action leads to sign-in and back", async ({ page }) => {
+  await createAccount(page);
+  await page.goto("/settings");
+  await endSignIns();
+  await page.getByLabel("Time zone").selectOption("Europe/Paris");
+  await expect(page).toHaveURL("/sign-in?next=%2Fsettings");
+  await signIn(page);
+  await expect(page).toHaveURL("/settings");
+});
+
+test("next can't lead to another site", async ({ page }) => {
+  await createAccount(page);
+  for (const next of ["//evil.example", "/\\evil.example", "https://evil.example"]) {
+    await endSignIns();
+    await page.goto(`/sign-in?next=${encodeURIComponent(next)}`);
+    await signIn(page);
+    await expect(page).toHaveURL("http://localhost/");
+  }
+});
+
+test("works over plain http from another device", async ({ page }) => {
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  await createAccount(page, "http://caddy/");
+  await page.goto("http://caddy/settings");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL("http://caddy/sign-in");
+  await signIn(page);
+  await expect(page).toHaveURL("http://caddy/");
+  expect(problems).toEqual([]);
+});
+
+test("changing the password signs out the other browser", async ({ page, browser }) => {
+  await createAccount(page);
+  const other = await (await browser.newContext()).newPage();
+  await other.goto("/");
+  await signIn(other);
+  await expect(other).toHaveURL("/");
+
+  await page.goto("/settings");
+  await page.getByLabel("Current password").fill(PASSWORD);
+  await page.getByLabel("New password").fill("a brand new password");
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByText("Password changed. Your other devices are signed out.")).toBeVisible();
+  await expect(page.getByLabel("Current password")).toHaveValue("");
+
+  await other.reload();
+  await expect(other).toHaveURL("/sign-in?next=%2F");
+  await signIn(other, "a brand new password");
+  await expect(other).toHaveURL("/");
+  await other.context().close();
+});
+
+test("opening the app keeps you signed in for longer", async ({ page, context }) => {
+  await createAccount(page);
+  const daysLeft = async () => {
+    const cookie = (await context.cookies()).find((c) => c.name === "megoo_session")!;
+    return (cookie.expires * 1000 - Date.now()) / 86_400_000;
+  };
+  const [cookie] = await context.cookies();
+  await context.addCookies([{ ...cookie, expires: Date.now() / 1000 + 86_400 }]);
+  expect(await daysLeft()).toBeLessThan(2);
+  await page.goto("/");
+  await expect.poll(daysLeft).toBeGreaterThan(89);
+});
+
+test("folding keeps what was typed", async ({ page }) => {
+  await createAccount(page);
+  await page.setViewportSize({ width: 720, height: 800 });
+  await page.goto("/settings");
+  await page.getByLabel("Current password").fill("half a pass");
+  await page.setViewportSize({ width: 280, height: 653 });
+  await expect(page.getByLabel("Current password")).toHaveValue("half a pass");
+  await expect(page.getByLabel("Current password")).toBeFocused();
+});

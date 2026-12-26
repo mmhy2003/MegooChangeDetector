@@ -1,15 +1,27 @@
-import { AppNav } from "@/components/app-nav";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 
-export default function AppLayout({ children }: LayoutProps<"/">) {
+import { AppNav } from "@/components/app-nav";
+import { KeepSignedIn } from "@/components/keep-signed-in";
+import { accountState } from "@/lib/server-api";
+
+export default async function AppLayout({ children }: LayoutProps<"/">) {
+  const state = await accountState();
+  if (state === "setup") redirect("/setup");
+  if (state === "signed_out") {
+    const page = (await headers()).get("x-page") ?? "/";
+    redirect(`/sign-in?next=${encodeURIComponent(page)}`);
+  }
   return (
     <div className="min-h-dvh sm:flex">
       <a
         href="#content"
-        className="sr-only z-20 rounded-lg bg-primary px-4 py-3 font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        className="sr-only z-20 rounded-lg bg-primary font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:px-4 focus:py-3"
       >
         Skip to content
       </a>
       <AppNav />
+      <KeepSignedIn />
       <main
         id="content"
         tabIndex={-1}

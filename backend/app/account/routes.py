@@ -73,11 +73,18 @@ class Preferences(BaseModel):
 
 
 @router.get("/status")
-async def status(request: Request, db: Db) -> Status:
+async def status(request: Request, response: Response, db: Db) -> Status:
     if await service.get_account(db) is None:
         return Status(state="setup")
-    sign_in = await service.find_sign_in(db, request.cookies.get(COOKIE), request.app.state.clock())
-    return Status(state="signed_in" if sign_in else "signed_out")
+    now, token = request.app.state.clock(), request.cookies.get(COOKIE)
+    sign_in = await service.find_sign_in(db, token, now)
+    if sign_in is None:
+        return Status(state="signed_out")
+    # The app asks this each time it opens, which starts the 90 days again. The cookie is always
+    # sent, because the frontend's server may have used the sign-in without the browser knowing.
+    sign_in.last_used_at = now
+    _set_cookie(request, response, token)
+    return Status(state="signed_in")
 
 
 @router.post("/setup", status_code=201)

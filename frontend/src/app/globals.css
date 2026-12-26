@@ -107,6 +107,9 @@
   html.dark {
     color-scheme: dark;
   }
+  code {
+    white-space: nowrap; /* a command split over two lines is hard to read */
+  }
   body {
     @apply bg-background text-foreground;
   }
