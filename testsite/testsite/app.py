@@ -1,0 +1,127 @@
+"""A site that behaves like the ones MegooChangeDetector has to cope with."""
+
+from dataclasses import asdict
+from typing import Annotated, Literal
+
+from fastapi import Cookie, FastAPI, Form, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from pydantic import BaseModel
+
+from testsite import pages
+from testsite.store import Order, Store
+
+CookieKind = Literal["cookie", "renewing", "tricky", "guarded"]
+TokenKind = Literal["local", "indexeddb", "session"]
+
+
+class Credentials(BaseModel):
+    username: str
+    password: str
+
+
+class OrderChange(BaseModel):
+    delivery_date: str
+    status: str
+
+
+def create_app() -> FastAPI:
+    app = FastAPI()
+    app.state.store = Store()
+
+    def store() -> Store:
+        return app.state.store
+
+    @app.middleware("http")
+    async def challenge(request: Request, call_next):
+        path = request.url.path
+        behind_challenge = path == "/challenge/orders" or path.startswith("/guarded/")
+        user_agent = request.headers.get("user-agent", "")
+        if behind_challenge and not store().has_clearance(request.cookies.get("cf_clearance"), user_agent):
+            return HTMLResponse(pages.challenge(), 403, {"cf-mitigated": "challenge"})
+        return await call_next(request)
+
+    @app.post("/challenge/solve", status_code=204)
+    def solve_challenge(user_agent: Annotated[str, Header()] = ""):
+        response = Response(status_code=204)
+        response.set_cookie("cf_clearance", store().clear_challenge(user_agent), httponly=True)
+        return response
+
+    @app.get("/challenge/orders", response_class=HTMLResponse)
+    def public_orders():
+        return pages.orders(store().order)
+
+    # Signing in and seeing orders. Fixed paths come before "/{kind}/…".
+
+    @app.post("/api/{kind}/login")
+    def token_log_in(kind: TokenKind, credentials: Credentials):
+        token = store().sign_in(credentials.username, credentials.password)
+        if token is None:
+            raise HTTPException(401)
+        return {"token": token}
+
+    @app.get("/api/orders")
+    def order_data(authorization: Annotated[str, Header()] = ""):
+        if authorization.removeprefix("Bearer ") not in store().sessions:
+            raise HTTPException(401)
+        return asdict(store().order)
+
+    @app.get("/tricky/login", response_class=HTMLResponse)
+    def tricky_login_page():
+        return pages.tricky_login()
+
+    @app.get("/tricky/popup", response_class=HTMLResponse)
+    def tricky_popup():
+        return pages.login("tricky")
+
+    @app.get("/{kind}/login", response_class=HTMLResponse)
+    def login_page(kind: CookieKind | TokenKind):
+        if kind in pages.TOKEN_SCRIPTS:
+            return pages.token_login(kind)
+        return pages.login(kind)
+
+    @app.post("/{kind}/login")
+    def log_in(kind: CookieKind, username: Annotated[str, Form()], password: Annotated[str, Form()]):
+        token = store().sign_in(username, password)
+        if token is None:
+            return HTMLResponse(pages.login(kind, wrong=True), 401)
+        if kind == "tricky":
+            response = HTMLResponse(pages.tricky_signed_in())
+        else:
+            response = RedirectResponse(f"/{kind}/orders", 302)
+        response.set_cookie("sid", token, httponly=True)
+        return response
+
+    @app.get("/{kind}/orders")
+    def orders_page(kind: CookieKind | TokenKind, sid: Annotated[str | None, Cookie()] = None):
+        if kind in pages.TOKEN_SCRIPTS:
+            return HTMLResponse(pages.token_orders(kind))
+        if sid not in store().sessions:
+            return RedirectResponse(f"/{kind}/login", 302)
+        response = HTMLResponse(pages.orders(store().order))
+        if kind == "renewing":
+            response.set_cookie("sid", store().renew(sid), httponly=True)
+        return response
+
+    # For tests
+
+    @app.get("/whoami")
+    def whoami(request: Request):
+        return {"user-agent": request.headers.get("user-agent")}
+
+    @app.get("/control/state")
+    def state():
+        return {"sessions": len(store().sessions), "login_attempts": store().login_attempts}
+
+    @app.post("/control/reset", status_code=204)
+    def reset():
+        app.state.store = Store()
+
+    @app.post("/control/expire", status_code=204)
+    def expire():
+        store().sessions.clear()
+
+    @app.post("/control/orders", status_code=204)
+    def change_order(change: OrderChange):
+        store().order = Order(**change.model_dump())
+
+    return app

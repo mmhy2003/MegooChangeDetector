@@ -1,0 +1,46 @@
+"""Everything the test site remembers. One Store per app, so tests don't affect each other."""
+
+import secrets
+from dataclasses import dataclass, field
+
+USERNAME = "demo"
+PASSWORD = "correct horse"
+
+
+@dataclass
+class Order:
+    delivery_date: str = "14 January"
+    status: str = "Confirmed"
+
+
+@dataclass
+class Store:
+    sessions: set[str] = field(default_factory=set)
+    clearances: dict[str, str] = field(default_factory=dict)  # token -> user agent
+    order: Order = field(default_factory=Order)
+    login_attempts: int = 0
+
+    def sign_in(self, username: str, password: str) -> str | None:
+        """Return a new session token, or None if the details are wrong."""
+        self.login_attempts += 1
+        if (username, password) != (USERNAME, PASSWORD):
+            return None
+        return self._new_session()
+
+    def renew(self, token: str) -> str:
+        """Swap a session for a new one. The old token stops working."""
+        self.sessions.discard(token)
+        return self._new_session()
+
+    def clear_challenge(self, user_agent: str) -> str:
+        token = secrets.token_urlsafe(16)
+        self.clearances[token] = user_agent
+        return token
+
+    def has_clearance(self, token: str | None, user_agent: str) -> bool:
+        return token is not None and self.clearances.get(token) == user_agent
+
+    def _new_session(self) -> str:
+        token = secrets.token_urlsafe(16)
+        self.sessions.add(token)
+        return token
