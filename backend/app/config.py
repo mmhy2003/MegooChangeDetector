@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     secret_key: str = Field(default="", repr=False)  # only the API needs it
     encryption_key: str = Field(default="", repr=False)  # see vault.py
     browser_url: str = Field(default="", repr=False)  # contains the browser's key. Only the checker has it
+    telegram_address: str = "https://api.telegram.org"
     push_allow_http: bool = False  # only for tests
     pictures_folder: Path = Path("/data/pictures")
 

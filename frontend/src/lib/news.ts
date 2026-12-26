@@ -1,6 +1,6 @@
 import { api } from "@/lib/api";
 
-export type News = { kind: "watch" | "change" | "preview" | "everything"; id: string | null };
+export type News = { kind: "watch" | "change" | "preview" | "telegram" | "everything"; id: string | null };
 
 const listeners = new Set<(news: News) => void>();
 let source: EventSource | undefined;

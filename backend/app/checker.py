@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app import clock as real_clock
+from app.alerts.bot import Bot
 from app.alerts.sending import Deliveries
 from app.alerts.setup import make_channels
 from app.checks.clean_up import CleanUp
@@ -164,8 +165,11 @@ async def main() -> None:
         for name in (signal.SIGTERM, signal.SIGINT):
             asyncio.get_running_loop().add_signal_handler(name, checker.stop)
         await plan_clean_up(sessions, clock)
+        listening = asyncio.create_task(Bot(sessions, clock, channels["telegram"], engine).run())
         log.info("Checking pages")
         await checker.run()
+        listening.cancel()
+        await asyncio.gather(listening, return_exceptions=True)
     await engine.dispose()
 
 

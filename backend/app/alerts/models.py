@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -75,3 +75,22 @@ class PushDevice(Base):
     sign_in: Mapped[bytes]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TelegramBot(Base):
+    """The user's bot, and the one chat that it writes to."""
+
+    __tablename__ = "telegram_bot"
+    __table_args__ = (CheckConstraint("id = 1", name="telegram_bot_only_one"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False, default=1)
+    setup: Mapped[UUID] = mapped_column(default=uuid4)  # a new one each time a token is entered
+    token: Mapped[bytes]  # sealed, see vault.py
+    username: Mapped[str]
+    # In the link that the user opens. Whoever sends it to the bot is asked about in the app.
+    code: Mapped[str | None]
+    code_made_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    asking_chat: Mapped[int | None] = mapped_column(BigInteger)
+    asking_who: Mapped[str | None]
+    chat: Mapped[int | None] = mapped_column(BigInteger)
+    last_update: Mapped[int | None] = mapped_column(BigInteger)  # everything up to here was handled

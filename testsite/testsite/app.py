@@ -9,7 +9,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from testsite import pages
+from testsite.push import add_push
 from testsite.store import Order, Page, Store
+from testsite.telegram import add_telegram
 
 CookieKind = Literal["cookie", "renewing", "tricky", "guarded"]
 TokenKind = Literal["local", "indexeddb", "session", "session-renewing"]
@@ -63,6 +65,9 @@ def create_app() -> FastAPI:
     @app.get("/challenge/orders", response_class=HTMLResponse)
     def public_orders():
         return pages.orders(store().order)
+
+    add_push(app)
+    add_telegram(app)
 
     # Signing in and seeing orders. Fixed paths come before "/{kind}/…".
 

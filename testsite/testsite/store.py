@@ -26,6 +26,22 @@ class Page:
 
 
 @dataclass
+class Phone:
+    """What a push service knows about one device."""
+
+    messages: list[dict] = field(default_factory=list)
+    status: int = 201
+    retry_after: int | None = None
+
+
+@dataclass
+class Telegram:
+    calls: list[dict] = field(default_factory=list)  # except the questions about updates
+    updates: list[dict] = field(default_factory=list)
+    errors: dict[str, dict] = field(default_factory=dict)  # method -> its next answer
+
+
+@dataclass
 class Store:
     sessions: set[str] = field(default_factory=set)
     clearances: dict[str, str] = field(default_factory=dict)  # token -> user agent
@@ -33,6 +49,11 @@ class Store:
     login_attempts: int = 0
     pages: dict[str, Page] = field(default_factory=dict)
     delay: float = 0  # seconds before order data is sent
+    phones: dict[str, Phone] = field(default_factory=dict)
+    telegram: Telegram = field(default_factory=Telegram)
+
+    def phone(self, id: str) -> Phone:
+        return self.phones.setdefault(id, Phone())
 
     def sign_in(self, username: str, password: str) -> str | None:
         """Return a new session token, or None if the details are wrong."""

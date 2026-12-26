@@ -2,10 +2,9 @@ import logging
 from datetime import timedelta
 
 from sqlalchemy import delete
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.alerts.channel import Channels, GaveUp, TryLater
+from app.alerts.channel import Channels, GaveUp, TryLater, set_problem
 from app.alerts.models import ChannelProblem, Delivery
 from app.clock import Clock
 from app.events import tell
@@ -61,7 +60,7 @@ class Deliveries:
             saved.state, saved.reason = ("failed" if failed else "sent"), reason
             await queue.finish(db, job)
             if reason is not None:
-                await self._set_problem(db, saved.channel, reason)
+                await set_problem(db, saved.channel, reason, now)
             elif not failed:
                 await db.execute(delete(ChannelProblem).filter_by(channel=saved.channel))
             await tell(db, "change", saved.alert.change_id)
@@ -69,7 +68,3 @@ class Deliveries:
     def _pause(self, delivery: Delivery, asked: timedelta | None) -> timedelta:
         usual = PAUSES[min(delivery.tries, len(PAUSES) - 1)]
         return max(usual, asked or usual)
-
-    async def _set_problem(self, db: AsyncSession, channel: str, problem: str) -> None:
-        new = insert(ChannelProblem).values(channel=channel, problem=problem, since=self.clock())
-        await db.execute(new.on_conflict_do_update(index_elements=["channel"], set_={"problem": problem}))

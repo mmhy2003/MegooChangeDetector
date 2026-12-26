@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Request
@@ -7,7 +7,7 @@ from pydantic import BaseModel, StringConstraints
 from sqlalchemy import select
 
 from app.account.routes import CurrentAccount, CurrentSignIn
-from app.alerts import push
+from app.alerts import push, telegram
 from app.alerts.models import ChannelProblem, PushDevice
 from app.db import Db
 
@@ -92,3 +92,60 @@ async def test_device(id: UUID, request: Request) -> None:
 @router.delete("/push/devices/{id}", status_code=204)
 async def remove_device(id: UUID, db: Db) -> None:
     await push.remove_device(db, id)
+
+
+# Telegram
+
+
+class TokenIn(BaseModel):
+    token: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+
+
+class ConfirmIn(BaseModel):
+    yes: bool
+
+
+class TelegramOut(BaseModel):
+    state: Literal["off", "waiting", "asking", "linked"]
+    bot: str | None = None
+    link: str | None = None  # opens the bot in Telegram. Only while waiting
+    who: str | None = None  # wants to be connected
+
+
+@router.get("/telegram")
+async def telegram_state(request: Request, db: Db) -> TelegramOut:
+    bot = await telegram.waiting_bot(db, request.app.state.clock())
+    if bot is None:
+        return TelegramOut(state="off")
+    if bot.chat is not None:
+        return TelegramOut(state="linked", bot=bot.username)
+    if bot.asking_chat is not None:
+        return TelegramOut(state="asking", bot=bot.username, who=bot.asking_who)
+    return TelegramOut(
+        state="waiting", bot=bot.username, link=f"https://t.me/{bot.username}?start={bot.code}"
+    )
+
+
+@router.put("/telegram")
+async def set_up_telegram(body: TokenIn, request: Request, db: Db) -> TelegramOut:
+    username = await request.app.state.channels["telegram"].name_of(body.token)
+    await telegram.set_up(db, body.token, username, request.app.state.clock())
+    return await telegram_state(request, db)
+
+
+@router.delete("/telegram", status_code=204)
+async def forget_telegram(db: Db) -> None:
+    await telegram.forget(db)
+
+
+@router.post("/telegram/confirm", status_code=204)
+async def confirm_telegram(body: ConfirmIn, request: Request, db: Db) -> None:
+    await telegram.confirm(db, body.yes, request.app.state.clock())
+    if body.yes:
+        await db.commit()  # so that the connection is there when the message arrives
+        await request.app.state.channels["telegram"].say_hello()
+
+
+@router.post("/telegram/test", status_code=204)
+async def test_telegram(request: Request) -> None:
+    await request.app.state.channels["telegram"].send_test()

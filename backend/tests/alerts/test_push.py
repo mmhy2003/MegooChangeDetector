@@ -6,7 +6,6 @@ from uuid import uuid4
 
 import http_ece
 import pytest
-from app.alerts.push import Push
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from sqlalchemy import select, text
@@ -14,6 +13,7 @@ from sqlalchemy import select, text
 from app import cli, vault
 from app.alerts.channel import GaveUp, TryLater
 from app.alerts.models import Alert, PushDevice, PushKeys
+from app.alerts.push import Push
 from app.config import get_settings
 from tests.alerts.pretend import PretendService
 from tests.test_account import PASSWORD, sign_in

@@ -1,10 +1,11 @@
 from collections.abc import Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Protocol
 
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.alerts.models import Alert
+from app.alerts.models import Alert, ChannelProblem
 
 
 class TryLater(Exception):
@@ -32,3 +33,8 @@ class Channel(Protocol):
 
 
 Channels = Mapping[str, Channel]  # push and telegram
+
+
+async def set_problem(db: AsyncSession, channel: str, problem: str, now: datetime) -> None:
+    new = insert(ChannelProblem).values(channel=channel, problem=problem, since=now)
+    await db.execute(new.on_conflict_do_update(index_elements=["channel"], set_={"problem": problem}))
