@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
 
 from app.account import service
 from app.account.models import Account, SignIn
@@ -71,6 +71,9 @@ class PasswordChange(BaseModel):
 class Preferences(BaseModel):
     timezone: str
     keep_pictures_days: Literal[30, 90, 365]
+    push_on: bool
+    telegram_on: bool
+    app_address: str | None
 
 
 class PreferencesChange(BaseModel):
@@ -78,6 +81,9 @@ class PreferencesChange(BaseModel):
 
     timezone: str = ""
     keep_pictures_days: Literal[30, 90, 365] = 90
+    push_on: bool = True
+    telegram_on: bool = True
+    app_address: Annotated[str | None, AfterValidator(service.usable_app_address)] = None
 
 
 @router.get("/status")

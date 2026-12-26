@@ -19,6 +19,7 @@ class ChangeListed(BaseModel):
     found_at: datetime
     read: bool
     description: str
+    delivery: Literal["none", "waiting", "sent", "failed"]  # of its alerts
 
 
 class ChangeList(BaseModel):

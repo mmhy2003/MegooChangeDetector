@@ -12,6 +12,8 @@ from app import events
 from app.account import routes as account
 from app.account.service import get_account, setup_code
 from app.account.throttle import Throttle
+from app.alerts import make_channels
+from app.alerts import routes as alerts
 from app.changes import routes as changes
 from app.clock import Clock
 from app.config import Settings, get_settings
@@ -64,6 +66,7 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.clock = clock
+    app.state.channels = make_channels(sessions, clock)
     app.state.events = events.Events(settings.database_url)
     app.state.sessions = sessions
     app.state.throttle = Throttle(async_sessionmaker(throttle_engine), clock)
@@ -85,5 +88,6 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
     api.include_router(previews.router)
     api.include_router(changes.router)
     api.include_router(events.router)
+    api.include_router(alerts.router)
     app.include_router(api)
     return app

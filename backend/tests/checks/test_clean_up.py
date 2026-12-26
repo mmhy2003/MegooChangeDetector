@@ -11,6 +11,7 @@ from app.changes.models import Change
 from app.checks.clean_up import CleanUp
 from app.jobs import queue
 from app.jobs.models import Job
+from app.jobs.queue import PAGES
 from app.pages.models import Preview
 from app.pictures import store
 from app.pictures.models import Picture
@@ -27,7 +28,7 @@ def clean_up(monkeypatch, tmp_path, db, clock):
         async with sessions.begin() as session:
             await queue.put(session, "clean_up", None, clock())
         async with sessions.begin() as session:
-            job = await queue.take(session, clock())
+            job = await queue.take(session, clock(), PAGES)
         await CleanUp(sessions, clock).run(job)
         db.expire_all()
 

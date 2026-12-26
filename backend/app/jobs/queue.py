@@ -1,5 +1,6 @@
 """Jobs for the checker. The caller decides when to commit."""
 
+from collections.abc import Collection
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -11,6 +12,10 @@ from app.jobs.models import Job
 
 HOLD = timedelta(minutes=2)
 RETRY_AFTER = timedelta(seconds=30)
+
+# The checker takes these separately, so that an alert never waits for a page.
+PAGES = ("check", "preview", "clean_up")
+ALERTS = ("deliver",)
 
 
 async def put(
@@ -26,11 +31,11 @@ async def remove(db: AsyncSession, kind: str, subject: UUID) -> None:
     await db.execute(delete(Job).filter_by(kind=kind, subject=subject))
 
 
-async def take(db: AsyncSession, now: datetime) -> Job | None:
+async def take(db: AsyncSession, now: datetime, kinds: Collection[str]) -> Job | None:
     """A job to do, held for a while: what someone is waiting for, or else what has waited longest."""
     waiting = (
         select(Job)
-        .where(Job.run_at <= now, or_(Job.taken_until.is_(None), Job.taken_until <= now))
+        .where(Job.kind.in_(kinds), Job.run_at <= now, or_(Job.taken_until.is_(None), Job.taken_until <= now))
         .order_by(Job.urgent.desc(), Job.run_at)
         .limit(1)
         .with_for_update(skip_locked=True)

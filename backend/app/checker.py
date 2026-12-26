@@ -4,7 +4,7 @@ import asyncio
 import logging
 import signal
 import traceback
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from pathlib import Path
 from uuid import uuid4
 
@@ -13,6 +13,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app import clock as real_clock
+from app.alerts import make_channels
+from app.alerts.sending import Deliveries
 from app.checks.clean_up import CleanUp
 from app.checks.run import Checks
 from app.clock import Clock
@@ -24,7 +26,7 @@ from app.pages.preview import Previews
 
 log = logging.getLogger("checker")
 
-AT_ONCE = 2
+LANES = {queue.PAGES: 2, queue.ALERTS: 4}  # how many at once
 ALIVE = Path("/tmp/alive")  # noqa: S108  (the health check looks at its age)
 
 Work = Callable[[Job], Awaitable[None]]
@@ -49,7 +51,6 @@ class Checker:
         self._patience = patience
         self._keep_every = keep_every
         self._stopping = asyncio.Event()
-        self._free = asyncio.Semaphore(AT_ONCE)
 
     def stop(self) -> None:
         """Takes no new jobs, and ends soon."""
@@ -57,24 +58,31 @@ class Checker:
 
     async def run(self) -> None:
         tasks: set[asyncio.Task] = set()
-        while not self._stopping.is_set():
-            self._alive.touch()
-            if not await self._wait(self._free.acquire()):
-                continue
-            job = await self._take()
-            if job is None:
-                self._free.release()
-                await self._wait(asyncio.sleep(self._pause))
-                continue
-            task = asyncio.create_task(self._do(job))
-            tasks.add(task)
-            task.add_done_callback(tasks.discard)
-            task.add_done_callback(lambda _: self._free.release())
+        async with asyncio.TaskGroup() as lanes:
+            for kinds, at_once in LANES.items():
+                lanes.create_task(self._run_lane(kinds, at_once, tasks))
         if tasks:
             _, late = await asyncio.wait(tasks, timeout=self._patience)
             for task in late:
                 task.cancel()
             await asyncio.gather(*late, return_exceptions=True)
+
+    async def _run_lane(self, kinds: Collection[str], at_once: int, tasks: set[asyncio.Task]) -> None:
+        """Does jobs of these kinds until it's time to stop. Leaves what's still running in `tasks`."""
+        free = asyncio.Semaphore(at_once)
+        while not self._stopping.is_set():
+            self._alive.touch()
+            if not await self._wait(free.acquire()):
+                continue
+            job = await self._take(kinds)
+            if job is None:
+                free.release()
+                await self._wait(asyncio.sleep(self._pause))
+                continue
+            task = asyncio.create_task(self._do(job))
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+            task.add_done_callback(lambda _: free.release())
 
     async def _wait(self, waiting: Awaitable) -> bool:
         """Waits for something, but not when it's time to stop, and never for long."""
@@ -86,10 +94,10 @@ class Checker:
         task.cancel()
         return False
 
-    async def _take(self) -> Job | None:
+    async def _take(self, kinds: Collection[str]) -> Job | None:
         try:
             async with self._sessions.begin() as db:
-                return await queue.take(db, self._clock())
+                return await queue.take(db, self._clock(), kinds)
         except (SQLAlchemyError, OSError) as error:
             log.warning("The database isn't answering (%s)", type(error).__name__)
             return None
@@ -141,14 +149,16 @@ async def main() -> None:
     settings, clock = get_settings(), real_clock.now
     engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
+    channels = make_channels(sessions, clock)
     async with Chrome(settings.browser_url) as chrome:
         checker = Checker(
             sessions,
             clock,
             {
-                "check": Checks(sessions, chrome, clock).run,
+                "check": Checks(sessions, chrome, clock, channels).run,
                 "preview": Previews(sessions, chrome, clock).run,
                 "clean_up": CleanUp(sessions, clock).run,
+                "deliver": Deliveries(sessions, channels, clock).run,
             },
         )
         for name in (signal.SIGTERM, signal.SIGINT):

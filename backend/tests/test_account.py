@@ -11,6 +11,7 @@ from app.main import create_app
 from tests.conftest import client_for
 
 PASSWORD = "correct horse battery"
+PREFERENCES = {"push_on": True, "telegram_on": True, "app_address": None}
 CODE = setup_code(get_settings().secret_key)
 
 
@@ -38,7 +39,10 @@ async def test_setup_creates_the_account_and_signs_in(client):
     assert await state(client) == "setup"
     assert (await set_up(client)).status_code == 201
     assert await state(client) == "signed_in"
-    assert (await client.get("/api/account")).json() == {"timezone": "Asia/Riyadh", "keep_pictures_days": 90}
+    assert (await client.get("/api/account")).json() == PREFERENCES | {
+        "timezone": "Asia/Riyadh",
+        "keep_pictures_days": 90,
+    }
 
 
 async def test_setup_needs_the_code(client):
@@ -257,7 +261,7 @@ async def test_changing_the_password_needs_the_current_one(client):
 async def test_changing_the_timezone(client):
     await set_up(client)
     r = await client.patch("/api/account", json={"timezone": "Europe/Paris"})
-    assert r.json() == {"timezone": "Europe/Paris", "keep_pictures_days": 90}
+    assert r.json() == PREFERENCES | {"timezone": "Europe/Paris", "keep_pictures_days": 90}
     assert (await client.get("/api/account")).json() == r.json()
     assert code_of(await client.patch("/api/account", json={"timezone": "nope"})) == "unknown_timezone"
 
@@ -265,7 +269,7 @@ async def test_changing_the_timezone(client):
 async def test_choosing_how_long_pictures_are_kept(client):
     await set_up(client)
     r = await client.patch("/api/account", json={"keep_pictures_days": 365})
-    assert r.json() == {"timezone": "Asia/Riyadh", "keep_pictures_days": 365}
+    assert r.json() == PREFERENCES | {"timezone": "Asia/Riyadh", "keep_pictures_days": 365}
     assert code_of(await client.patch("/api/account", json={"keep_pictures_days": 7})) == "invalid_input"
 
 

@@ -28,6 +28,10 @@ class Watch(Base):
     loading: Mapped[str]  # automatic, quick or browser
     loads_quickly: Mapped[bool | None]  # what was found to work, when loading is automatic
 
+    # Alerts for this watch. None is "as in Settings".
+    push: Mapped[bool | None]
+    telegram: Mapped[bool | None]
+
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The last good one. It becomes the "before" picture of the next change.
     picture_id: Mapped[UUID | None] = mapped_column(ForeignKey("picture.id", ondelete="SET NULL"))

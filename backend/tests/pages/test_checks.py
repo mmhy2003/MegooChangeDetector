@@ -14,6 +14,7 @@ from app.changes.models import Change
 from app.checks.run import Checks
 from app.jobs import queue
 from app.jobs.models import Job
+from app.jobs.queue import PAGES
 from app.pages.loading import PageError
 from app.pictures import store
 from app.pictures.models import Picture
@@ -67,7 +68,7 @@ class Watching:
         async with self.sessions.begin() as db:
             await db.execute(update(Job).where(Job.taken_by.is_(None)).values(run_at=self.clock()))
         async with self.sessions.begin() as db:
-            return await queue.take(db, self.clock())
+            return await queue.take(db, self.clock(), PAGES)
 
     async def check(self):
         await self.checks.run(await self.take())
@@ -392,7 +393,7 @@ async def test_a_check_that_took_too_long_saves_nothing(watch, site, checks, clo
     slow = await watch.take()
     clock.advance(minutes=3)
     async with sessions.begin() as db:
-        fast = await queue.take(db, clock())
+        fast = await queue.take(db, clock(), PAGES)
     await checks.run(slow)
     assert await watch.changes() == []
     await checks.run(fast)

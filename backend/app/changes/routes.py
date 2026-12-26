@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
+from app.alerts.service import SERIOUS, DeliveryState, delivery_states
 from app.changes import service
 from app.changes.difference import difference
 from app.changes.models import Change
@@ -14,25 +15,25 @@ from app.db import Db
 from app.pictures.models import Picture
 from app.watches.models import Watch
 
-SERIOUS = 3  # failed checks in a row
-
 router = APIRouter()
 
 
-def _listed(change: Change, watch: Watch) -> ChangeListed:
+def _listed(change: Change, watch: Watch, delivery: DeliveryState) -> ChangeListed:
     return ChangeListed(
         id=change.id,
         watch=WatchName(id=watch.id, name=watch.name),
         found_at=change.found_at,
         read=change.read_at is not None,
         description=change.description,
+        delivery=delivery,
     )
 
 
 @router.get("/changes")
 async def find(db: Db, before: str = "", watch: UUID | None = None) -> ChangeList:
     found, older = await service.find(db, before, watch)
-    listed = [_listed(*each) for each in found]
+    states = await delivery_states(db, [change.id for change, _ in found])
+    listed = [_listed(change, watch, states.get(change.id, "none")) for change, watch in found]
     return ChangeList(changes=listed, older=older, unread=await service.unread(db))
 
 
@@ -45,6 +46,7 @@ async def read_all(request: Request, db: Db) -> None:
 async def read(id: UUID, db: Db) -> ChangeOut:
     change = await service.get(db, id)
     watch = await db.get(Watch, change.watch_id)
+    states = await delivery_states(db, [change.id])
 
     async def picture(id: UUID | None) -> PictureOut | None:
         return PictureOut.of(await db.get(Picture, id)) if id else None
@@ -60,7 +62,7 @@ async def read(id: UUID, db: Db) -> ChangeOut:
         ]
 
     return ChangeOut(
-        **_listed(change, watch).model_dump(),
+        **_listed(change, watch, states.get(change.id, "none")).model_dump(),
         url=watch.url,
         # Can take a second for very long texts, and other requests shouldn't wait for it.
         texts=await run_in_threadpool(compare),

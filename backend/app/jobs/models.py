@@ -21,7 +21,7 @@ class Job(Base):
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    kind: Mapped[str]  # check, preview or clean_up
+    kind: Mapped[str]  # check, preview, clean_up or deliver
     subject: Mapped[UUID | None]
     run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     urgent: Mapped[bool] = mapped_column(default=False, server_default="false")  # someone is waiting for it

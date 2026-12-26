@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.jobs import queue
 from app.jobs.models import Job
+from app.jobs.queue import PAGES
 
 
 @pytest.fixture
@@ -19,7 +20,7 @@ def sessions(db):
 def take(sessions, clock):
     async def take():
         async with sessions.begin() as db:
-            return await queue.take(db, clock())
+            return await queue.take(db, clock(), PAGES)
 
     return take
 

@@ -88,6 +88,8 @@ class WatchIn(_Settings):
     active_to: Clock | None = None
     active_days: Annotated[list[Day], AfterValidator(lambda days: sorted(set(days)))] = []
     loading: Literal["automatic", "quick", "browser"] = "automatic"
+    push: bool | None = None
+    telegram: bool | None = None
 
 
 class WatchChange(_Settings):
@@ -102,6 +104,8 @@ class WatchChange(_Settings):
     active_to: Clock | None = None
     active_days: Annotated[list[Day], AfterValidator(lambda days: sorted(set(days)))] = []
     loading: Literal["automatic", "quick", "browser"] = "automatic"
+    push: bool | None = None
+    telegram: bool | None = None
 
 
 class AreaOut(BaseModel):
@@ -125,6 +129,8 @@ class WatchOut(BaseModel):
     active_to: Clock | None
     active_days: list[int]
     loading: str
+    push: bool | None
+    telegram: bool | None
     areas: list[AreaOut]
     last_checked_at: datetime | None
     next_check_at: datetime | None

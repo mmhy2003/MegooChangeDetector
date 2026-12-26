@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.jobs import queue
+from app.jobs.queue import PAGES
 from app.pages.preview import Previews
 from app.pictures import store
 
@@ -14,7 +15,7 @@ def finish(monkeypatch, tmp_path, db, chrome, clock):
 
     async def finish():
         async with sessions.begin() as session:
-            job = await queue.take(session, clock())
+            job = await queue.take(session, clock(), PAGES)
         await Previews(sessions, chrome, clock).run(job)
 
     return finish

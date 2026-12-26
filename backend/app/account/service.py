@@ -7,6 +7,7 @@ import unicodedata
 import zoneinfo
 from datetime import datetime, timedelta
 from functools import cache
+from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
@@ -86,6 +87,23 @@ def _timezones() -> set[str]:
 def check_timezone(timezone: str) -> None:
     if timezone not in _timezones():
         raise AppError(422, "unknown_timezone", "That time zone isn't known.")
+
+
+def usable_app_address(address: str | None) -> str | None:
+    """Where this app is reached, without a slash at the end."""
+    if not address:
+        return None
+    address = address.strip().rstrip("/")
+    parts = urlsplit(address)
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or parts.path
+        or parts.query
+        or parts.fragment
+    ):
+        raise AppError(422, "unusable_app_address", "Enter it like this: https://megoo.example.com")
+    return address
 
 
 async def get_account(db: AsyncSession) -> Account | None:

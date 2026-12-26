@@ -5,6 +5,8 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.account.service import get_account
+from app.alerts.channel import Channels
+from app.alerts.service import alert_about_change, alert_about_problem
 from app.changes.describe import describe
 from app.changes.models import Change, ChangedText
 from app.checks.decide import AreaBefore, Decision, decide
@@ -47,10 +49,17 @@ class _Result:
 class Checks:
     """Does jobs of the kind "check"."""
 
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], chrome: Chrome, clock: Clock):
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        chrome: Chrome,
+        clock: Clock,
+        channels: Channels | None = None,
+    ):
         self.sessions = sessions
         self.chrome = chrome
         self.clock = clock
+        self.channels = channels or {}
 
     async def run(self, job: Job) -> None:
         watch = await self._load(job)
@@ -185,6 +194,7 @@ class Checks:
                 self._set_problem(watch, outcome.code, outcome.detail)
             else:
                 unused_picture = await self._save_result(db, watch, before, outcome)
+            await alert_about_problem(db, watch, now, self.channels)
             await tell(db, "watch", watch.id)
         if unused_picture:
             store.path(unused_picture).unlink(missing_ok=True)
@@ -228,6 +238,7 @@ class Checks:
             db.add(change)
             await db.flush()
             await tell(db, "change", change.id)
+            await alert_about_change(db, watch, change, now, self.channels)
         await db.flush()
         if old and old != watch.picture_id and await store.forget_if_unused(db, old):
             return old
