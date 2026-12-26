@@ -2,12 +2,13 @@ import asyncio
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 
 from playwright.async_api import Browser, Page, Response, Route
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
-from app.pages.identity import new_context, new_tab
+from app.pages.identity import Identity, new_context, new_tab
 
 LIMIT = 45  # seconds
 WIDTH, HEIGHT = 1280, 800
@@ -23,21 +24,53 @@ class PageError(Exception):
         self.detail = detail
 
 
+@dataclass(frozen=True)
+class Pass:
+    """What gets us through Cloudflare's check, see cloudflare/ways.py."""
+
+    identity: Identity  # the clearance only works together with it
+    cookies: list[dict]
+    html: str | None = None  # the page itself, if the site only gives it to FlareSolverr's browser
+    address: str | None = None  # where that ended
+
+    async def use(self, page: Page, url: str) -> str:
+        """Prepares the page, and gives back which address to open."""
+        await page.context.add_cookies(self.cookies)
+        if self.html is None:
+            return url
+        waiting = [self.html]
+
+        async def give(route: Route) -> None:
+            if waiting and route.request.is_navigation_request():
+                await route.fulfill(content_type="text/html; charset=utf-8", body=waiting.pop())
+            else:
+                await route.fallback()  # styles and pictures
+
+        await page.route("**/*", give)
+        return self.address or url
+
+
 @asynccontextmanager
-async def open_page(browser: Browser, url: str, quickly: bool, limit: float = LIMIT) -> AsyncIterator[Page]:
+async def open_page(
+    browser: Browser, url: str, quickly: bool, limit: float = LIMIT, with_: Pass | None = None
+) -> AsyncIterator[Page]:
     """Opens a page as a new visitor. `quickly` loads only its HTML, and runs no scripts."""
     context = None
     try:
         context = await new_context(
             browser,
+            with_.identity if with_ else None,
             viewport={"width": WIDTH, "height": HEIGHT},
-            java_script_enabled=not quickly,
+            # FlareSolverr's page has been through its scripts already.
+            java_script_enabled=not quickly and not (with_ and with_.html),
             accept_downloads=False,
             service_workers="block",
         )
         page = await new_tab(context)
         if quickly:
             await context.route("**/*", _only_the_page)
+        if with_:
+            url = await with_.use(page, url)
         await go(page, url, limit, quickly)
         yield page
     except PlaywrightError as error:

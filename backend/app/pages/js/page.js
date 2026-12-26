@@ -112,14 +112,13 @@
     const elements = [];
     const index = new Map();
     const deadline = performance.now() + 5000;
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
-      acceptNode: (e) => {
-        if (SKIP.has(e.tagName) || !isVisible(e)) return NodeFilter.FILTER_REJECT;
-        return isWrapper(e) ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT; // skip: but look inside
-      },
-    });
-    while (walker.nextNode() && elements.length < most && performance.now() < deadline) {
-      const element = walker.currentNode;
+    // By hand, because a TreeWalker calls back, which doesn't work on a page with scripts switched off.
+    const waiting = [...document.body.children].reverse();
+    while (waiting.length && elements.length < most && performance.now() < deadline) {
+      const element = waiting.pop();
+      if (SKIP.has(element.tagName) || !isVisible(element)) continue;
+      for (let i = element.children.length - 1; i >= 0; i--) waiting.push(element.children[i]);
+      if (isWrapper(element)) continue; // but look inside
       const box = boxOf(element);
       if (box[2] < 4 || box[3] < 4) continue;
       const whole = element.textContent.length > 5000 ? element.textContent.slice(0, 5000) : textOf(element);

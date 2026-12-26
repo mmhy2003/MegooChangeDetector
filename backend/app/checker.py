@@ -19,6 +19,8 @@ from app.alerts.setup import make_channels
 from app.checks.clean_up import CleanUp
 from app.checks.run import Checks
 from app.clock import Clock
+from app.cloudflare.solver import Solver
+from app.cloudflare.ways import Doors
 from app.config import get_settings
 from app.jobs import queue
 from app.jobs.models import Job
@@ -152,13 +154,14 @@ async def main() -> None:
     engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     channels = make_channels(sessions, clock)
+    doors = Doors(sessions, Solver(settings.solver_address), clock)
     async with Chrome(settings.browser_url) as chrome:
         checker = Checker(
             sessions,
             clock,
             {
-                "check": Checks(sessions, chrome, clock, channels).run,
-                "preview": Previews(sessions, chrome, clock).run,
+                "check": Checks(sessions, chrome, clock, channels, doors).run,
+                "preview": Previews(sessions, chrome, clock, doors).run,
                 "clean_up": CleanUp(sessions, clock).run,
                 "deliver": Deliveries(sessions, channels, clock).run,
                 "try_sign_in": Tries(sessions, chrome, clock).run,

@@ -34,8 +34,19 @@ PROBLEMS = {
         "This usually passes by itself. The next check tries again.",
     ),
     "cloudflare": Problem(
+        "Cloudflare asks for a check",
+        "The app can try to pass it with FlareSolverr. On the server, set COMPOSE_PROFILES=cloudflare in "
+        ".env and run “make up”.",
+    ),
+    "cloudflare_blocked": Problem(
         "Blocked by Cloudflare",
-        "The site checks whether visitors are people, and the app can't pass that yet.",
+        "The site didn't accept the app's visit. It's tried again, less and less often. Some sites never "
+        "allow it.",
+    ),
+    "cloudflare_helper": Problem(
+        "FlareSolverr isn't answering",
+        "The site asks for Cloudflare's check, and the app needs FlareSolverr for that. It's tried again in "
+        "5 minutes. If this stays, look at “make logs” on the server.",
     ),
     "not_a_page": Problem(
         "This isn't a web page",

@@ -1,0 +1,22 @@
+from datetime import datetime
+
+from sqlalchemy import DateTime
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+class Clearance(Base):
+    """How one site lets us in, although Cloudflare asks. Only sites that have asked are here."""
+
+    __tablename__ = "clearance"
+
+    host: Mapped[str] = mapped_column(primary_key=True)  # with the port, if it has one
+    # cookies: FlareSolverr's, in our own browser. page: only what FlareSolverr's browser got.
+    way: Mapped[str | None]
+    cookies: Mapped[bytes | None]  # sealed, see vault.py
+    solved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Our own browser was refused with these cookies. Until then it isn't tried again.
+    only_page_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failures: Mapped[int] = mapped_column(default=0)  # in a row
+    leave_alone_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

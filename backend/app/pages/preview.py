@@ -5,6 +5,9 @@ from playwright.async_api import Page
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.clock import Clock
+from app.cloudflare.solver import Solver
+from app.cloudflare.ways import Doors
+from app.config import get_settings
 from app.events import tell
 from app.jobs import queue
 from app.jobs.models import Job
@@ -13,7 +16,7 @@ from app.logins.automatic import Automatic
 from app.logins.visits import SignedOut, Visited, access, keep, visit
 from app.pages.browser import Chrome
 from app.pages.elements import Element, pickable
-from app.pages.loading import PageError, open_page
+from app.pages.loading import PageError
 from app.pages.models import Preview
 from app.pages.reading import Snapshot, read
 from app.pictures import store
@@ -34,10 +37,17 @@ class _Found:
 class Previews:
     """Does jobs of the kind "preview": opens a page and lists what can be picked on it."""
 
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], chrome: Chrome, clock: Clock):
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        chrome: Chrome,
+        clock: Clock,
+        doors: Doors | None = None,
+    ):
         self.sessions = sessions
         self.chrome = chrome
         self.clock = clock
+        self.doors = doors or Doors(sessions, Solver(get_settings().solver_address), clock)
 
     async def run(self, job: Job) -> None:
         async with self.sessions.begin() as db:
@@ -52,7 +62,7 @@ class Previews:
                 raise PageError("browser_stopped")
             if preview.login_id and login is None:
                 raise SignedOut
-            async with asyncio.timeout(LIMIT_WITH_LOGIN if login else LIMIT):
+            async with asyncio.timeout(LIMIT_WITH_LOGIN if login else LIMIT) as time:
                 if login:
                     browser = await self.chrome.browser()
                     # Always make sure: nobody wants to pick something on a page for strangers.
@@ -65,7 +75,9 @@ class Previews:
                             login = await access(db, preview.login_id)
                         visited = await visit(browser, login, preview.url, _look, matters=lambda _: True)
                 else:
-                    async with open_page(await self.chrome.browser(), preview.url, quickly=False) as page:
+                    more = lambda seconds: time.reschedule(time.when() + seconds)  # noqa: E731
+                    browser = await self.chrome.browser()
+                    async with self.doors.open(browser, preview.url, more_time=more) as page:
                         visited = Visited(await _look(page), None)
             result = visited.found
         except TimeoutError:
