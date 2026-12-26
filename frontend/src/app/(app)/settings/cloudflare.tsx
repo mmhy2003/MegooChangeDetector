@@ -11,13 +11,14 @@ export async function Cloudflare() {
         Cloudflare
       </h2>
       <p className="text-muted-foreground">
-        Some sites check whether visitors are people. FlareSolverr can pass some of these checks, but not all.
+        Some sites check whether visitors are people. FlareSolverr can pass some of these checks, but not all. It hasn&apos;t
+        been tried with real sites yet.
       </p>
       {found.state === "ready" && <p className="font-medium">FlareSolverr is on.</p>}
       {found.state === "off" && (
         <p>
           It&apos;s off. To turn it on, set <code className="wrap-anywhere">COMPOSE_PROFILES=cloudflare</code> in <code>.env</code> on the server, and run{" "}
-          <code>make up</code>. It needs a download of 1 GB, and up to 500 MB of memory while it&apos;s working.
+          <code>make up</code>. It needs a download of 1 GB, and up to 600 MB of memory while it&apos;s working.
         </p>
       )}
       {found.state === "not_answering" && (
