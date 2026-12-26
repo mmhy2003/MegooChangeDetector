@@ -1,30 +1,134 @@
+import { ExternalLink, Pencil } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { WatchActions } from "@/app/(app)/watches/[id]/watch-actions";
 import { PageHeader } from "@/components/page-header";
-import { requireSignedIn, serverApi } from "@/lib/server-api";
-import type { Watch } from "@/lib/types";
+import { ProblemPanel } from "@/components/problem-panel";
+import { Button } from "@/components/ui/button";
+import { everyText, when } from "@/lib/dates";
+import { getTimezone, requireSignedIn, serverApi } from "@/lib/server-api";
+import type { Area, ChangeList, Watch } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Watch" };
 
+const LONG = 600; // characters
+
 export default async function WatchPage({ params }: PageProps<"/watches/[id]">) {
   await requireSignedIn();
-  const { id } = await params;
-  const watch = await serverApi<Watch>(`/api/watches/${encodeURIComponent(id)}`);
+  const id = encodeURIComponent((await params).id);
+  const [timezone, watch, history] = await Promise.all([
+    getTimezone(),
+    serverApi<Watch>(`/api/watches/${id}`),
+    serverApi<ChangeList>(`/api/changes?watch=${id}`),
+  ]);
   if (!watch) notFound();
+  const missing = watch.problem?.code === "area_missing" && watch.areas.find((a) => watch.problem!.title.includes(`“${a.name}`));
+
   return (
     <>
       <PageHeader title={watch.name} back="/watches" />
-      <dl className="grid max-w-3xl gap-3 px-4 sm:px-6">
-        {watch.areas.map((area) => (
-          <div key={area.id} className="rounded-lg border bg-card p-3">
-            <dt className="text-sm text-muted-foreground">{area.name}</dt>
-            <dd className="font-semibold wrap-anywhere whitespace-pre-line" dir="auto">
-              {area.text ?? "Reading it for the first time…"}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <div className="grid max-w-3xl gap-6 px-4 pb-8 sm:px-6">
+        {watch.problem && (
+          <ProblemPanel problem={watch.problem} timezone={timezone}>
+            {missing && (
+              <Button asChild variant="destructive">
+                <Link href={`/watches/${watch.id}/edit?pick=${missing.id}`}>Pick it again</Link>
+              </Button>
+            )}
+          </ProblemPanel>
+        )}
+
+        <dl className="grid gap-2">
+          {watch.areas.map((area) => (
+            <AreaText key={area.id} area={area} />
+          ))}
+        </dl>
+
+        <div className="grid gap-1 text-sm text-muted-foreground">
+          <p>{checkedText(watch, timezone)}</p>
+          <p>Checks {everyText(watch)}.</p>
+          {watch.tags.length > 0 && <p className="wrap-anywhere">Tags: {watch.tags.join(", ")}</p>}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <WatchActions watch={watch} />
+          <Button asChild variant="outline">
+            <Link href={`/watches/${watch.id}/edit`}>
+              <Pencil aria-hidden="true" />
+              Edit
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <a href={watch.url} target="_blank" rel="noopener noreferrer">
+              <ExternalLink aria-hidden="true" />
+              Open page
+            </a>
+          </Button>
+        </div>
+
+        <section className="grid gap-2">
+          <h2 className="font-semibold">Changes</h2>
+          {history?.changes.length ? (
+            <ul className="divide-y rounded-lg border bg-card">
+              {history.changes.map((change) => (
+                <li key={change.id}>
+                  <Link
+                    href={`/changes/${change.id}`}
+                    className="grid min-h-11 content-center px-3 py-2 outline-offset-[-2px] hover:bg-accent focus-visible:outline-2"
+                  >
+                    <span className="line-clamp-2 wrap-anywhere" dir="auto">
+                      {change.description}
+                    </span>
+                    <span className="text-sm text-muted-foreground">Found {when(change.found_at, timezone)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground">Nothing has changed since you started watching.</p>
+          )}
+        </section>
+      </div>
     </>
+  );
+}
+
+function checkedText(watch: Watch, timezone: string): string {
+  if (watch.paused) return "This watch is paused.";
+  if (watch.checking) return "Checking now…";
+  if (!watch.last_checked_at) return "It will be checked in a moment.";
+  const checked = `Checked ${when(watch.last_checked_at, timezone)}.`;
+  return watch.next_check_at ? `${checked} Next check ${when(watch.next_check_at, timezone)}.` : checked;
+}
+
+function AreaText({ area }: { area: Area }) {
+  const { name, text } = area;
+  const isLong = text !== null && text.length > LONG;
+  return (
+    <div className="min-w-0 rounded-lg border bg-card p-3">
+      <dt className="text-sm wrap-anywhere text-muted-foreground">{name}</dt>
+      <dd className="wrap-anywhere whitespace-pre-line" dir="auto">
+        {text === null ? (
+          "Reading it for the first time…"
+        ) : text === "" ? (
+          <span className="text-muted-foreground">Empty</span>
+        ) : isLong ? (
+          <details className="group">
+            <summary className="min-h-11 cursor-pointer list-none rounded-sm outline-offset-2 focus-visible:outline-2">
+              <span className="group-open:hidden">{text.slice(0, LONG)}… </span>
+              <span className="font-medium underline underline-offset-4">
+                <span className="group-open:hidden">Show all</span>
+                <span className="hidden group-open:inline">Show less</span>
+              </span>
+            </summary>
+            {text}
+          </details>
+        ) : (
+          <span className="font-semibold">{text}</span>
+        )}
+      </dd>
+    </div>
   );
 }

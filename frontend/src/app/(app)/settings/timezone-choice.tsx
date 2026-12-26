@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 
 import { FormError } from "@/components/form";
 import { Label } from "@/components/ui/label";
+import { SELECT } from "@/components/ui/select";
 import { api, ApiError } from "@/lib/api";
 
 export function TimezoneChoice({ current, timezones }: { current: string; timezones: string[] }) {
@@ -33,12 +34,11 @@ export function TimezoneChoice({ current, timezones }: { current: string; timezo
           {saved && "Saved"}
         </span>
       </div>
-      {/* The device's own list is the easiest to use on a phone. */}
       <select
         id={id}
         value={timezone}
         onChange={(event) => choose(event.target.value)}
-        className="h-11 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        className={SELECT}
       >
         {timezones.map((name) => (
           <option key={name} value={name}>

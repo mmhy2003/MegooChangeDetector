@@ -29,6 +29,10 @@ export const accountState = cache(async (): Promise<AccountState> => {
   return status!.state;
 });
 
+export async function getTimezone(): Promise<string> {
+  return (await serverApi<{ timezone: string }>("/api/account"))?.timezone ?? "UTC";
+}
+
 /**
  * Every page that needs an account starts with this. A check in the layout isn't enough, because
  * Next.js doesn't run the layout again when you move between pages. pages.test.ts looks for it.

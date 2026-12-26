@@ -44,3 +44,13 @@ export type Preview = {
   shortened: boolean;
   elements: PageElement[];
 };
+
+export type ChangeListed = {
+  id: string;
+  watch: { id: string; name: string };
+  found_at: string;
+  read: boolean;
+  description: string;
+};
+
+export type ChangeList = { changes: ChangeListed[]; older: string | null; unread: number };

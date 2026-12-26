@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { Field, Form, FormError, ProblemMessage, useSend } from "@/components/form";
 import { Picker, type Picked } from "@/components/picker/picker";
@@ -9,8 +9,9 @@ import { usePreview } from "@/components/picker/use-preview";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SELECT } from "@/components/ui/select";
 import { api } from "@/lib/api";
-import type { Loading, Watch } from "@/lib/types";
+import type { Area, Loading, Watch } from "@/lib/types";
 
 const UNITS = { minutes: 1, hours: 60, days: 60 * 24 };
 type Unit = keyof typeof UNITS;
@@ -32,16 +33,13 @@ type EditedArea = {
   may_disappear: boolean;
 };
 
-const SELECT =
-  "h-11 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
-
 function interval(minutes: number): [number, Unit] {
   const unit = (["days", "hours", "minutes"] as const).find((u) => minutes % UNITS[u] === 0)!;
   return [minutes / UNITS[unit], unit];
 }
 
-/** Creates a watch, or edits the one it's given. */
-export function WatchForm({ watch }: { watch?: Watch }) {
+/** Creates a watch, or edits the one it's given. `pickAgain` is an area that can't be found any more. */
+export function WatchForm({ watch, pickAgain }: { watch?: Watch; pickAgain?: Area }) {
   const router = useRouter();
   const page = usePreview();
   const urlId = useId();
@@ -49,6 +47,7 @@ export function WatchForm({ watch }: { watch?: Watch }) {
   const [name, setName] = useState(watch?.name ?? "");
   const [areas, setAreas] = useState<EditedArea[]>(() => (watch?.areas ?? []).map((area) => ({ ...area, key: area.id })));
   const [unsaved, setUnsaved] = useState(false);
+  const [replace, setReplace] = useState(pickAgain?.id);
   const [every, unit] = interval(watch?.every_minutes ?? 60);
 
   const { problem, sending, onSubmit } = useSend(async (values, form) => {
@@ -73,8 +72,18 @@ export function WatchForm({ watch }: { watch?: Watch }) {
     router.refresh();
   });
 
+  const { load } = page;
+  useEffect(() => {
+    if (pickAgain && watch) void load(watch.url);
+  }, [pickAgain, watch, load]);
+
   function add({ selector, text, name }: Picked) {
     setUnsaved(true);
+    if (replace) {
+      setAreas((areas) => areas.map((area) => (area.id === replace ? { ...area, selector, text } : area)));
+      setReplace(undefined);
+      return;
+    }
     setAreas((areas) => {
       if (areas.some((area) => area.selector === selector)) return areas;
       const area = { selector, text, name: name ?? `Area ${areas.length + 1}`, may_disappear: false };
@@ -120,8 +129,10 @@ export function WatchForm({ watch }: { watch?: Watch }) {
         <FormError>{page.error}</FormError>
       </form>
 
+      {replace && !page.preview && <PickAgainHint name={pickAgain!.name} />}
       {page.preview && (
         <Section title="What to watch">
+          {replace && <PickAgainHint name={pickAgain!.name} />}
           <Picker key={page.preview.id} preview={page.preview} watched={areas.map((area) => area.selector)} onPick={(picked) => {
             if (!name) setName(page.preview!.title.slice(0, 100));
             add(picked);
@@ -185,6 +196,14 @@ export function WatchForm({ watch }: { watch?: Watch }) {
         </Button>
       </Form>
     </div>
+  );
+}
+
+function PickAgainHint({ name }: { name: string }) {
+  return (
+    <p className="rounded-lg bg-attention-surface px-3 py-2.5 text-sm wrap-anywhere text-attention-surface-foreground">
+      Tap on “{name}” to pick it again.
+    </p>
   );
 }
 

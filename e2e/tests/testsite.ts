@@ -41,3 +41,24 @@ export async function tapOn(page: Page, text: string) {
   const scale = (await picture.boundingBox())!.width / 1280;
   await picture.click({ position: { x: (box[0] + box[2] / 2) * scale, y: (box[1] + box[3] / 2) * scale } });
 }
+
+type Settings = { name?: string; areas?: { name: string; selector: string | null; may_disappear?: boolean }[] } & Record<string, unknown>;
+
+/** Adds a watch without going through the screen, and waits until it has been read. */
+export async function addWatch(page: Page, site: WatchedPage, settings: Settings = {}): Promise<string> {
+  const areas = [{ name: "Delivery date", selector: "#order p:nth-of-type(1) b" }];
+  const response = await page.request.post("/api/watches", { data: { url: site.url, name: "Order 4821", areas, ...settings } });
+  expect(response.status()).toBe(201);
+  const { id } = await response.json();
+  await expect.poll(async () => (await readWatch(page, id)).last_checked_at, { timeout: 40_000 }).not.toBeNull();
+  return id;
+}
+
+export const readWatch = async (page: Page, id: string) => (await page.request.get(`/api/watches/${id}`)).json();
+
+/** Checks now, and waits until that's done. */
+export async function check(page: Page, id: string) {
+  const before = (await readWatch(page, id)).last_checked_at;
+  await page.request.post(`/api/watches/${id}/check`);
+  await expect.poll(async () => (await readWatch(page, id)).last_checked_at, { timeout: 40_000 }).not.toBe(before);
+}

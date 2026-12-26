@@ -31,6 +31,7 @@ e2e_tests() {
 }
 
 run_e2e_watching() { e2e_tests e2e_watching watching; }
+run_e2e_watches() { e2e_tests e2e_watches watches; }
 
 run_e2e() {
   # Only Caddy may be reachable from outside.
@@ -59,7 +60,7 @@ clean_up() {
   esac
 }
 
-groups=("$@"); [ $# -gt 0 ] || groups=(backend pages frontend testsite setup e2e e2e_watching)
+groups=("$@"); [ $# -gt 0 ] || groups=(backend pages frontend testsite setup e2e e2e_watching e2e_watches)
 logs=$(mktemp -d)
 pids=()
 for name in "${groups[@]}"; do
