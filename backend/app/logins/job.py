@@ -59,6 +59,8 @@ class SignIns:
 
     async def _run(self, job: Job) -> None:
         id: UUID = job.subject
+        if job.tries > 1:
+            return  # it was interrupted, and nobody is looking at it any more
         async with self._sessions() as db:
             login = await service.get(db, id, session=True)
         headers = {"Authorization": f"Bearer {door_key(id)}"}
@@ -143,6 +145,8 @@ class Tries:
         try:
             if job.tries > 1:
                 raise DidNotWork("stopped")  # it may have typed the password already
+            if login.marks is None:
+                raise DidNotWork("sign_in_first")  # ENCRYPTION_KEY has changed
             session, origin = await sign_in(await self._chrome.browser(), login, credentials)
         except DidNotWork as error:
             message = error.message

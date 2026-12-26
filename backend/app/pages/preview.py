@@ -80,7 +80,8 @@ class Previews:
                 return
             if login and signed_out:
                 # Without an alert: the user is looking at it.
-                await logins.signed_out(db, login.id, login.version, self.clock(), channels={})
+                news = (login.id, login.version, login.renewals, self.clock())
+                await logins.signed_out(db, *news, channels={})
             elif login and visited:
                 await keep(db, login, visited.session)
             preview = await db.get(Preview, preview.id)

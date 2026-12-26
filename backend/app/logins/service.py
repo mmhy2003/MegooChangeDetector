@@ -100,6 +100,8 @@ async def signed_in(
         login.marks, login.test_url = seal(marks.to_json()), test_url
     login.automatic_failed, login.automatic_message = False, None
     login.session_version += 1
+    login.renewals += 1
+    login.automatic_waits_since = None
     login.state, login.signed_out_since = "ready", None
     await db.flush()
     for watch in (await watches_of(db, [login]))[login.id]:
@@ -109,13 +111,17 @@ async def signed_in(
     return login
 
 
-async def signed_out(db: AsyncSession, id: UUID, version: int, now: datetime, channels: Channels) -> bool:
+async def signed_out(
+    db: AsyncSession, id: UUID, version: int, renewals: int, now: datetime, channels: Channels
+) -> bool:
     """A visit found that the site has ended the session. False if that isn't news.
+
+    It isn't either if another visit has renewed the session meanwhile: then this one had an old one.
 
     Its watches wait from now on, and the user is asked to sign in, once.
     """
     login = await get(db, id, lock=True)
-    if login.state != "ready" or login.session_version != version:
+    if login.state != "ready" or (login.session_version, login.renewals) != (version, renewals):
         return False
     login.state, login.signed_out_since = "signed_out", now
     await db.flush()
@@ -145,7 +151,9 @@ def read_credentials(login: Login) -> Credentials:
 async def save_session(db: AsyncSession, id: UUID, version: int, session: Session) -> bool:
     """Keeps what the site renewed. False if someone has signed in again meanwhile."""
     ours = update(Login).where(Login.id == id, Login.session_version == version)
-    ours = ours.values(session=seal(session.to_json())).execution_options(synchronize_session=False)
+    ours = ours.values(session=seal(session.to_json()), renewals=Login.renewals + 1).execution_options(
+        synchronize_session=False
+    )
     return (await db.execute(ours)).rowcount == 1
 
 

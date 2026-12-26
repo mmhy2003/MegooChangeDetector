@@ -30,11 +30,11 @@ export function LoginBrowser({ login, level = 1, onSaved, onClose }: Props) {
   const before = useRef(EMPTY);
 
   const browser = useLoginBrowser(login.id, {
-    onFocus(editable, secret) {
+    onFocus(editable, secret, tapped) {
       if (!field.current) return;
       // Into a password field, or the phone's keyboard learns the password and suggests it later.
       field.current.type = secret ? "password" : "text";
-      if (!editable && document.activeElement === field.current) picture.current?.focus({ preventScroll: true });
+      if (!editable && tapped && document.activeElement === field.current) picture.current?.focus({ preventScroll: true });
     },
   });
   const { phase, send, resize } = browser;
@@ -105,7 +105,11 @@ export function LoginBrowser({ login, level = 1, onSaved, onClose }: Props) {
     } else if (KEYS.includes(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       send({ t: "key", k: event.key === "Tab" && event.shiftKey ? "Shift+Tab" : event.key });
-      if (event.key === "Enter" || event.key === "Tab") field.current!.value = before.current = EMPTY;
+      if (event.key === "Enter" || event.key === "Tab") {
+        field.current!.value = before.current = EMPTY;
+        // It may lead to the password. Until the site has said what's next, better safe than sorry.
+        field.current!.type = "password";
+      }
     }
   }
 
@@ -170,7 +174,12 @@ export function LoginBrowser({ login, level = 1, onSaved, onClose }: Props) {
           spellCheck={false}
           className="pointer-events-none absolute top-0 left-0 size-px text-base opacity-0"
         />
-        {phase.name === "opening" && <Over>Opening the site…</Over>}
+        {phase.name === "opening" && (
+          <Over>
+            Opening the site…
+            {browser.slow && <span className="text-sm">This takes longer than usual. If it stays like this, look at “make logs” on the server.</span>}
+          </Over>
+        )}
         {phase.name === "ended" && (
           <Over>
             {phase.message}

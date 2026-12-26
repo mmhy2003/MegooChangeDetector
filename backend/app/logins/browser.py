@@ -34,6 +34,7 @@ NOT_SAVED = {
     "not_reusable": "This site doesn't let its session be used again, so it can't be watched. You can try "
     "once more.",
     "too_large": "This site keeps too much in the browser to save it.",
+    "unexpected": "Something went wrong while saving. Try again.",
 }
 IDLE_MESSAGE = "Closed, because nothing happened for 10 minutes. Start again when you're ready."
 
@@ -44,6 +45,7 @@ OPTIONS = """s => [...s.options].map(o =>
   ({value: o.value, label: o.label, chosen: o.selected, disabled: o.disabled}))"""
 FOCUS = """() => {
   const e = document.activeElement;
+  if (e?.matches('iframe, frame')) return null;
   const buttons = ['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image', 'range', 'color'];
   const editable = !!e && (e.isContentEditable || e.matches('textarea')
     || (e.matches('input') && !buttons.includes(e.type)));
@@ -96,6 +98,7 @@ class LoginBrowser:
         self._question: Dialog | None = None
         self._last_input = time.monotonic()
         self._stream: bytes | None = None
+        self._focus: dict | None = None  # what the screen was told
         self._changed = asyncio.Event()
         self._seen = asyncio.Event()
         self._lock = asyncio.Lock()  # one change of page or size at a time
@@ -147,6 +150,9 @@ class LoginBrowser:
             await self._type(page, str(message["s"]))
         elif kind == "key" and message["k"] in KEYS:
             await page.keyboard.press(message["k"])
+            if message["k"] in ("Enter", "Tab", "Shift+Tab"):
+                self._focus = None  # the screen wants to know what's next, even if it's the same
+                self._changed.set()
         elif kind == "select" and self._select:
             await self._select.select_option(str(message["value"]))
         elif kind == "save":
@@ -161,18 +167,23 @@ class LoginBrowser:
 
     async def _tap(self, page: Page, x: float, y: float) -> None:
         # The browser draws an open dropdown outside of the page, so the user gets a list of our own.
-        frame, element = await _under(page, x, y)
+        element = await _under(page, x, y)
         self._select = None
         if element and await element.evaluate("e => !!e.closest('select')"):
             self._select = (await element.evaluate_handle("e => e.closest('select')")).as_element()
             await self._send({"t": "options", "options": await self._select.evaluate(OPTIONS)})
             return
         await page.mouse.click(x, y)
-        try:
-            focus = await frame.evaluate(FOCUS)
-        except PlaywrightError:
-            focus = {"editable": False, "secret": False}  # the tap led to another page
-        await self._send({"t": "focus", **focus})
+        self._focus = await _focus_of(page)
+        await self._send({"t": "focus", **self._focus, "tapped": True})
+
+    async def _tell_focus(self, page: Page) -> None:
+        """Sites move it as well, such as to the password after Enter. The screen has to know that before
+        the user goes on typing, so that the phone's keyboard doesn't learn the password."""
+        focus = await _focus_of(page)
+        if focus != self._focus and page is self.page:
+            self._focus = focus
+            await self._send({"t": "focus", **focus, "tapped": False})
 
     async def _answer(self, ok: bool) -> None:
         question, self._question = self._question, None
@@ -189,6 +200,9 @@ class LoginBrowser:
             await self._send({"t": "not_saved", "code": reason.code, "message": reason.message})
         except SessionTooLarge:
             await self._send({"t": "not_saved", "code": "too_large", "message": NOT_SAVED["too_large"]})
+        except Exception as error:  # anything else would leave the user waiting
+            log.warning("Saving a session failed (%s)", type(error).__name__)
+            await self._send({"t": "not_saved", "code": "unexpected", "message": NOT_SAVED["unexpected"]})
         else:
             await self._send({"t": "saved", "watches": watches})
             self.over.set()
@@ -326,6 +340,8 @@ class LoginBrowser:
         while True:
             await self._changed.wait()
             self._changed.clear()
+            if self.page:
+                await self._tell_focus(self.page)
             if picture := await self._picture():
                 self._seen.clear()
                 await self._send(picture)
@@ -375,14 +391,30 @@ class LoginBrowser:
         task.add_done_callback(self._tasks.discard)
 
 
-async def _under(page: Page, x: float, y: float) -> tuple[Frame, ElementHandle | None]:
-    """What's at this place, also inside of frames, and the frame that it's in."""
+async def _focus_of(page: Page) -> dict:
+    """Whether something can be typed at the moment, and whether it's a password."""
+    nothing = {"editable": False, "secret": False}
+    try:
+        frame = page.main_frame
+        while (focus := await frame.evaluate(FOCUS)) is None:  # it's in a frame
+            element = (await frame.evaluate_handle("document.activeElement")).as_element()
+            inner = await element.content_frame() if element else None
+            if inner is None:
+                return nothing
+            frame = inner
+        return focus
+    except PlaywrightError:
+        return nothing  # the page is moving on
+
+
+async def _under(page: Page, x: float, y: float) -> ElementHandle | None:
+    """What's at this place, also inside of frames."""
     frame = page.main_frame
     while True:
         element = (await frame.evaluate_handle(AT, [x, y])).as_element()
         inner = await element.content_frame() if element else None
         if inner is None:
-            return frame, element
+            return element
         left, top = await element.evaluate(CORNER)
         x, y, frame = x - left, y - top, inner
 

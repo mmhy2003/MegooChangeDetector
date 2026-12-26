@@ -198,3 +198,47 @@ async def test_the_password_reaches_no_log(setup, caplog):  # noqa: F811
     assert PASSWORD not in caplog.text
     assert "hunter2" not in caplog.text
     assert s.person.name not in caplog.text
+
+
+async def test_a_sign_in_page_that_is_gone_ends_with_asking_the_user(setup, site):  # noqa: F811
+    """An outage passes, but an address that doesn't work any more never comes back by itself."""
+    s = await setup()
+    await turn_on(s)
+    await s.check()
+    await site.shows("", status=404)
+    async with s.sessions.begin() as db:
+        await db.execute(update(Login).values(sign_in_url=site.url))
+    await s.person.change(expire=True)
+    await s.check()
+    assert (await s.state(), await s.rows(Alert)) == ("ready", [])
+    s.clock.advance(hours=1)
+    await s.check()
+    assert await s.state() == "signed_out"
+    assert len(await s.rows(Alert)) == 1
+    assert (await login(s))["automatic_message"] == "The sign-in page couldn't be opened for an hour."
+
+
+async def test_the_username_is_not_typed_elsewhere_either(setup, site):  # noqa: F811
+    s = await setup()
+    async with s.sessions.begin() as db:
+        await db.execute(update(Login).values(sign_in_url=f"{SITE}/two-step/login"))
+    assert (await turn_on(s))["automatic"] == "on"
+    # The site was taken over, and leads to a form somewhere else that asks for the name first.
+    elsewhere = "http://accounts.testsite:8000/two-step/login"
+    await site.shows("", status=302, headers={"location": elsewhere})
+    async with s.sessions.begin() as db:
+        await db.execute(update(Login).values(sign_in_url=site.url))
+    await s.person.change(expire=True)
+    await s.check()
+    assert (await login(s))[
+        "automatic_message"
+    ] == "The sign-in page is somewhere else now, so the password wasn't typed."
+
+
+async def test_turning_it_on_after_the_key_has_changed(setup):  # noqa: F811
+    s = await setup()
+    async with s.sessions.begin() as db:
+        await db.execute(update(Login).values(marks=b"\x01" + b"0" * 50))
+    before = await attempts(s)
+    assert (await turn_on(s))["automatic_message"] == "Sign in yourself first, and then turn this on."
+    assert await attempts(s) == before

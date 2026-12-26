@@ -240,8 +240,9 @@ class Checks:
             now = self.clock()
             if outcome.signed_out:
                 login = before.login
-                if not await logins.signed_out(db, login.id, login.version, now, self.channels):
-                    await queue.put_back(db, job, now)  # the user has signed in just now
+                news = (login.id, login.version, login.renewals, now, self.channels)
+                if not await logins.signed_out(db, *news):
+                    await queue.put_back(db, job, now)  # there's a newer session
                 return
             account = await get_account(db)
             schedule = Schedule(watch.every_minutes, watch.active_from, watch.active_to, watch.active_days)

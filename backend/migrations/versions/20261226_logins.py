@@ -26,6 +26,8 @@ def upgrade() -> None:
         sa.Column("automatic", sa.String(), server_default="off", nullable=False),
         sa.Column("automatic_failed", sa.Boolean(), server_default="false", nullable=False),
         sa.Column("automatic_message", sa.String(), nullable=True),
+        sa.Column("automatic_waits_since", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("renewals", sa.Integer(), server_default="0", nullable=False),
         sa.Column("username", sa.LargeBinary(), nullable=True),
         sa.Column("password", sa.LargeBinary(), nullable=True),
         sa.Column("password_origin", sa.String(), nullable=True),

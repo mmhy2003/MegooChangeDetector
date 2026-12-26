@@ -31,6 +31,7 @@ TAKEN_OVER = 4001
 SIGNED_OUT = 4002
 LOOK_EVERY = 20  # seconds
 
+CLOSED = {"t": "closed", "code": "closed", "message": "This sign-in was closed."}
 INTERRUPTED = {"t": "closed", "code": "interrupted", "message": "The sign-in was interrupted. Start again."}
 
 sockets = APIRouter()
@@ -69,9 +70,11 @@ class Bridge:
     async def close(self, login: UUID) -> None:
         """The user doesn't want it any more."""
         if room := self._rooms.get(login):
-            room.ended = True
-            if room.browser:
-                await _close(room.browser)
+            browser, room.browser = room.browser, None  # a new one can come right away
+            if browser:
+                if room.screen:
+                    await _send(room.screen, json.dumps(CLOSED))
+                await _close(browser)
 
 
 @sockets.websocket("/api/logins/{id}/browser")
@@ -126,13 +129,13 @@ async def browser(socket: WebSocket, id: UUID) -> None:
             elif room.screen:
                 await _send(room.screen, message["bytes"])
     finally:
-        if room.browser is socket:
+        if room.browser is socket:  # or else it was closed, and another one may have come
             room.browser = None
-        if not room.ended and room.screen:
-            await _send(room.screen, json.dumps(INTERRUPTED))
-        # If the checker stopped, another one would open the browser again, for nobody.
-        async with app.state.sessions.begin() as db:
-            await queue.remove(db, "sign_in", id)
+            if not room.ended and room.screen:
+                await _send(room.screen, json.dumps(INTERRUPTED))
+            # If the checker stopped, another one would open the browser again, for nobody.
+            async with app.state.sessions.begin() as db:
+                await queue.remove(db, "sign_in", id)
         app.state.bridge.leave(id)
 
 

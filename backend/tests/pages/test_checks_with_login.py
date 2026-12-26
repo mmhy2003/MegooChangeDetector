@@ -17,6 +17,7 @@ from app.jobs.queue import PAGES
 from app.logins import service
 from app.logins.models import Login
 from app.logins.signed_in import Verdict, compare
+from app.logins.visits import access
 from app.pages.preview import Previews
 from app.pictures import store
 from tests.alerts.conftest import PretendChannel
@@ -344,3 +345,25 @@ async def test_a_preview_says_that_it_needs_a_login(preview, site):
     assert (await preview(site.url))["needs_login"] is False
     await site.shows("", status=404)
     assert (await preview(site.url))["needs_login"] is False
+
+
+async def test_a_session_renewed_by_a_page_that_fails_is_kept(setup, site):
+    """Some sites give a new cookie with every answer, and the old one stops working."""
+    s = await setup(url=site.url)
+    await site.shows("", status=503, headers={"set-cookie": "renewed=yes; Path=/"})
+    watch = await s.check()
+    assert watch["problem"]["code"] == "site_error"
+    assert "renewed" in {cookie["name"] for cookie in (await s.saved()).storage_state["cookies"]}
+
+
+async def test_a_check_beside_another_one_does_not_sign_out(setup):
+    """An edit during a check starts another one. Whoever comes second has a session that's already used up."""
+    s = await setup("renewing")
+    await s.check()
+    job = await s.take()
+    async with s.sessions() as db:
+        old = await access(db, s.login)
+    await s.checks.run(job)  # renews the session
+    async with s.sessions.begin() as db:
+        assert not await service.signed_out(db, s.login, old.version, old.renewals, s.clock(), {})
+    assert await s.state() == "ready"

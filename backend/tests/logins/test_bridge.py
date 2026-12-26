@@ -212,3 +212,25 @@ async def test_nothing_typed_reaches_a_log(signed_in, screen, checker, caplog):
         assert (await read(browser))["s"] == "hunter2-secret"
     assert "hunter2-secret" not in caplog.text
     assert door_key(login["id"]) not in caplog.text
+
+
+async def test_a_screen_is_told_when_it_was_closed_elsewhere(signed_in, screen, checker):
+    login = await add(signed_in)
+    await start(signed_in, login)
+    async with checker(login), screen(login) as phone:
+        await phone.send_json({"t": "size", "w": 1, "h": 1})
+        await asyncio.sleep(0.1)
+        await signed_in.delete(f"/api/logins/{login['id']}/browser")
+        assert (await read(phone))["code"] == "closed"
+
+
+async def test_opening_again_right_after_closing(signed_in, checker, db):
+    login = await add(signed_in)
+    await start(signed_in, login)
+    async with checker(login) as browser:
+        await signed_in.delete(f"/api/logins/{login['id']}/browser")
+        await start(signed_in, login)  # the old one hasn't gone yet
+        assert await jobs(db) == [login["id"]]
+        await browser.close()
+    await asyncio.sleep(0.2)
+    assert await jobs(db) == [login["id"]]  # and its end doesn't take the new one along

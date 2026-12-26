@@ -27,7 +27,7 @@ def end(db, clock, channels):
     """The site has ended the session, and a check has noticed."""
 
     async def end(login, version=1):
-        noticed = await service.signed_out(db, login["id"], version, clock(), channels)
+        noticed = await service.signed_out(db, login["id"], version, version, clock(), channels)
         await db.commit()
         return noticed
 

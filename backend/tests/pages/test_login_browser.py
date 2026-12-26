@@ -141,6 +141,7 @@ async def opened(signed_in, server, sessions, chrome, clock):  # noqa: F811
     yield opened
     for screen in screens:
         screen.reading.cancel()
+        await screen.socket.close()
     for task in running:
         task.cancel()
     await asyncio.gather(*running, return_exceptions=True)
@@ -356,3 +357,53 @@ async def test_deleting_the_login_closes_it(opened, signed_in):
     screen = await opened(f"{SITE}/cookie/login")
     assert (await signed_in.delete(f"/api/logins/{screen.login['id']}")).status_code == 204
     await asyncio.wait_for(screen.task, 10)
+
+
+async def test_says_when_the_site_itself_moves_to_a_password_field(opened, person, site):
+    """Without a tap, for example after Enter. The phone's keyboard mustn't learn what's typed there."""
+    await site.shows("""<input id="name" autofocus><script>
+      document.getElementById('name').addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+        setTimeout(() => {
+          document.body.innerHTML = '<input id="secret" type="password">';
+          secret.focus();
+        }, 300);
+      });</script>""")
+    screen = await opened(site.url)
+    await screen.tap("#name")
+    focus = await screen.wait_for("focus")
+    assert (focus["secret"], focus["tapped"]) == (False, True)
+    screen.messages.clear()
+    await screen.send(t="key", k="Enter")
+    expected = {"t": "focus", "editable": True, "secret": True, "tapped": False}
+    await until(lambda: asyncio.sleep(0, screen.last("focus") == expected), 10)
+
+
+async def test_a_problem_while_saving_is_said(opened, person, monkeypatch):
+    screen = await opened(f"{SITE}/cookie/login")
+    await screen.fill_in(person)
+    await screen.at("/cookie/orders")
+
+    async def fails(_):
+        raise RuntimeError("the database is away")
+
+    monkeypatch.setattr(screen.sign_ins.open, "_store", fails)
+    assert (await screen.save())["code"] == "unexpected"
+    monkeypatch.undo()
+    await screen.tap("h1")  # and it goes on
+    await screen.wait_for("focus")
+
+
+async def test_a_job_that_was_interrupted_does_not_open_it_again(opened, sessions, chrome, clock, signed_in):
+    """The API and the checker were both restarted."""
+    body = {"name": "Shop", "sign_in_url": f"{SITE}/cookie/login"}
+    login = (await signed_in.post("/api/logins", json=body)).json()
+    await signed_in.post(f"/api/logins/{login['id']}/browser", json={})
+    async with sessions.begin() as db:
+        await queue.take(db, clock(), queue.SIGN_INS)
+    clock.advance(minutes=3)
+    async with sessions.begin() as db:
+        job = await queue.take(db, clock(), queue.SIGN_INS)
+    await SignIns(sessions, chrome, clock, "http://nobody.invalid").run(job)
+    async with sessions() as db:
+        assert await db.scalar(select(Job.id).where(Job.kind == "sign_in")) is None

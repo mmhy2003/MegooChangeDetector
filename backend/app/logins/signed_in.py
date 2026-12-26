@@ -156,7 +156,7 @@ async def wait_for_verdict(
         if verdict == Verdict.SIGNED_OUT and steady >= STEADY_FOR_WHEN_SIGNED_OUT:
             return verdict
         await asyncio.sleep(0.25)
-    return verdict or Verdict.UNCLEAR
+    return Verdict.UNCLEAR  # it never held still
 
 
 async def lines_of(page: Page) -> tuple[str, ...]:

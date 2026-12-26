@@ -8,6 +8,7 @@ import asyncio
 import logging
 import time
 from contextlib import suppress
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 from playwright.async_api import Browser, ElementHandle, Frame, Page
@@ -28,6 +29,7 @@ log = logging.getLogger("checker")
 
 LONGEST = 120  # seconds for a whole try
 FORM_WITHIN = 15
+PATIENCE = timedelta(hours=1)  # with a sign-in page that can't be opened. An outage passes, a move doesn't
 ANSWER_WITHIN = 15
 
 REASONS = {
@@ -38,6 +40,8 @@ REASONS = {
     "not_secure": "The sign-in form belongs to another site without a secure connection, so the password "
     "wasn't typed.",
     "too_slow": "The site took too long.",
+    "unreachable": "The sign-in page couldn't be opened for an hour.",
+    "sign_in_first": "Sign in yourself first, and then turn this on.",
     "stopped": "The app was stopped while it was trying.",
 }
 
@@ -84,7 +88,7 @@ async def sign_in(browser: Browser, login: Access, credentials: Credentials) -> 
                 if name is None:
                     raise DidNotWork("form_not_found")
                 frame, field = name
-                _make_sure(frame, login, None)
+                _make_sure(frame, login, credentials.origin, is_name=True)
                 typed = True
                 await field.fill(credentials.username)
                 await field.press("Enter")
@@ -155,11 +159,15 @@ async def _find(page: Page, script: str) -> tuple[Frame, ElementHandle] | None:
     return None
 
 
-def _make_sure(frame: Frame, login: Access, origin: str | None) -> str:
-    """That it's the right place to type something secret. Gives back its origin."""
+def _make_sure(frame: Frame, login: Access, origin: str | None, is_name: bool = False) -> str:
+    """That it's the right place to type something secret. Gives back its origin.
+
+    The username can be asked for at the sign-in address itself, and the password somewhere else.
+    """
     here, asked = urlsplit(frame.url), urlsplit(login.sign_in_url)
     found = f"{here.scheme}://{here.netloc}"
-    if origin and found != origin:
+    asked_itself = f"{asked.scheme}://{asked.netloc}"
+    if origin and found != origin and not (is_name and found == asked_itself):
         raise DidNotWork("moved")
     if here.scheme != "https" and here.netloc != asked.netloc:
         raise DidNotWork("not_secure")
@@ -209,6 +217,10 @@ class Automatic:
         except PageError:
             async with self._sessions.begin() as db:
                 row = await service.get(db, login.id, lock=True)
+                row.automatic_waits_since = row.automatic_waits_since or self._clock()
+                if self._clock() - row.automatic_waits_since >= PATIENCE:
+                    row.automatic_message = REASONS["unreachable"]
+                    return False
                 row.automatic_failed, row.automatic_message = False, None
             raise
         except (DidNotWork, SessionTooLarge) as error:

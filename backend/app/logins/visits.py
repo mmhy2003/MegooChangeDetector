@@ -43,6 +43,7 @@ class Access:
 
     id: UUID
     version: int
+    renewals: int
     sign_in_url: str
     test_url: str
     session: Session | None  # None: it can't be read any more
@@ -64,7 +65,9 @@ async def access(db: AsyncSession, id: UUID, any_state: bool = False) -> Access 
         session, marks = service.read_session(login), service.read_marks(login)
     except VaultError:
         session = marks = None  # ENCRYPTION_KEY has changed
-    return Access(login.id, login.session_version, login.sign_in_url, login.test_url, session, marks)
+    return Access(
+        login.id, login.session_version, login.renewals, login.sign_in_url, login.test_url, session, marks
+    )
 
 
 async def visit[Found](
@@ -104,15 +107,21 @@ async def _visit_once(browser, login: Access, url: str, read, matters) -> Visite
             await go(page, url, LIMIT)
             found = await _unless_sent_away(page, login, url, read(page))
         except PageError as error:
-            if error.detail not in MAYBE_SIGNED_OUT and not _sent_away(page, login, url):
-                raise
             found, sent_away = error, _sent_away(page, login, url)
+            session = await capture(context, login.session)
+            if error.detail not in MAYBE_SIGNED_OUT and not sent_away:
+                # The site has a problem. But if it has renewed the session, the old one may be used up.
+                if session != login.session:
+                    with suppress(PageError, SignedOut):
+                        await _confirm(page, login, already_there=False)
+                        return Visited(error, await capture(context, session))
+                raise
         session = await capture(context, login.session)
         is_error = isinstance(found, PageError)
         if not is_error and session == login.session and not matters(found):
             return Visited(found, None)
         await _confirm(page, login, already_there=not is_error and same_page(url, login.test_url))
-        session = await capture(context, login.session)
+        session = await capture(context, session)
         if sent_away:
             raise _SentAway(session)
         return Visited(found, session if session != login.session else None)

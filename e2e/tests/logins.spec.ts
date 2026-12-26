@@ -44,7 +44,8 @@ async function openBrowser(page: Page) {
 
 /** Fills in the usual form of the test site with taps and keys: heading, username, password, button. */
 async function signIn(page: Page, person: Person, top = 0) {
-  await page.waitForTimeout(500);
+  await expect(address(page)).toContainText(/\/(login|popup)/, { timeout: 20_000 }); // not the empty page before it
+  await page.waitForTimeout(1000);
   await tapAt(page, top + 132);
   await expect(typing(page)).toBeFocused();
   await page.keyboard.type(person.name);
