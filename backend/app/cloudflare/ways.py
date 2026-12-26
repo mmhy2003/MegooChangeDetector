@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.clock import Clock
 from app.cloudflare.models import Clearance
 from app.cloudflare.solver import IDENTITY, LONGEST, TITLE, WAIT, NotSolved, Solver, cookies_from, make_solver
+from app.jobs.lane import step_aside
 from app.pages.identity import take_over
 from app.pages.loading import LIMIT, PageError, Pass, go, open_page
 from app.vault import VaultError, seal, unseal
@@ -101,21 +102,29 @@ class Doors:
             return entered
 
         more_time(EXTRA_TIME)
-        async with self._asking.setdefault(host, asyncio.Lock()):
-            newer = await self._known(host)
-            if newer and newer.cookies and (known is None or newer.solved_at != known.solved_at):
+        async with AsyncExitStack() as stack:
+
+            async def ask(newer: _Known | None) -> Pass:
+                if newer and newer.leave_alone_until and self._clock() < newer.leave_alone_until:
+                    raise PageError("cloudflare_blocked")
+                if needs_scripts and self._only_page(newer):
+                    raise PageError("cloudflare_blocked")  # as is known already
+                return await self.ask(url, cookies())
+
+            async with step_aside():
+                await stack.enter_async_context(self._asking.setdefault(host, asyncio.Lock()))
+                newer = await self._known(host)
                 # Another visit has asked while this one was waiting.
+                has_new = bool(newer and newer.cookies and (not known or newer.solved_at != known.solved_at))
+                solved = None if has_new else await ask(newer)
+            if solved is None:
                 try:
                     return await enter(_pass(newer))
                 except PageError as error:
                     if error.code != "cloudflare":
                         raise
-            if newer and newer.leave_alone_until and self._clock() < newer.leave_alone_until:
-                raise PageError("cloudflare_blocked")
-            only_page = bool(newer and newer.only_page_until and self._clock() < newer.only_page_until)
-            if only_page and needs_scripts:
-                raise PageError("cloudflare_blocked")  # as is known already
-            solved = await self.ask(url, cookies())
+                solved = await ask(newer)
+            only_page = self._only_page(newer)
             if not only_page:
                 clearance = replace(solved, html=None)
                 try:
@@ -169,7 +178,8 @@ class Doors:
         """What FlareSolverr gets there. Raises PageError if it's of no use."""
         host = urlsplit(url).netloc
         try:
-            solved = await self._solver.solve(url, cookies)
+            async with step_aside():  # no page is open, so another check can go on
+                solved = await self._solver.solve(url, cookies)
         except NotSolved as error:
             if error.reason == "off":
                 raise PageError("cloudflare") from None
@@ -184,6 +194,9 @@ class Doors:
         return Pass(IDENTITY, ours, solved.html, solved.url, cookies_from(others, url, cookies))
 
     # What is known about a site
+
+    def _only_page(self, known: _Known | None) -> bool:
+        return bool(known and known.only_page_until and self._clock() < known.only_page_until)
 
     async def _known(self, host: str) -> _Known | None:
         async with self._sessions() as db:

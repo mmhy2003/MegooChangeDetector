@@ -16,7 +16,7 @@ from app.pages.identity import Identity
 # What the browser of the version in compose.yaml says about itself. tests/solver asks it.
 IDENTITY = Identity(
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
-    (("Not?A_Brand", "24.0.0.0"), ("Chromium", "152.0.7977.82")),
+    (("Not?A_Brand", "24"), ("Chromium", "152")),
 )
 TITLE = "Just a moment..."  # of Cloudflare's page
 

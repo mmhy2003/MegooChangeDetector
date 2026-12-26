@@ -9,7 +9,7 @@ import pytest
 
 from app.cloudflare.solver import IDENTITY, NotSolved, Solver
 from app.config import get_settings
-from tests.solver.gate import Gate
+from tests.solver.gate import SAYS_NO_MORE, Gate
 
 
 @pytest.fixture
@@ -39,7 +39,8 @@ async def test_our_claim_is_what_its_browser_says(solver):
         for id in ("headers", "script")
     }
     assert said["headers"]["user-agent"] == said["script"]["agent"] == IDENTITY.user_agent
-    assert [tuple(brand) for brand in said["script"]["full"]] == list(IDENTITY.brands)
+    assert [tuple(brand) for brand in said["script"]["brands"]] == list(IDENTITY.brands)
+    assert said["script"]["more"] == SAYS_NO_MORE
 
 
 async def test_what_never_opens(solver, gate, monkeypatch):

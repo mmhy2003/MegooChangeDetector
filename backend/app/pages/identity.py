@@ -17,7 +17,7 @@ from playwright.async_api import Error as PlaywrightError
 @dataclass(frozen=True)
 class Identity:
     user_agent: str
-    brands: tuple[tuple[str, str], ...]  # name and full version
+    brands: tuple[tuple[str, str], ...]  # name and version
 
 
 # Of contexts that say something else than the browser itself.
@@ -51,12 +51,8 @@ async def new_context(
 
 
 def _headers(identity: Identity) -> dict[str, str]:
-    brands = ", ".join(f'"{name}";v="{_major(version)}"' for name, version in identity.brands)
+    brands = ", ".join(f'"{name}";v="{version}"' for name, version in identity.brands)
     return {"user-agent": identity.user_agent, "sec-ch-ua": brands}
-
-
-def _major(version: str) -> str:
-    return version.split(".")[0]
 
 
 async def new_tab(context: BrowserContext) -> Page:
@@ -88,8 +84,7 @@ async def _quietly_apply(page: Page, identity: Identity) -> None:
 
 
 async def _apply(page: Page, identity: Identity) -> None:
-    full = [{"brand": name, "version": version} for name, version in identity.brands]
-    brands = [{"brand": name, "version": _major(version)} for name, version in identity.brands]
+    brands = [{"brand": name, "version": version} for name, version in identity.brands]
     devtools = await page.context.new_cdp_session(page)
     await devtools.send(
         "Emulation.setUserAgentOverride",
@@ -98,10 +93,10 @@ async def _apply(page: Page, identity: Identity) -> None:
             "platform": "Linux x86_64",
             "userAgentMetadata": {
                 "brands": brands,
-                "fullVersionList": full,
+                "fullVersionList": [],
                 "platform": "Linux",
                 "platformVersion": "",
-                "architecture": "x86",
+                "architecture": "",
                 "model": "",
                 "mobile": False,
             },

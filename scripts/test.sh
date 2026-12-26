@@ -91,9 +91,18 @@ clean_up() {
 
 groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages frontend testsite setup e2e e2e_watching e2e_watches e2e_changes e2e_alerts e2e_logins e2e_cloudflare)
 logs=$(mktemp -d)
+# Each e2e group needs four networks, and Docker has room for about 30 in all. So two at a time.
+mkfifo "$logs/.slots"; exec 9<> "$logs/.slots"; printf 'xx' >&9
+one_group() {
+  case $1 in e2e*) read -r -n 1 -u 9 ;; esac
+  "run_$1"; local result=$?
+  clean_up "$1" > /dev/null 2>&1
+  case $1 in e2e*) printf 'x' >&9 ;; esac
+  return $result
+}
 pids=()
 for name in "${groups[@]}"; do
-  ("run_$name"; result=$?; clean_up "$name" > /dev/null 2>&1; exit $result) > "$logs/$name" 2>&1 &
+  one_group "$name" > "$logs/$name" 2>&1 &
   pids+=($!)
 done
 

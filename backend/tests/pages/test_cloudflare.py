@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.alerts.models import Alert
 from app.changes.models import Change
+from app.checker import Checker
 from app.checks.run import Checks
 from app.cloudflare.models import Clearance
 from app.cloudflare.solver import IDENTITY, NotSolved, Solved
@@ -349,3 +350,29 @@ async def test_a_stopped_browser_says_nothing_about_the_site(w, chrome, doors):
     with pytest.raises(PageError):
         await doors.through(w.gate.url, enter)
     assert await w.rows(Clearance) == []
+
+
+async def test_other_watches_go_on_while_flaresolverr_works(w, sessions, clock, chrome, site, tmp_path):
+    """Two checks run at once, and here two are waiting for FlareSolverr."""
+    await w.shows("14 January", "passes")
+    waiting = [await w.add(), await w.add()]
+    await site.client.post("/control/page", json={"name": "plain", "html": PAGE.format("2 May")})
+    w.solver.may_go_on.clear()
+    checker = Checker(sessions, clock, {"check": w.checks.run}, tmp_path / "alive", 0.05)
+
+    async def checked(id):
+        return (await w.client.get(f"/api/watches/{id}")).json()["last_checked_at"]
+
+    async with asyncio.timeout(60), asyncio.TaskGroup() as group:
+        group.create_task(checker.run())
+        while not w.solver.asked:
+            await asyncio.sleep(0.1)
+        plain = await w.add(url="http://testsite:8000/page/plain")
+        while not await checked(plain):
+            await asyncio.sleep(0.1)
+        assert not any([await checked(id) for id in waiting])
+        w.solver.may_go_on.set()
+        while not all([await checked(id) for id in waiting]):
+            await asyncio.sleep(0.1)
+        checker.stop()
+    assert len(w.solver.asked) == 1

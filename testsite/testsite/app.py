@@ -5,7 +5,7 @@ from dataclasses import asdict
 from typing import Annotated, Literal
 
 from fastapi import Cookie, FastAPI, Form, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 
 from testsite import pages
@@ -15,7 +15,7 @@ from testsite.push import add_push
 from testsite.store import Order, Page, Store
 from testsite.telegram import add_telegram
 
-CookieKind = Literal["cookie", "renewing", "tricky", "guarded", "same", "two-step", "codes", "framed"]
+CookieKind = Literal["cookie", "renewing", "tricky", "same", "two-step", "codes", "framed"]
 TokenKind = Literal["local", "indexeddb", "session", "session-renewing"]
 
 
@@ -48,25 +48,6 @@ def create_app() -> FastAPI:
 
     def store() -> Store:
         return app.state.store
-
-    @app.middleware("http")
-    async def challenge(request: Request, call_next):
-        path = request.url.path
-        behind_challenge = path == "/challenge/orders" or path.startswith("/guarded/")
-        user_agent = request.headers.get("user-agent", "")
-        if behind_challenge and not store().has_clearance(request.cookies.get("cf_clearance"), user_agent):
-            return HTMLResponse(pages.challenge(), 403, {"cf-mitigated": "challenge"})
-        return await call_next(request)
-
-    @app.post("/challenge/solve", status_code=204)
-    def solve_challenge(user_agent: Annotated[str, Header()] = ""):
-        response = Response(status_code=204)
-        response.set_cookie("cf_clearance", store().clear_challenge(user_agent), httponly=True)
-        return response
-
-    @app.get("/challenge/orders", response_class=HTMLResponse)
-    def public_orders():
-        return pages.orders(store().order)
 
     add_logins(app)
     add_challenge(app)  # last, so that it stands in front of everything

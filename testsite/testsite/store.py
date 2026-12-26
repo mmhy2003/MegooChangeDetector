@@ -55,7 +55,6 @@ class Telegram:
 @dataclass
 class Store:
     sessions: set[str] = field(default_factory=set)
-    clearances: dict[str, str] = field(default_factory=dict)  # token -> user agent
     order: Order = field(default_factory=Order)
     login_attempts: int = 0
     pages: dict[str, Page] = field(default_factory=dict)
@@ -101,11 +100,3 @@ class Store:
         """Swap a session for a new one. The old token stops working."""
         self.sessions.discard(token)
         return self.start(token.split(".")[0])
-
-    def clear_challenge(self, user_agent: str) -> str:
-        token = secrets.token_urlsafe(16)
-        self.clearances[token] = user_agent
-        return token
-
-    def has_clearance(self, token: str | None, user_agent: str) -> bool:
-        return token is not None and self.clearances.get(token) == user_agent

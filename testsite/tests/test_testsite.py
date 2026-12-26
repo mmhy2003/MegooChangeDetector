@@ -54,31 +54,12 @@ def test_token_is_needed_for_order_data(client):
     assert client.get("/api/orders", headers=headers).json()["delivery_date"] == "14 January"
 
 
-def test_challenge_looks_like_cloudflare(client):
-    r = client.get("/challenge/orders")
-    assert (r.status_code, r.headers["cf-mitigated"]) == (403, "challenge")
-    assert "<title>Just a moment...</title>" in r.text
-
-
-def test_clearance_is_tied_to_the_user_agent(client):
-    client.post("/challenge/solve", headers={"user-agent": "A"})
-    assert client.get("/challenge/orders", headers={"user-agent": "A"}).status_code == 200
-    assert client.get("/challenge/orders", headers={"user-agent": "B"}).status_code == 403
-
-
 def test_control_changes_the_order(client):
     client.post("/control/orders", json={"delivery_date": "2 February", "status": "On hold"})
     sign_in(client)
     text = client.get("/cookie/orders").text
     assert "2 February" in text
     assert "On hold" in text
-
-
-def test_guarded_needs_both_clearance_and_sign_in(client):
-    sign_in(client)
-    assert client.get("/guarded/orders").headers["cf-mitigated"] == "challenge"
-    client.post("/challenge/solve")
-    assert "Your orders" in client.get("/guarded/orders").text
 
 
 def test_renewing_a_token_ends_the_old_one(client):

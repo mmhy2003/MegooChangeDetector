@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.checker import Checker
 from app.jobs import queue
+from app.jobs.lane import step_aside
 from app.jobs.models import Job
 
 
@@ -201,3 +202,104 @@ async def test_checks_go_on_while_someone_signs_in(db, clock, sessions, tmp_path
         await until(lambda: len(done) == 4)
         assert signing_in.is_set()
         c.stop()
+
+
+# Jobs that wait for something else, such as FlareSolverr
+
+
+async def test_a_job_that_only_waits_lets_others_go_on(db, clock, checker, sessions):
+    await add(db, clock, 6)
+    waiting, done, go_on = [], [], asyncio.Event()
+
+    async def work(job):
+        if len(waiting) < 2:
+            waiting.append(job)
+            async with step_aside():
+                await go_on.wait()
+        async with sessions.begin() as session:
+            await queue.finish(session, job)
+        done.append(job)
+
+    async with asyncio.TaskGroup() as group:
+        c = checker(work)
+        group.create_task(c.run())
+        await until(lambda: len(done) == 4)
+        go_on.set()
+        await until(lambda: len(done) == 6)
+        c.stop()
+
+
+async def test_there_is_a_limit_to_those_that_wait(db, clock, checker):
+    await add(db, clock, 8)
+    waiting = []
+
+    async def work(job):
+        waiting.append(job)
+        async with step_aside():
+            await asyncio.Event().wait()
+
+    async with asyncio.TaskGroup() as group:
+        c = checker(work, patience=0.1)
+        group.create_task(c.run())
+        await until(lambda: len(waiting) == 4)
+        await asyncio.sleep(0.2)
+        assert len(waiting) == 4
+        c.stop()
+
+
+async def test_never_more_than_two_have_a_page_open(db, clock, checker, sessions):
+    """Also when all of them stop waiting at the same moment, and when one is stopped on its way back."""
+    await add(db, clock, 12)
+    open_now, most, done, started = 0, 0, 0, 0
+
+    async def with_a_page():
+        nonlocal open_now, most
+        open_now += 1
+        most = max(most, open_now)
+        try:
+            await asyncio.sleep(0.03)
+        finally:
+            open_now -= 1
+
+    async def work(job):
+        nonlocal started, done
+        started += 1
+        try:
+            async with asyncio.timeout(0.05 if started % 3 == 0 else 5):
+                await with_a_page()
+                async with step_aside():
+                    await asyncio.sleep(0.01)
+                await with_a_page()
+        except TimeoutError:
+            pass
+        async with sessions.begin() as session:
+            await queue.finish(session, job)
+        done += 1
+
+    async with asyncio.TaskGroup() as group:
+        c = checker(work)
+        group.create_task(c.run())
+        await until(lambda: done == 12)
+        c.stop()
+    assert most == 2
+
+
+async def test_only_one_signs_in_at_a_time(db, clock, sessions, tmp_path):
+    """There's one login browser, also when it waits for FlareSolverr."""
+    started = []
+
+    async def sign_in(job):
+        started.append(job)
+        async with step_aside():
+            await asyncio.Event().wait()
+
+    for _ in range(2):
+        await queue.put(db, "sign_in", uuid4(), clock())
+    await db.commit()
+    c = Checker(sessions, clock, {"sign_in": sign_in}, tmp_path / "alive", 0.02, patience=0.1)
+    async with asyncio.TaskGroup() as group:
+        group.create_task(c.run())
+        await until(lambda: started)
+        await asyncio.sleep(0.2)
+        c.stop()
+    assert len(started) == 1

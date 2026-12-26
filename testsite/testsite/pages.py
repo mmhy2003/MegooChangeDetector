@@ -146,18 +146,6 @@ def token_orders(kind: str) -> str:
 </script>""")
 
 
-def challenge() -> str:
-    """Passes itself after a second, unless the browser says it is automated."""
-    return _page("Just a moment...", """<p>Checking your browser</p>
-<script>
-setTimeout(async () => {
-  if (navigator.webdriver) return;
-  await fetch('/challenge/solve', {method: 'POST'});
-  location.reload();
-}, 1000);
-</script>""")
-
-
 def gate(name: str) -> str:
     """The title is how FlareSolverr recognises it."""
     return _page("Just a moment...", f"""<p>Checking your browser</p>
@@ -244,8 +232,8 @@ def whoami(headers: dict, with_frame: bool) -> str:
 const say = async () => JSON.stringify({{
   agent: navigator.userAgent,
   brands: navigator.userAgentData?.brands.map(({{brand, version}}) => [brand, version]),
-  full: (await navigator.userAgentData?.getHighEntropyValues(['fullVersionList']))
-    ?.fullVersionList.map(({{brand, version}}) => [brand, version]),
+  more: await navigator.userAgentData?.getHighEntropyValues(['architecture', 'bitness', 'formFactors',
+    'fullVersionList', 'model', 'platformVersion', 'uaFullVersion', 'wow64']).then(({{brands, ...more}}) => more),
 }});
 say().then((said) => {{ document.getElementById('script').textContent = said; }});
 const code = `const say = ${{say}}; say().then((said) => postMessage(said))`;

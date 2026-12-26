@@ -3,6 +3,20 @@
 from uuid import uuid4
 
 SITE = "http://testsite:8000"
+# What both our browser and FlareSolverr's say when a script asks for more. Chromium leaves it empty when it
+# has been told its user agent.
+SAYS_NO_MORE = {
+    "architecture": "",
+    "bitness": "",
+    "formFactors": [],
+    "fullVersionList": [],
+    "mobile": False,
+    "model": "",
+    "platform": "Linux",
+    "platformVersion": "",
+    "uaFullVersion": "",
+    "wow64": False,
+}
 
 
 class Gate:
