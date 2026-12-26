@@ -14,6 +14,7 @@ from app.clock import Clock
 from app.config import Settings, get_settings
 from app.db import Db
 from app.errors import AppError, add_error_handlers
+from app.pictures import routes as pictures
 from app.watches import routes as watches
 
 log = logging.getLogger("uvicorn.error")
@@ -70,5 +71,6 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
     api = APIRouter(prefix="/api", dependencies=[Depends(guard)])
     api.include_router(account.router)
     api.include_router(watches.router)
+    api.include_router(pictures.router)
     app.include_router(api)
     return app

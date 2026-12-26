@@ -1,0 +1,124 @@
+import time
+from io import BytesIO
+
+import pytest
+from PIL import Image
+
+from app.pages.reading import Reading, normal
+
+PRICE = '<div id="a"><div>Price</div><div>10&nbsp;EUR</div></div>'
+
+
+def texts(snapshot):
+    return [r.text for r in snapshot.readings]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("  a \t b\u00a0c  ", "a b c"),
+        ("a\r\n\n \n b", "a\nb"),
+        ("cafe\u0301", "caf\u00e9"),
+        ("\u200bزر\u200f الطلب\n", "زر الطلب"),
+        ("", ""),
+    ],
+)
+def test_normal(raw, expected):
+    assert normal(raw) == expected
+
+
+async def test_reads_text_as_people_see_it(load):
+    snapshot = await load(f"<title>Shop</title>{PRICE}<p hidden>no</p><script>1</script>", "#a", None)
+    assert texts(snapshot) == ["Price\n10 EUR", "Price\n10 EUR"]
+    assert snapshot.title == "Shop"
+    assert not snapshot.shortened
+
+
+async def test_missing_empty_and_hidden(load):
+    html = '<b id="empty"> </b><b id="hidden" style="display:none">secret</b>'
+    snapshot = await load(html, "#missing", "#empty", "#hidden")
+    assert texts(snapshot) == [None, "", ""]
+    assert snapshot.readings[0] == Reading(None, None)
+
+
+async def test_the_first_visible_match_counts(load):
+    html = '<i class="p" style="display:none">old</i><i class="p">new</i><i class="p">newer</i>'
+    assert texts(await load(html, ".p", "//i[3]", "(//i)[2]")) == ["new", "newer", "new"]
+
+
+async def test_a_selector_that_makes_no_sense_finds_nothing(load):
+    assert texts(await load(PRICE, "#a[[", "//div[")) == [None, None]
+
+
+async def test_reads_what_is_in_a_field(load):
+    assert texts(await load('<input id="a" value="14 January">', "#a")) == ["14 January"]
+
+
+async def test_waits_for_the_finished_text(load, site):
+    await site.shows("14 January", name=f"{site.name}-data", delay=2)
+    html = f"""<p id="a">Loading…</p><script>
+      fetch('/page/{site.name}-data').then(r => r.text()).then(t => document.getElementById('a').textContent = t)
+    </script>"""
+    assert texts(await load(html, "#a")) == ["14 January"]
+
+
+async def test_a_clock_on_the_page_does_not_block_reading(load):
+    html = """<p id="a">0</p><script>
+      setInterval(() => document.getElementById('a').textContent = performance.now(), 100)</script>"""
+    start = time.monotonic()
+    (text,) = texts(await load(html, "#a"))
+    assert float(text) > 0
+    assert time.monotonic() - start < 25
+
+
+async def test_quickly_and_fully_read_the_same(load):
+    html = f"""<h1>Orders</h1>{PRICE}<ul><li>One<li>Two</ul><table><tr><td>a<td>b<tr><td>c<td>d</table>
+      <p>Line<br>break</p><p style="display:none">no</p>"""
+    selectors = ["h1", "#a", "ul", "table", "p", None]
+    assert texts(await load(html, *selectors)) == texts(await load(html, *selectors, quickly=True))
+
+
+async def test_quickly_runs_no_scripts_and_loads_nothing_else(load, site):
+    for part in ("img", "css", "js"):
+        await site.shows("", name=f"{site.name}-{part}")
+    html = f"""<link rel="stylesheet" href="/page/{site.name}-css"><img src="/page/{site.name}-img">
+      <script src="/page/{site.name}-js"></script><p id="a">before</p>
+      <script>document.getElementById('a').textContent = 'after'</script>"""
+    assert texts(await load(html, "#a", quickly=True)) == ["before"]
+    assert [await site.visits(f"{site.name}-{part}") for part in ("img", "css", "js")] == [0, 0, 0]
+    assert texts(await load(html, "#a")) == ["after"]
+    assert [await site.visits(f"{site.name}-{part}") for part in ("img", "css", "js")] == [1, 1, 1]
+
+
+# Pictures
+
+
+def size(snapshot):
+    return Image.open(BytesIO(snapshot.picture)).size
+
+
+async def test_the_picture_shows_the_areas_and_what_is_around_them(load):
+    html = """<body style="margin:0"><div style="height:1000px"></div><p id="a" style="margin:0;height:50px">x</p>
+      <div style="height:300px"></div><p id="b" style="margin:0;height:50px">y</p><div style="height:3000px">"""
+    snapshot = await load(html, "#a", "#b", picture=True)
+    assert snapshot.picture_top == 800
+    assert size(snapshot) == (1280, 800)  # from 200 above the first to 200 below the last
+    assert snapshot.readings[0].box == (0, 1000, 1280, 50)
+
+
+async def test_the_picture_of_a_whole_page(load):
+    snapshot = await load('<body style="margin:0"><div style="height:900px">x</div>', None, picture=True)
+    assert (snapshot.picture_top, size(snapshot)) == (0, (1280, 900))
+
+
+async def test_enormous_pages_finish(load):
+    line = "<p style='margin:0;height:50px'>" + "word " * 200 + "</p>"  # 1,000 characters
+    start = time.monotonic()
+    snapshot = await load(
+        f'<body style="margin:0">{line * 1000}<p id="end">end</p>', None, "#end", picture=True
+    )
+    assert time.monotonic() - start < 45
+    assert snapshot.shortened
+    assert len(snapshot.readings[0].text) == 200_000
+    assert snapshot.readings[1].text == "end"
+    assert size(snapshot) == (1280, 4000)

@@ -44,7 +44,7 @@ async def _create_database(url, name):
 async def db():
     """The database, with every table empty."""
     engine = create_async_engine(get_settings().database_url)
-    async with AsyncSession(engine) as session:
+    async with AsyncSession(engine, expire_on_commit=False) as session:
         for table in reversed(Base.metadata.sorted_tables):
             await session.execute(text(f'TRUNCATE "{table.name}" CASCADE'))
         await session.commit()

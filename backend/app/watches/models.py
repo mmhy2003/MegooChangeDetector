@@ -29,6 +29,8 @@ class Watch(Base):
     loads_quickly: Mapped[bool | None]  # what was found to work, when loading is automatic
 
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The last good one. It becomes the "before" picture of the next change.
+    picture_id: Mapped[UUID | None] = mapped_column(ForeignKey("picture.id", ondelete="SET NULL"))
     # Codes are in app/checks/problems.py.
     problem: Mapped[str | None]
     problem_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

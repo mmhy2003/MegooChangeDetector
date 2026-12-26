@@ -1,0 +1,116 @@
+import asyncio
+import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from playwright.async_api import Browser, Page, Response, Route
+from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeout
+
+LIMIT = 45  # seconds
+WIDTH, HEIGHT = 1280, 800
+SECOND_CHANCE = 5  # seconds in which a page that refused us can still let us in
+
+
+class PageError(Exception):
+    """The page couldn't be used. The codes and what to tell the user are in app/checks/problems.py."""
+
+    def __init__(self, code: str, detail: str = ""):
+        super().__init__(f"{code} {detail}".strip())
+        self.code = code
+        self.detail = detail
+
+
+@asynccontextmanager
+async def open_page(browser: Browser, url: str, quickly: bool, limit: float = LIMIT) -> AsyncIterator[Page]:
+    """Opens a page as a new visitor. `quickly` loads only its HTML, and runs no scripts."""
+    from app.pages.browser import identity
+
+    context = None
+    try:
+        context = await browser.new_context(
+            user_agent=identity(browser),
+            viewport={"width": WIDTH, "height": HEIGHT},
+            java_script_enabled=not quickly,
+            accept_downloads=False,
+            service_workers="block",
+        )
+        page = await context.new_page()
+        if quickly:
+            await context.route("**/*", _only_the_page)
+        await _go(page, url, quickly, limit)
+        yield page
+    except PlaywrightError as error:
+        raise _explain(error, browser) from error
+    finally:
+        if context is not None and browser.is_connected():
+            try:
+                await context.close()
+            except PlaywrightError:
+                pass  # the browser stopped just now
+
+
+async def _only_the_page(route: Route) -> None:
+    if route.request.is_navigation_request() and route.request.frame.parent_frame is None:
+        await route.continue_()
+    else:
+        await route.abort()
+
+
+async def _go(page: Page, url: str, quickly: bool, limit: float) -> None:
+    answers: list[Response] = []
+
+    def keep(response: Response) -> None:
+        request = response.request
+        if (
+            request.is_navigation_request()
+            and request.frame == page.main_frame
+            and not 300 <= response.status < 400
+        ):
+            answers.append(response)
+
+    page.on("response", keep)
+    response = await page.goto(url, wait_until="domcontentloaded", timeout=limit * 1000)
+    if response is None:
+        raise PageError("no_answer")
+    problem = _problem(response)
+    if problem and problem.code in ("refused", "cloudflare") and not quickly:
+        # Some sites refuse the first visit, run a script and then load the page again.
+        for _ in range(SECOND_CHANCE * 10):
+            await asyncio.sleep(0.1)
+            if answers and _problem(answers[-1]) is None:
+                await page.wait_for_load_state("domcontentloaded")
+                return
+    if problem:
+        raise problem
+
+
+def _problem(response: Response) -> PageError | None:
+    status, headers = response.status, response.headers
+    if headers.get("cf-mitigated") == "challenge":
+        return PageError("cloudflare")
+    if status in (401, 403, 429):
+        return PageError("refused", str(status))
+    if status in (404, 410):
+        return PageError("not_there", str(status))
+    if status >= 400:
+        return PageError("site_error", str(status))
+    kind = headers.get("content-type", "text/html").split(";")[0].strip().lower()
+    if not (kind.startswith("text/") or kind.endswith(("+xml", "/xml", "/json", "+json"))):
+        return PageError("not_a_page", kind)
+    return None
+
+
+def _explain(error: PlaywrightError, browser: Browser) -> PageError:
+    message = error.message
+    if not browser.is_connected() or "has been closed" in message or "Target crashed" in message:
+        return PageError("browser_stopped")
+    if isinstance(error, PlaywrightTimeout):
+        return PageError("too_slow")
+    if "Download is starting" in message or "ERR_ABORTED" in message:
+        return PageError("not_a_page")
+    if "ERR_TIMED_OUT" in message:
+        return PageError("too_slow")
+    if reason := re.search(r"net::(ERR_\w+)", message):
+        return PageError("no_answer", reason[1])
+    raise error  # a mistake in our own code

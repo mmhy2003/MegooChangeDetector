@@ -28,3 +28,42 @@ services:
 
   testsite-tests:
     build: {context: testsite, target: test}
+
+  # The same separation as in compose.yaml: the browser can't see the database.
+  browser:
+    build: browser
+    init: true
+    shm_size: 1gb
+    mem_limit: 4gb
+    environment:
+      BROWSER_KEY: only-for-tests-9876543210
+    networks: [pages]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(() => process.exit(0), () => process.exit(1))"]
+      interval: 1s
+      retries: 60
+
+  testsite:
+    build: {context: testsite, target: production}
+    networks: [pages]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/control/state')"]
+      interval: 1s
+      retries: 60
+
+  page-tests:
+    build: {context: backend, target: test}
+    command: pytest -q -n 10 tests/pages
+    environment:
+      DATABASE_URL: postgresql+asyncpg://megoo:test@db/megoo
+      SECRET_KEY: only-for-tests-0123456789-0123456789
+      BROWSER_URL: ws://browser:3000/only-for-tests-9876543210
+    volumes: ["./backend:/app:ro"]
+    networks: [default, pages]
+    depends_on:
+      db: {condition: service_healthy}
+      browser: {condition: service_healthy}
+      testsite: {condition: service_healthy}
+
+networks:
+  pages:

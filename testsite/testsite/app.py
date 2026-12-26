@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from testsite import pages
-from testsite.store import Order, Store
+from testsite.store import Order, Page, Store
 
 CookieKind = Literal["cookie", "renewing", "tricky", "guarded"]
 TokenKind = Literal["local", "indexeddb", "session", "session-renewing"]
@@ -23,6 +23,15 @@ class Credentials(BaseModel):
 class OrderChange(BaseModel):
     delivery_date: str
     status: str
+
+
+class PageChange(BaseModel):
+    name: str
+    html: str
+    status: int = 200
+    delay: float = 0
+    headers: dict[str, str] = {}
+    wall: bool = False
 
 
 class Slowness(BaseModel):
@@ -114,6 +123,29 @@ def create_app() -> FastAPI:
         if kind == "renewing":
             response.set_cookie("sid", store().renew(sid), httponly=True)
         return response
+
+    # Pages that tests write themselves
+
+    @app.get("/page/{name}")
+    def scripted_page(name: str, passed: Annotated[str | None, Cookie()] = None):
+        page = store().pages.get(name)
+        if page is None:
+            raise HTTPException(404)
+        page.visits += 1
+        time.sleep(page.delay)
+        if page.wall and not passed:
+            return HTMLResponse(pages.wall(), 403)
+        return HTMLResponse(page.html, page.status, page.headers)
+
+    @app.post("/control/page", status_code=204)
+    def change_page(change: PageChange):
+        settings = change.model_dump(exclude={"name"})
+        visits = store().pages[change.name].visits if change.name in store().pages else 0
+        store().pages[change.name] = Page(**settings, visits=visits)
+
+    @app.get("/control/visits/{name}")
+    def visits(name: str) -> int:
+        return store().pages[name].visits if name in store().pages else 0
 
     # For tests
 

@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 group() { docker compose --progress quiet -p "megoo-test-$1" "${@:2}"; }
 
 run_backend() { group backend -f compose.test.yaml run --rm --build -T backend-tests; }
+run_pages() { group pages -f compose.test.yaml up -d --build --wait browser testsite db && group pages -f compose.test.yaml run --rm --build -T page-tests; }
 run_frontend() { group frontend -f compose.test.yaml run --rm --build -T frontend-tests; }
 run_testsite() { group testsite -f compose.test.yaml run --rm --build -T testsite-tests; }
 run_setup() { scripts/test-setup.sh; }
@@ -28,6 +29,9 @@ run_e2e() {
       if (open.join() !== "caddy") { console.log("FAILED: these publish ports:", open); process.exit(1); }
       // "make up" replaces a container when its image changes, but not when a file mounted into it does.
       const mounted = Object.keys(services).filter((name) => services[name].volumes?.some((v) => v.type === "bind"));
+      // A page being watched could reach whatever shares a network with the browser.
+      const near = Object.keys(services).filter((name) => "pages" in (services[name].networks ?? {}) && !["browser", "checker"].includes(name));
+      if (near.length || Object.keys(services.browser.networks).join() !== "pages") { console.log("FAILED: within reach of the browser:", near); process.exit(1); }
       if (mounted.length) { console.log("FAILED: updates would not reach files mounted into:", mounted); process.exit(1); }' || return 1
   # --profile: without it, the tests themselves would not be rebuilt
   group e2e "${e2e[@]}" --profile test build && group e2e "${e2e[@]}" up -d --wait caddy &&
@@ -48,7 +52,7 @@ clean_up() {
   esac
 }
 
-groups=("$@"); [ $# -gt 0 ] || groups=(backend frontend testsite setup e2e)
+groups=("$@"); [ $# -gt 0 ] || groups=(backend pages frontend testsite setup e2e)
 logs=$(mktemp -d)
 pids=()
 for name in "${groups[@]}"; do

@@ -49,6 +49,8 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://megoo:${POSTGRES_PASSWORD:?Run make setup first}@db/megoo
       SECRET_KEY: ${SECRET_KEY:?Run make setup first}
+    volumes:
+      - pictures:/data/pictures:ro
     networks: [edge, data]
     depends_on:
       db: {condition: service_healthy}
@@ -56,6 +58,22 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health')"]
       interval: 10s
       start_period: 60s
+      start_interval: 1s
+
+  browser:
+    <<: *defaults
+    build: browser
+    init: true
+    shm_size: 1gb
+    mem_limit: 2gb
+    environment:
+      BROWSER_KEY: ${BROWSER_KEY:?Run make setup first}
+    # Pages can see everything on this network, so nothing else may be on it except the checker.
+    networks: [pages]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(() => process.exit(0), () => process.exit(1))"]
+      interval: 10s
+      start_period: 30s
       start_interval: 1s
 
   db:
@@ -81,8 +99,10 @@ networks:
   edge:
   data:
     internal: true
+  pages:
 
 volumes:
   db-data:
+  pictures:
   caddy-data:
   caddy-config:

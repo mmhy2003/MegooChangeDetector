@@ -14,11 +14,24 @@ class Order:
 
 
 @dataclass
+class Page:
+    """What /page/{name} answers. Set by tests."""
+
+    html: str
+    status: int = 200
+    delay: float = 0
+    headers: dict[str, str] = field(default_factory=dict)
+    wall: bool = False  # refuse the first visit, and let the visitor in after a script ran
+    visits: int = 0
+
+
+@dataclass
 class Store:
     sessions: set[str] = field(default_factory=set)
     clearances: dict[str, str] = field(default_factory=dict)  # token -> user agent
     order: Order = field(default_factory=Order)
     login_attempts: int = 0
+    pages: dict[str, Page] = field(default_factory=dict)
     delay: float = 0  # seconds before order data is sent
 
     def sign_in(self, username: str, password: str) -> str | None:

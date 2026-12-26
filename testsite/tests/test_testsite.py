@@ -95,3 +95,23 @@ def test_order_data_can_be_slow(client):
     start = time.monotonic()
     client.get("/api/orders")
     assert time.monotonic() - start >= 0.2
+
+
+def test_scripted_pages(client):
+    assert client.get("/page/a").status_code == 404
+    client.post("/control/page", json={"name": "a", "html": "<h1>Hi</h1>"})
+    r = client.get("/page/a")
+    assert (r.status_code, r.text, r.headers["content-type"]) == (200, "<h1>Hi</h1>", "text/html; charset=utf-8")
+    client.post("/control/page", json={"name": "a", "html": "x", "status": 503, "headers": {"cf-mitigated": "challenge"}})
+    r = client.get("/page/a")
+    assert (r.status_code, r.headers["cf-mitigated"]) == (503, "challenge")
+    assert client.get("/control/visits/a").json() == 2
+
+
+def test_page_that_lets_you_in_after_running_a_script(client):
+    client.post("/control/page", json={"name": "wall", "html": "<h1>In</h1>", "wall": True})
+    r = client.get("/page/wall")
+    assert r.status_code == 403
+    assert "location.reload()" in r.text
+    client.cookies.set("passed", "1")
+    assert client.get("/page/wall").text == "<h1>In</h1>"

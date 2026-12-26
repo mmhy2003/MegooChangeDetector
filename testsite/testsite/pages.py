@@ -155,3 +155,9 @@ setTimeout(async () => {
   location.reload();
 }, 1000);
 </script>""")
+
+
+def wall() -> str:
+    """Lets anyone in whose browser runs scripts."""
+    return _page("One moment", """<p>One moment</p>
+<script>document.cookie = 'passed=1'; setTimeout(() => location.reload(), 300);</script>""")

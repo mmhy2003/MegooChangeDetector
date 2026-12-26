@@ -125,6 +125,7 @@ class WatchOut(BaseModel):
     last_checked_at: datetime | None
     next_check_at: datetime | None
     checking: bool
+    picture_id: UUID | None
     problem: str | None
     problem_since: datetime | None
     problem_detail: str | None
