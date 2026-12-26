@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.account.models import Account, SignIn
+from app.alerts.models import PushDevice
 from app.errors import AppError
 
 SHORTEST_PASSWORD = 10
@@ -128,10 +129,12 @@ def already_set_up() -> AppError:
 async def change_password(db: AsyncSession, account: Account, password: str, keep: SignIn | None) -> None:
     """Sets the password and signs out every device except `keep`."""
     account.password_hash = await hash_password(password)
-    others = delete(SignIn)
+    others, devices = delete(SignIn), delete(PushDevice)
     if keep is not None:
         others = others.where(SignIn.token_hash != keep.token_hash)
+        devices = devices.where(PushDevice.sign_in != keep.token_hash)
     await db.execute(others)
+    await db.execute(devices)  # they get no more alerts either
 
 
 # Signed-in devices
@@ -163,4 +166,6 @@ async def renew_sign_in(db: AsyncSession, token: str, now: datetime) -> bool:
 
 
 async def end_sign_in(db: AsyncSession, token: str) -> None:
+    """Its alerts end with it."""
     await db.execute(delete(SignIn).where(SignIn.token_hash == _hash_token(token)))
+    await db.execute(delete(PushDevice).where(PushDevice.sign_in == _hash_token(token)))

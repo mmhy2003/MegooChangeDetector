@@ -12,8 +12,8 @@ from app import events
 from app.account import routes as account
 from app.account.service import get_account, setup_code
 from app.account.throttle import Throttle
-from app.alerts import make_channels
 from app.alerts import routes as alerts
+from app.alerts.setup import make_channels
 from app.changes import routes as changes
 from app.clock import Clock
 from app.config import Settings, get_settings

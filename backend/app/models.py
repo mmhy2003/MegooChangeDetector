@@ -1,7 +1,7 @@
 """Imports every model, so that migrations see all tables."""
 
 from app.account.models import Account, SignIn, Tries
-from app.alerts.models import Alert, ChannelProblem, Delivery
+from app.alerts.models import Alert, ChannelProblem, Delivery, PushDevice, PushKeys
 from app.changes.models import Change, ChangedText
 from app.jobs.models import Job
 from app.pages.models import Preview
@@ -19,6 +19,8 @@ __all__ = [
     "Job",
     "Picture",
     "Preview",
+    "PushDevice",
+    "PushKeys",
     "SignIn",
     "Tries",
     "Watch",

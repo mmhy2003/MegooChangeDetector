@@ -48,3 +48,30 @@ class ChannelProblem(Base):
     channel: Mapped[str] = mapped_column(primary_key=True)
     problem: Mapped[str]
     since: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PushKeys(Base):
+    """What proves to push services that alerts come from this installation."""
+
+    __tablename__ = "push_keys"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False, default=1)
+    public: Mapped[str]
+    private: Mapped[bytes]  # sealed, see vault.py
+
+
+class PushDevice(Base):
+    """A browser that wants alerts. Its endpoint is a secret address at Google, Apple or Mozilla."""
+
+    __tablename__ = "push_device"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    endpoint: Mapped[str] = mapped_column(unique=True)
+    p256dh: Mapped[str]
+    auth: Mapped[str]
+    name: Mapped[str]
+    # The hash of the sign-in that added it. Not a reference: a sign-in that ends by itself after 90
+    # days leaves the device alone, because its user may read alerts without ever opening the app.
+    sign_in: Mapped[bytes]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

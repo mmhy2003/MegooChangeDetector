@@ -13,8 +13,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app import clock as real_clock
-from app.alerts import make_channels
 from app.alerts.sending import Deliveries
+from app.alerts.setup import make_channels
 from app.checks.clean_up import CleanUp
 from app.checks.run import Checks
 from app.clock import Clock
