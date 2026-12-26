@@ -10,7 +10,7 @@ export type AccountState = "setup" | "signed_out" | "signed_in";
 
 const API = process.env.API_URL ?? "http://api:8000";
 
-/** Calls the API from the server, as the visitor. Null means signed out. */
+/** Calls the API from the server, as the visitor. Null means that it isn't there, or signed out. */
 export async function serverApi<T>(path: string): Promise<T | null> {
   const cookie = (await cookies()).toString();
   let response: Response;
@@ -19,7 +19,7 @@ export async function serverApi<T>(path: string): Promise<T | null> {
   } catch (cause) {
     throw notAnswering(cause);
   }
-  if (response.status === 401) return null;
+  if ([401, 404, 422].includes(response.status)) return null; // 422: not even a possible address
   if (!response.ok) throw notAnswering(response.status);
   return response.json();
 }

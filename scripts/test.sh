@@ -19,8 +19,20 @@ setup_code_is_easy_to_find() {
   echo "FAILED: the setup code is no longer in the last 100 lines of the log"; return 1
 }
 
+E2E=(-f compose.yaml -f compose.e2e.yaml --env-file e2e/test.env)
+
+# Each group of end-to-end tests has an installation of its own, so that they can run side by side.
+e2e_tests() {
+  # --profile: without it, the tests themselves would not be rebuilt
+  group "$1" "${E2E[@]}" --profile test build && group "$1" "${E2E[@]}" up -d --wait caddy checker testsite &&
+    group "$1" "${E2E[@]}" run --rm -T --no-deps -e GROUP="$2" e2e && return
+  group "$1" "${E2E[@]}" logs --tail 20 api frontend checker caddy
+  return 1
+}
+
+run_e2e_watching() { e2e_tests e2e_watching watching; }
+
 run_e2e() {
-  local e2e=(-f compose.yaml -f compose.e2e.yaml --env-file e2e/test.env)
   # Only Caddy may be reachable from outside.
   docker compose --env-file e2e/test.env -f compose.yaml config --format json |
     docker run --rm -i node:24-slim node -e '
@@ -33,26 +45,21 @@ run_e2e() {
       const near = Object.keys(services).filter((name) => "pages" in (services[name].networks ?? {}) && !["browser", "checker"].includes(name));
       if (near.length || Object.keys(services.browser.networks).join() !== "pages") { console.log("FAILED: within reach of the browser:", near); process.exit(1); }
       if (mounted.length) { console.log("FAILED: updates would not reach files mounted into:", mounted); process.exit(1); }' || return 1
-  # --profile: without it, the tests themselves would not be rebuilt
-  group e2e "${e2e[@]}" --profile test build && group e2e "${e2e[@]}" up -d --wait caddy checker testsite &&
-    group e2e "${e2e[@]}" run --rm -T --no-deps e2e &&
-    setup_code_is_easy_to_find "${e2e[@]}" &&
-    group e2e "${e2e[@]}" stop api &&
-    group e2e "${e2e[@]}" run --rm -T --no-deps -e API_DOWN=1 e2e
-  local result=$?
-  [ $result = 0 ] || group e2e "${e2e[@]}" logs --tail 20 api frontend caddy
-  return $result
+  e2e_tests e2e account &&
+    setup_code_is_easy_to_find "${E2E[@]}" &&
+    group e2e "${E2E[@]}" stop api &&
+    group e2e "${E2E[@]}" run --rm -T --no-deps -e GROUP=api-down e2e
 }
 
 clean_up() {
   case $1 in
-    e2e) group e2e -f compose.yaml -f compose.e2e.yaml --env-file e2e/test.env --profile test down -v ;;
+    e2e*) group "$1" "${E2E[@]}" --profile test down -v ;;
     setup) ;;
     *) group "$1" -f compose.test.yaml down -v ;;
   esac
 }
 
-groups=("$@"); [ $# -gt 0 ] || groups=(backend pages frontend testsite setup e2e)
+groups=("$@"); [ $# -gt 0 ] || groups=(backend pages frontend testsite setup e2e e2e_watching)
 logs=$(mktemp -d)
 pids=()
 for name in "${groups[@]}"; do

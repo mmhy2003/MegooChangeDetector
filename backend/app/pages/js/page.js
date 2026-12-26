@@ -28,6 +28,11 @@
 
   /** Where it is on the whole page, not in the window. */
   function boxOf(element) {
+    if (element === document.body) {
+      // Its own height is often only that of the window.
+      const { scrollWidth, scrollHeight } = document.documentElement;
+      return [0, 0, Math.min(scrollWidth, innerWidth), scrollHeight];
+    }
     const box = element.getBoundingClientRect();
     return [box.x + scrollX, box.y + scrollY, box.width, box.height].map(Math.round);
   }

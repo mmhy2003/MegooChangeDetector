@@ -1,6 +1,34 @@
-import { defineConfig } from "@playwright/test";
+import { defineConfig, type Project } from "@playwright/test";
 
 import { SIGNED_IN, SIZES } from "./sizes.ts";
+
+/** Tests that change the account or its watches, one at a time. */
+const flows = (tests: RegExp): Project => ({
+  name: "flows",
+  testMatch: tests,
+  fullyParallel: false,
+  workers: 1,
+  use: { viewport: SIZES["390"] },
+});
+
+// scripts/test.sh runs each group on an installation of its own.
+const GROUPS: Record<string, Project[]> = {
+  account: [
+    // Side by side: these only look.
+    { name: "new-installation", testMatch: "new-installation.setup.ts" },
+    { name: "setup-screen", testMatch: "setup-screen.spec.ts", dependencies: ["new-installation"] },
+    { ...flows(/(stack|account|install)\.spec\.ts/), dependencies: ["setup-screen"] },
+    { name: "signed-in", testMatch: "signed-in.setup.ts", dependencies: ["flows"] },
+    ...Object.entries(SIZES).map(([name, viewport]) => ({
+      name,
+      testMatch: "layout.spec.ts",
+      dependencies: ["signed-in"],
+      use: { viewport, storageState: SIGNED_IN },
+    })),
+  ],
+  watching: [flows(/watching\.spec\.ts/)],
+  "api-down": [{ name: "api-down", testMatch: "api-down.spec.ts" }],
+};
 
 // Runs on Caddy's own network, so this is the app as its user sees it. "localhost" also counts as a
 // secure address, which service workers need. http://caddy is the same app from "another device".
@@ -13,21 +41,5 @@ export default defineConfig({
   fullyParallel: true,
   workers: 12,
   use: { baseURL: "http://localhost" },
-  projects: process.env.API_DOWN
-    ? [{ name: "api-down", testMatch: "api-down.spec.ts" }]
-    : [
-        // Side by side: these only look.
-        { name: "new-installation", testMatch: "new-installation.setup.ts" },
-        { name: "setup-screen", testMatch: "setup-screen.spec.ts", dependencies: ["new-installation"] },
-        // One at a time: these tests change the account.
-        { name: "flows", dependencies: ["setup-screen"], testMatch: /(stack|account|install)\.spec\.ts/, fullyParallel: false, workers: 1, use: { viewport: SIZES["390"] } },
-        { name: "signed-in", testMatch: "signed-in.setup.ts", dependencies: ["flows"] },
-        // Side by side again.
-        ...Object.entries(SIZES).map(([name, viewport]) => ({
-          name,
-          testMatch: "layout.spec.ts",
-          dependencies: ["signed-in"],
-          use: { viewport, storageState: SIGNED_IN },
-        })),
-      ],
+  projects: GROUPS[process.env.GROUP ?? "account"],
 });

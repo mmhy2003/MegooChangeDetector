@@ -117,6 +117,44 @@ async def test_the_picture_of_a_whole_page(load):
     assert (snapshot.picture_top, size(snapshot)) == (0, (1280, 900))
 
 
+async def test_a_page_that_is_longer_than_its_body(load):
+    # Some sites give the body the height of the window, and let everything flow out of it.
+    html = """<style>html, body { height: 100%; margin: 0 }</style><div style="height:3000px">x</div>"""
+    snapshot = await load(html, None, picture=True)
+    assert snapshot.readings[0].box == (0, 0, 1280, 3000)
+    assert size(snapshot) == (1280, 3000)
+
+
+async def test_a_long_page_with_images_that_load_when_seen(load, site):
+    # Pictures of such a page used to hang: a long table with a flag in every row.
+    svg = (
+        "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20'/></svg>"
+    )
+    await site.shows(svg, name=f"{site.name}-flag", headers={"content-type": "image/svg+xml"}, delay=0.2)
+    rows = "".join(
+        f"<tr><td><img loading='lazy' width='23' height='15' src='/page/{site.name}-flag?{n}'><td>Country {n}"
+        f"<td>{n * 1000}<td>{'text ' * 20}</tr>"
+        for n in range(1000)
+    )
+    start = time.monotonic()
+    snapshot = await load(f"<h1>Countries</h1><table id='t'>{rows}</table>", None, picture=True)
+    assert time.monotonic() - start < 25
+    assert size(snapshot) == (1280, 4000)
+
+
+async def test_outlines_fit_when_the_page_depends_on_the_window(load):
+    # The first part is as tall as the window, and the window is made taller for the picture.
+    html = """<body style="margin:0"><div style="height:50vh">hero</div>
+      <p id="a" style="margin:0;height:50px;background:#f00">x</p><div style="height:900px"></div>
+      <p id="b" style="margin:0;height:50px;background:#00f">y</p><div style="height:900px"></div>"""
+    snapshot = await load(html, "#a", "#b", picture=True)
+    image = Image.open(BytesIO(snapshot.picture)).convert("RGB")
+    for reading, colour in zip(snapshot.readings, [(255, 0, 0), (0, 0, 255)], strict=True):
+        x, y, width, height = reading.box
+        found = image.getpixel((x + width // 2, y - snapshot.picture_top + height // 2))
+        assert all(abs(a - b) < 40 for a, b in zip(found, colour, strict=True)), (reading, found)
+
+
 async def test_enormous_pages_finish(load):
     line = "<p style='margin:0;height:50px'>" + "word " * 200 + "</p>"  # 1,000 characters
     start = time.monotonic()

@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
-const CONTROLS = "a[href], button, input, select, textarea";
+const CONTROLS = "a[href], button, input, select, textarea, summary";
 
 /** Collects what the browser complains about, such as blocked scripts. Call it before opening a page. */
 export function watchForErrors(page: Page): string[] {
@@ -13,7 +13,10 @@ export function watchForErrors(page: Page): string[] {
 
 /** What must be true of every screen, at every size, in light and dark. */
 export async function checkScreen(page: Page) {
-  await page.waitForLoadState("networkidle");
+  // Not "networkidle": the app keeps a connection open for news.
+  await page.waitForLoadState("load");
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(300);
   await expect.soft(page.locator("h1")).toHaveCount(1);
 
   const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -51,7 +54,8 @@ async function checkKeyboard(page: Page) {
 
   const reached = new Set<string>();
   const unmarked: string[] = [];
-  for (let i = 0; i < expected + 3; i++) {
+  // Some controls have several stops, such as the hours and minutes of a time.
+  for (let i = 0; i < expected * 3 + 5 && reached.size < expected; i++) {
     await page.keyboard.press("Tab");
     const now = await page.evaluate(() => {
       const e = document.activeElement;

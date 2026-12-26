@@ -1,12 +1,12 @@
 import re
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from playwright.async_api import Page
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
-from app.pages.loading import WIDTH
+from app.pages.loading import HEIGHT, WIDTH
 from app.pages.script import call
 
 LONGEST_TEXT = 200_000  # characters
@@ -58,7 +58,9 @@ async def read(page: Page, selectors: list[str | None], *, picture: bool, wait: 
         text = normal(part["text"])
         shortened |= part["long"] or len(text) > LONGEST_TEXT
         readings.append(Reading(text[:LONGEST_TEXT], tuple(part["box"])))
-    image, size, top = await _take_picture(page, readings) if picture else (None, None, 0)
+    image, size, top = None, None, 0
+    if picture:
+        image, size, top, readings = await _take_picture(page, selectors, readings)
     return Snapshot(readings, await page.title(), image, size, top, shortened)
 
 
@@ -85,13 +87,40 @@ async def _when_ready(page: Page, selectors: list[str | None]) -> list[dict | No
     return found
 
 
-async def _take_picture(page: Page, readings: list[Reading]) -> tuple[bytes, tuple[int, int], int]:
-    """A picture of the areas and what's around them. Of the whole page if none was found."""
-    height = await page.evaluate("Math.max(document.documentElement.scrollHeight, innerHeight)")
+async def _take_picture(
+    page: Page, selectors: list[str | None], readings: list[Reading]
+) -> tuple[bytes, tuple[int, int], int, list[Reading]]:
+    """A picture of the areas and what's around them. Of the whole page if none was found.
+
+    The window is made as tall as the picture. Asking the browser for what's outside of its window
+    is easier, but hangs on long pages with many images. The page can look different in a taller
+    window, so where everything is has to be measured again.
+    """
+    top, bottom = _part_to_show(readings, await _height(page))
+    if bottom - top > HEIGHT:
+        await page.set_viewport_size({"width": WIDTH, "height": bottom - top})
+        await page.wait_for_timeout(300)
+        found = await _look(page, selectors)
+        readings = [
+            replace(r, box=tuple(f["box"]) if f else None) for r, f in zip(readings, found, strict=True)
+        ]
+        top, bottom = _part_to_show(readings, await _height(page))
+    # The end of the page can't be scrolled to the top of the window.
+    scrolled = await page.evaluate("y => { scrollTo({ top: y, behavior: 'instant' }); return scrollY }", top)
+    window = page.viewport_size["height"]
+    height = max(1, min(bottom - top, window - round(top - scrolled)))
+    await page.wait_for_timeout(300)  # for images that load when they come into view
+    clip = {"x": 0, "y": top - scrolled, "width": WIDTH, "height": height}
+    image = await page.screenshot(type="jpeg", quality=75, clip=clip, animations="disabled", timeout=15_000)
+    return image, (WIDTH, height), top, readings
+
+
+async def _height(page: Page) -> int:
+    return await page.evaluate("Math.max(document.documentElement.scrollHeight, innerHeight)")
+
+
+def _part_to_show(readings: list[Reading], page_height: int) -> tuple[int, int]:
     boxes = [r.box for r in readings if r.box and r.box[3] > 0]
     top = max(0, min((y for _, y, _, _ in boxes), default=0) - AROUND)
-    bottom = min(height, max((y + h for _, y, _, h in boxes), default=height) + AROUND)
-    size = (WIDTH, max(1, min(bottom - top, TALLEST_PICTURE)))
-    clip = {"x": 0, "y": top, "width": size[0], "height": size[1]}
-    image = await page.screenshot(type="jpeg", quality=75, full_page=True, clip=clip, animations="disabled")
-    return image, size, top
+    bottom = min(page_height, max((y + h for _, y, _, h in boxes), default=page_height) + AROUND)
+    return top, max(top + 1, min(bottom, top + TALLEST_PICTURE))

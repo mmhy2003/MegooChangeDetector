@@ -36,6 +36,7 @@ def _migrated(alembic_config, worker_id):
 async def _create_database(url, name):
     engine = create_async_engine(url, isolation_level="AUTOCOMMIT")
     async with engine.connect() as connection:
+        await connection.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))  # of an earlier run
         await connection.execute(text(f"CREATE DATABASE {name}"))
     await engine.dispose()
 
