@@ -30,6 +30,7 @@ test("navigation has the four places in order", () => {
 
 test.each([
   ["/", "Changes"],
+  ["/changes/12", "Changes"],
   ["/watches", "Watches"],
   ["/watches/12", "Watches"],
   ["/settings", "Settings"],

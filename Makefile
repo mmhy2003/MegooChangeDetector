@@ -27,6 +27,7 @@ test: ## Run all tests
 
 lint: ## Run all code checks
 	$(CHECK) backend-tests sh -c "ruff check --no-cache . && ruff format --no-cache --check ."
+	@docker compose --progress quiet -p megoo-lint -f compose.test.yaml down
 	$(CHECK) frontend-tests pnpm lint
 	docker build -q -t megoo-e2e-lint e2e
 	docker run --rm megoo-e2e-lint npx tsc --noEmit

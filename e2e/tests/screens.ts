@@ -17,7 +17,7 @@ export async function checkScreen(page: Page) {
   await page.waitForLoadState("load");
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(300);
-  await expect.soft(page.locator("h1")).toHaveCount(1);
+  await expect.soft(page.locator("h1:visible")).toHaveCount(1);
 
   const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect.soft(sideways, "scrolls sideways by").toBeLessThanOrEqual(0);

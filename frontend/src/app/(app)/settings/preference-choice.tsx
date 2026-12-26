@@ -7,21 +7,26 @@ import { Label } from "@/components/ui/label";
 import { SELECT } from "@/components/ui/select";
 import { api, ApiError } from "@/lib/api";
 
-export function TimezoneChoice({ current, timezones }: { current: string; timezones: string[] }) {
+type Value = string | number;
+type Props = { label: string; name: string; current: Value; options: { value: Value; text: string }[] };
+
+/** A setting that is saved as soon as it's chosen. */
+export function PreferenceChoice({ label, name, current, options }: Props) {
   const id = useId();
-  const [timezone, setTimezone] = useState(current);
+  const [value, setValue] = useState(current);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string>();
 
-  async function choose(choice: string) {
-    setTimezone(choice);
+  async function choose(chosen: string) {
+    const next = options.find((option) => String(option.value) === chosen)!.value;
+    setValue(next);
     setSaved(false);
     setError(undefined);
     try {
-      await api("/api/account", { method: "PATCH", body: { timezone: choice } });
+      await api("/api/account", { method: "PATCH", body: { [name]: next } });
       setSaved(true);
     } catch (problem) {
-      setTimezone(timezone);
+      setValue(value);
       setError(problem instanceof ApiError ? problem.message : "Something went wrong. Try again.");
     }
   }
@@ -29,20 +34,15 @@ export function TimezoneChoice({ current, timezones }: { current: string; timezo
   return (
     <div className="grid gap-1.5">
       <div className="flex justify-between">
-        <Label htmlFor={id}>Time zone</Label>
+        <Label htmlFor={id}>{label}</Label>
         <span role="status" className="text-sm text-muted-foreground">
           {saved && "Saved"}
         </span>
       </div>
-      <select
-        id={id}
-        value={timezone}
-        onChange={(event) => choose(event.target.value)}
-        className={SELECT}
-      >
-        {timezones.map((name) => (
-          <option key={name} value={name}>
-            {name.replaceAll("_", " ")}
+      <select id={id} value={value} onChange={(event) => choose(event.target.value)} className={SELECT}>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.text}
           </option>
         ))}
       </select>

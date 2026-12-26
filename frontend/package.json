@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint . && next typegen && tsc --noEmit",
+    "lint": "eslint . && next typegen && tsc --noEmit --incremental false",
     "test": "vitest run",
     "icons": "node scripts/icons.mjs"
   },

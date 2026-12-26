@@ -21,3 +21,15 @@ export function setupCode(): string {
   const letters = bits.match(/.{5}/g)!.map((five) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[parseInt(five, 2)]);
   return `${letters.slice(0, 4).join("")}-${letters.slice(4).join("")}`;
 }
+
+/** Many changes of a watch, one per hour, the newest an hour ago. */
+export const addChanges = (watch: string, count: number) =>
+  run(`WITH new AS (
+    INSERT INTO change (id, watch_id, found_at)
+    SELECT gen_random_uuid(), '${watch}', now() - n * interval '1 hour' FROM generate_series(1, ${count}) n
+    RETURNING id, found_at
+  )
+  INSERT INTO changed_text (id, change_id, position, name, before, after)
+  SELECT gen_random_uuid(), id, 0, 'Number', '0', row_number() OVER (ORDER BY found_at DESC)::text FROM new`);
+
+export const setFoundAt = (watch: string, foundAt: string) => run(`UPDATE change SET found_at = '${foundAt}' WHERE watch_id = '${watch}'`);

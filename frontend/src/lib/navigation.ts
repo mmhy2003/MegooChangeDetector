@@ -8,5 +8,6 @@ export const NAVIGATION: { href: string; label: string; icon: LucideIcon }[] = [
 ];
 
 export function isCurrent(href: string, path: string): boolean {
-  return path === href || (href !== "/" && path.startsWith(`${href}/`));
+  if (href === "/") return path === "/" || path.startsWith("/changes/"); // they open next to the list
+  return path === href || path.startsWith(`${href}/`);
 }

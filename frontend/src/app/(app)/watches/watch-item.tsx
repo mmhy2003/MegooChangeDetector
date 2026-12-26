@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { MARK } from "@/components/mark";
 import { forHowLong, when } from "@/lib/dates";
 import type { Watch } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -41,5 +42,5 @@ export function WatchItem({ watch, timezone }: { watch: Watch; timezone: string 
 }
 
 function Mark({ children }: { children: string }) {
-  return <mark className="rounded-sm bg-highlight px-1 text-highlight-foreground">{children}</mark>;
+  return <mark className={MARK}>{children}</mark>;
 }

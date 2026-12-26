@@ -25,9 +25,11 @@ services:
 
   frontend-tests:
     build: {context: frontend, target: test}
+    network_mode: none  # Docker only has room for about 30 networks
 
   testsite-tests:
     build: {context: testsite, target: test}
+    network_mode: none
 
   # The same separation as in compose.yaml: the browser can't see the database.
   browser:

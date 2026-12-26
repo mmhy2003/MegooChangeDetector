@@ -54,3 +54,16 @@ export type ChangeListed = {
 };
 
 export type ChangeList = { changes: ChangeListed[]; older: string | null; unread: number };
+
+export type Attention = { watch: { id: string; name: string }; problem: Problem };
+
+export type Part = { kind: "same" | "removed" | "added" | "skipped"; text: string };
+
+export type ChangePicture = { id: string; width: number; height: number; boxes: Record<string, Box> };
+
+export type Change = ChangeListed & {
+  url: string;
+  texts: { area_id: string | null; name: string; parts: Part[] }[];
+  before_picture: ChangePicture | null;
+  after_picture: ChangePicture | null;
+};
