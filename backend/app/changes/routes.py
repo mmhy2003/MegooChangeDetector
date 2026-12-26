@@ -1,0 +1,94 @@
+from uuid import UUID
+
+from fastapi import APIRouter, Request
+from pydantic import BaseModel
+from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
+
+from app.changes import service
+from app.changes.describe import describe
+from app.changes.difference import difference
+from app.changes.models import Change
+from app.changes.schemas import ChangeList, ChangeListed, ChangeOut, PartOut, PictureOut, TextOut, WatchName
+from app.checks.problems import ProblemOut
+from app.db import Db
+from app.pictures.models import Picture
+from app.watches.models import Watch
+
+SERIOUS = 3  # failed checks in a row
+
+router = APIRouter()
+
+
+def _listed(change: Change, watch: Watch) -> ChangeListed:
+    return ChangeListed(
+        id=change.id,
+        watch=WatchName(id=watch.id, name=watch.name),
+        found_at=change.found_at,
+        read=change.read_at is not None,
+        description=describe(change.texts),
+    )
+
+
+@router.get("/changes")
+async def find(db: Db, before: str = "", watch: UUID | None = None) -> ChangeList:
+    found, older = await service.find(db, before, watch)
+    listed = await run_in_threadpool(lambda: [_listed(*each) for each in found])
+    return ChangeList(changes=listed, older=older, unread=await service.unread(db))
+
+
+@router.post("/changes/read-all", status_code=204)
+async def read_all(request: Request, db: Db) -> None:
+    await service.mark_read(db, None, request.app.state.clock())
+
+
+@router.get("/changes/{id}")
+async def read(id: UUID, db: Db) -> ChangeOut:
+    change = await service.get(db, id)
+    watch = await db.get(Watch, change.watch_id)
+
+    async def picture(id: UUID | None) -> PictureOut | None:
+        return PictureOut.of(await db.get(Picture, id)) if id else None
+
+    def compare() -> list[TextOut]:
+        return [
+            TextOut(
+                area_id=text.area_id,
+                name=text.name,
+                parts=[PartOut.of(part) for part in difference(text.before, text.after)],
+            )
+            for text in change.texts
+        ]
+
+    return ChangeOut(
+        **_listed(change, watch).model_dump(),
+        url=watch.url,
+        # Can take a second for very long texts, and other requests shouldn't wait for it.
+        texts=await run_in_threadpool(compare),
+        before_picture=await picture(change.before_picture_id),
+        after_picture=await picture(change.after_picture_id),
+    )
+
+
+@router.post("/changes/{id}/read", status_code=204)
+async def mark_read(id: UUID, request: Request, db: Db) -> None:
+    await service.mark_read(db, id, request.app.state.clock())
+
+
+class Attention(BaseModel):
+    """A watch that needs the user."""
+
+    watch: WatchName
+    problem: ProblemOut
+
+
+@router.get("/attention")
+async def attention(db: Db) -> list[Attention]:
+    query = select(Watch).where(~Watch.paused, Watch.problem.is_not(None), Watch.failures >= SERIOUS)
+    return [
+        Attention(
+            watch=WatchName(id=w.id, name=w.name),
+            problem=ProblemOut.of(w.problem, w.problem_detail, w.problem_since, w.failures),
+        )
+        for w in await db.scalars(query.order_by(Watch.problem_since))
+    ]

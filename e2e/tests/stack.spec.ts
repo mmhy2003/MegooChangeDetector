@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { reset, setupCode } from "./database.ts";
+
 test("one address serves the app and the API", async ({ request }) => {
   const page = await request.get("/");
   expect(page.headers()["content-type"]).toContain("text/html");
@@ -37,6 +39,25 @@ test("a page may only run its own scripts", async ({ request }) => {
 
 test("plain http doesn't ask browsers to insist on https", async ({ request }) => {
   expect((await request.get("/")).headers()).not.toHaveProperty("strict-transport-security");
+});
+
+test("news arrives straight away", async ({ page }) => {
+  await reset();
+  const data = { code: setupCode(), password: "correct horse battery", timezone: "UTC" };
+  expect((await page.request.post("/api/account/setup", { data })).status()).toBe(201);
+  await page.goto("/");
+  const took = await page.evaluate(async () => {
+    const events = new EventSource("/api/events");
+    await new Promise((resolve) => (events.onopen = resolve));
+    const news = new Promise((resolve) => (events.onmessage = resolve));
+    const body = JSON.stringify({ url: "http://testsite:8000/", areas: [{ name: "All", selector: null }] });
+    const start = performance.now();
+    await fetch("/api/watches", { method: "POST", body, headers: { "Content-Type": "application/json" } });
+    await news;
+    events.close();
+    return performance.now() - start;
+  });
+  expect(took).toBeLessThan(1000);
 });
 
 test("an unknown API address is answered by the API", async ({ request }) => {

@@ -20,4 +20,4 @@ RUN useradd --system --no-create-home megoo && install -d -o megoo /data/picture
 USER megoo
 # Only Caddy can reach this port, so its word on the visitor's address can be trusted.
 # No access log: it would bury the setup code, and says little about a one-person app.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*' --no-access-log"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*' --no-access-log --timeout-graceful-shutdown 5"]

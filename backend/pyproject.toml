@@ -41,3 +41,5 @@ ignore = ["B008"]  # FastAPI declares dependencies in defaults
 "tests/*" = ["S101", "S105", "S106"]
 "tests/pages/*" = ["E501"]  # HTML on one line
 "tests/checks/*" = ["ASYNC110"]
+"tests/test_events.py" = ["ASYNC110", "E501"]
+"tests/changes/*" = ["E501"]

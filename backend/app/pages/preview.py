@@ -4,6 +4,7 @@ from dataclasses import asdict
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.clock import Clock
+from app.events import tell
 from app.jobs import queue
 from app.jobs.models import Job
 from app.pages.browser import Chrome
@@ -51,6 +52,7 @@ class Previews:
             if not await queue.finish(db, job):
                 return
             preview = await db.get(Preview, preview.id)
+            await tell(db, "preview", preview.id)
             if problem:
                 preview.state = "failed"
                 preview.problem, preview.problem_detail = problem.code, problem.detail

@@ -8,6 +8,7 @@ from sqlalchemy import Text, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import AppError
+from app.events import tell
 from app.jobs import queue
 from app.jobs.models import Job
 from app.watches.models import Area, Watch
@@ -57,6 +58,7 @@ async def create(db: AsyncSession, new: WatchIn, now: datetime) -> Watch:
     db.add(watch)
     await db.flush()
     await queue.put(db, "check", watch.id, now)
+    await tell(db, "watch", watch.id)
     return watch
 
 
@@ -78,6 +80,7 @@ async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime)
     await db.flush()
     if not watch.paused:
         await queue.put(db, "check", watch.id, now)
+    await tell(db, "watch", watch.id)
     return watch
 
 
@@ -97,6 +100,7 @@ async def pause(db: AsyncSession, id: UUID) -> Watch:
         watch.paused = True
         watch.version += 1
         await queue.remove(db, "check", watch.id)
+        await tell(db, "watch", watch.id)
     return watch
 
 
@@ -106,6 +110,7 @@ async def resume(db: AsyncSession, id: UUID, now: datetime) -> Watch:
         watch.paused = False
         watch.version += 1
         await queue.put(db, "check", watch.id, now)
+        await tell(db, "watch", watch.id)
     return watch
 
 
@@ -122,6 +127,7 @@ async def delete(db: AsyncSession, id: UUID) -> None:
     watch = await get(db, id, lock=True)
     await queue.remove(db, "check", watch.id)
     await db.delete(watch)
+    await tell(db, "watch", watch.id)
 
 
 def _clear_problem(watch: Watch) -> None:

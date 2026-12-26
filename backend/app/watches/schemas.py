@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, StringConstraints, model_validator
 
+from app.changes.schemas import LastChange
 from app.checks.problems import ProblemOut
 from app.errors import AppError
 
@@ -128,3 +129,4 @@ class WatchOut(BaseModel):
     checking: bool
     picture_id: UUID | None
     problem: ProblemOut | None
+    last_change: LastChange | None

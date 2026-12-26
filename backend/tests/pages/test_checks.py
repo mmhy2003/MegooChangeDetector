@@ -214,6 +214,23 @@ async def test_a_page_that_is_briefly_empty_is_not_a_change(watch, site, checks,
     assert await watch.changes() == []
 
 
+async def test_open_screens_are_told(watch, site, monkeypatch):
+    told = []
+
+    async def tell(db, kind, id):
+        told.append((kind, id))
+
+    monkeypatch.setattr("app.checks.run.tell", tell)
+    await site.shows(order())
+    await watch.start()
+    await watch.check()
+    assert told == [("watch", watch.id)] * 2  # when it began, and when it was done
+    told.clear()
+    await site.shows(order("2 February"))
+    await watch.check()
+    assert [kind for kind, _ in told] == ["watch", "change", "watch"]
+
+
 # How the page is loaded
 
 

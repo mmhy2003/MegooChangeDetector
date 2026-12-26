@@ -5,6 +5,8 @@ from uuid import UUID
 from fastapi import APIRouter, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.changes.schemas import LastChange
+from app.changes.service import latest
 from app.checks.problems import ProblemOut
 from app.db import Db
 from app.watches import service
@@ -19,12 +21,14 @@ router = APIRouter()
 async def _out(request: Request, db: AsyncSession, watches: Sequence[Watch]) -> list[WatchOut]:
     now = request.app.state.clock()
     jobs = await service.jobs(db, watches)
+    changes = await latest(db, [watch.id for watch in watches])
     result = []
     for watch in watches:
         job = jobs.get(watch.id)
         extra = {
             "next_check_at": job and job.run_at,
             "checking": bool(job and job.taken_until and job.taken_until > now),
+            "last_change": LastChange.of(changes.get(watch.id)),
             "problem": watch.problem
             and ProblemOut.of(watch.problem, watch.problem_detail, watch.problem_since, watch.failures),
         }

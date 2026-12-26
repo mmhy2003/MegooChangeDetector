@@ -8,6 +8,7 @@ from app.account.service import get_account
 from app.changes.models import Change, ChangedText
 from app.checks.decide import AreaBefore, Decision, decide
 from app.clock import Clock
+from app.events import tell
 from app.jobs import queue
 from app.jobs.models import Job
 from app.pages.browser import Chrome
@@ -76,6 +77,7 @@ class Checks:
             if watch is None or watch.paused:
                 await queue.finish(db, job)
                 return None
+            await tell(db, "watch", watch.id)  # it's being checked
             automatic = watch.loading == "automatic"
             return _Watch(
                 id=watch.id,
@@ -180,6 +182,7 @@ class Checks:
                 self._set_problem(watch, outcome.code, outcome.detail)
             else:
                 unused_picture = await self._save_result(db, watch, before, outcome)
+            await tell(db, "watch", watch.id)
         if unused_picture:
             store.path(unused_picture).unlink(missing_ok=True)
 
@@ -214,16 +217,12 @@ class Checks:
                 ChangedText(position=i, area_id=c.id, name=c.name, before=c.before, after=c.after)
                 for i, c in enumerate(decision.changed)
             ]
-            after = watch.picture_id if watch.picture_id != old else None
-            db.add(
-                Change(
-                    watch_id=watch.id,
-                    found_at=now,
-                    texts=texts,
-                    before_picture_id=old,
-                    after_picture_id=after,
-                )
-            )
+            change = Change(watch_id=watch.id, found_at=now, texts=texts)
+            change.before_picture_id = old
+            change.after_picture_id = watch.picture_id if watch.picture_id != old else None
+            db.add(change)
+            await db.flush()
+            await tell(db, "change", change.id)
         await db.flush()
         if old and old != watch.picture_id and await store.forget_if_unused(db, old):
             return old

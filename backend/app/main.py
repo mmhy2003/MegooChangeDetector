@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -7,9 +8,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app import clock as real_clock
+from app import events
 from app.account import routes as account
 from app.account.service import get_account, setup_code
 from app.account.throttle import Throttle
+from app.changes import routes as changes
 from app.clock import Clock
 from app.config import Settings, get_settings
 from app.db import Db
@@ -49,13 +52,17 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
         async with sessions() as db:
             if await get_account(db) is None:
                 log.info("Setup code: %s", setup_code(settings.secret_key))
+        listening = asyncio.create_task(app.state.events.run())
         yield
+        listening.cancel()
+        await asyncio.gather(listening, return_exceptions=True)
         await engine.dispose()
         await throttle_engine.dispose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.clock = clock
+    app.state.events = events.Events(settings.database_url)
     app.state.sessions = sessions
     app.state.throttle = Throttle(async_sessionmaker(throttle_engine), clock)
     add_error_handlers(app)
@@ -74,5 +81,7 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
     api.include_router(watches.router)
     api.include_router(pictures.router)
     api.include_router(previews.router)
+    api.include_router(changes.router)
+    api.include_router(events.router)
     app.include_router(api)
     return app

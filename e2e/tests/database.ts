@@ -9,7 +9,7 @@ async function run(sql: string) {
 }
 
 /** Back to a new installation. */
-export const reset = () => run("TRUNCATE account, sign_in");
+export const reset = () => run("TRUNCATE account, sign_in, throttle, job, watch, change, picture, preview CASCADE");
 
 /** What happens after 90 days, or when the password is changed on another device. */
 export const endSignIns = () => run("TRUNCATE sign_in");
