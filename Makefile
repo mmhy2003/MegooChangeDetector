@@ -28,6 +28,8 @@ test: ## Run all tests
 lint: ## Run all code checks
 	$(CHECK) backend-tests sh -c "ruff check --no-cache . && ruff format --no-cache --check ."
 	$(CHECK) frontend-tests pnpm lint
+	docker build -q -t megoo-e2e-lint e2e
+	docker run --rm megoo-e2e-lint npx tsc --noEmit
 
 migrate: ## Apply database migrations (this also happens on start)
 	docker compose exec api alembic upgrade head

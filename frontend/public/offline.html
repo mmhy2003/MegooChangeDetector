@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MegooChangeDetector</title>
+<!-- Shown by sw.js when the app can't be reached, so it can't use any other file. -->
+<style>
+  :root { color-scheme: light; --background: #F4F7F7; --text: #102A30; --quiet: #54696E; --button: #0B4550; --on-button: #FFFFFF; }
+  .dark { color-scheme: dark; --background: #0C1C20; --text: #E6F0F0; --quiet: #9DB3B6; --button: #FFB71B; --on-button: #102A30; }
+  body { margin: 0; min-height: 100dvh; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column;
+         align-items: center; justify-content: center; gap: 8px; text-align: center; font: 16px/1.5 system-ui, sans-serif;
+         color: var(--text); background: var(--background); }
+  svg { width: 56px; margin-bottom: 8px; }
+  h1 { font-size: 18px; margin: 0; }
+  p { max-width: 20rem; margin: 0 0 16px; color: var(--quiet); }
+  button { min-height: 44px; padding: 8px 16px; border: 0; border-radius: 10px; font: inherit; font-weight: 500;
+           color: var(--on-button); background: var(--button); cursor: pointer; }
+  button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+</style>
+<script>
+  // The same choice as in Settings.
+  const theme = (() => { try { return localStorage.getItem("theme"); } catch { return null; } })();
+  const dark = theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.classList.toggle("dark", dark);
+</script>
+</head>
+<body>
+<svg viewBox="0 0 96 96" aria-hidden="true">
+  <rect width="96" height="96" rx="22" fill="#0B4550"/>
+  <g fill="none" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#fff" d="M23 73V35L42 57"/><path stroke="#FFB71B" d="M54 47L73 25V63"/>
+  </g>
+</svg>
+<h1 id="title">You're offline</h1>
+<p id="text">Megoo needs a connection to show your changes.</p>
+<button onclick="location.reload()">Try again</button>
+<script>
+  if (navigator.onLine) {
+    // The device has a connection, so the server is the problem.
+    document.getElementById("title").textContent = "Can't reach Megoo";
+    document.getElementById("text").textContent =
+      "Its server may be switched off, or only reachable from your home network.";
+  }
+  addEventListener("online", () => location.reload());
+</script>
+</body>
+</html>
