@@ -1,11 +1,20 @@
 import { createHmac } from "node:crypto";
 import pg from "pg";
 
-async function run(sql: string) {
+const DEADLOCK = "40P01";
+
+async function run(sql: string, tries = 5): Promise<void> {
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
   await client.connect();
-  await client.query(sql);
-  await client.end();
+  try {
+    await client.query(sql);
+  } catch (error) {
+    // Emptying tables can collide with a request of the page before. Then nothing was done.
+    if ((error as { code?: string }).code !== DEADLOCK || tries === 1) throw error;
+    return await run(sql, tries - 1);
+  } finally {
+    await client.end();
+  }
 }
 
 /** Back to a new installation. */
