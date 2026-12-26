@@ -40,6 +40,14 @@ async def test_preview(signed_in, site, finish):
     assert preview["width"] == 1280
 
 
+async def test_preview_says_what_is_left_out(signed_in, site, finish):
+    await site.shows("<p>" + "word " * 50_000)  # long text, and tall
+    address = await ask(signed_in, site.url)
+    await finish()
+    preview = (await signed_in.get(address)).json()
+    assert (preview["shortened"], preview["text_shortened"]) == (True, True)
+
+
 async def test_preview_of_a_page_that_fails_says_why(signed_in, site, finish):
     await site.shows("", status=404)
     address = await ask(signed_in, site.url)

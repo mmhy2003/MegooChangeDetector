@@ -157,6 +157,36 @@ test("pick a missing area again", async ({ page }) => {
   expect((await readWatch(page, id)).areas[0].id).toBe(areas[0].id);
 });
 
+test("the list shows the area that changed", async ({ page }) => {
+  const site = new WatchedPage();
+  await site.shows(order("14 January"));
+  const areas = [
+    { name: "Date", selector: "#order p:nth-of-type(1) b" },
+    { name: "Date of order", selector: "#order p:nth-of-type(2) b" },
+  ];
+  const id = await addWatch(page, site, { areas });
+  await site.shows(order("14 January", "On hold"));
+  await check(page, id);
+  await page.goto("/watches");
+  await expect(item(page, "Order 4821").locator("mark")).toHaveText("On hold");
+  await expect(item(page, "Order 4821")).toContainText(", was Confirmed");
+
+  // Both names start the same, and only the second one can't be found.
+  await site.shows(`<title>Order</title><div id="order"><p>Date: <b>14 January</b></p></div>`);
+  await check(page, id);
+  await page.goto(`/watches/${id}`);
+  await page.getByRole("link", { name: "Pick it again" }).click();
+  await expect(page.getByText("Tap on “Date of order” to pick it again.")).toBeVisible();
+});
+
+test("says when a page is too long to compare completely", async ({ page }) => {
+  const site = new WatchedPage();
+  await site.shows(`<p>${"word ".repeat(50_000)}</p>`);
+  const id = await addWatch(page, site, { areas: [{ name: "All", selector: null }] });
+  await page.goto(`/watches/${id}`);
+  await expect(page.getByText("Only the first 200,000 characters are compared.")).toBeVisible();
+});
+
 test("a watch that doesn't exist", async ({ page }) => {
   for (const id of ["nonsense", "00000000-0000-0000-0000-000000000000"]) {
     await page.goto(`/watches/${id}`);

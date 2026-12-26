@@ -5,7 +5,6 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from app.changes.difference import Part
-from app.changes.models import Change
 from app.pictures.models import Picture
 
 
@@ -67,11 +66,5 @@ class LastChange(BaseModel):
     id: UUID
     found_at: datetime
     read: bool
-    before: str
-
-    @classmethod
-    def of(cls, change: Change | None) -> Self | None:
-        if change is None:
-            return None
-        before = change.texts[0].before[:200] if change.texts else ""
-        return cls(id=change.id, found_at=change.found_at, read=change.read_at is not None, before=before)
+    before: str  # the start of the first area that changed
+    after: str

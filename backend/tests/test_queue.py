@@ -49,6 +49,20 @@ async def test_a_job_waits_for_its_time(db, take, clock):
     assert await take() is not None
 
 
+async def test_what_someone_is_waiting_for_comes_first(db, take, clock):
+    late, asked = uuid4(), uuid4()
+    for _ in range(3):
+        await queue.put(db, "check", uuid4(), clock() - timedelta(hours=1))
+    await queue.put(db, "check", late, clock() - timedelta(hours=2))
+    await queue.put(db, "preview", asked, clock(), urgent=True)
+    await db.commit()
+    first = await take()
+    assert first.subject == asked
+    await queue.put_back(db, first, clock())  # from then on it's like the others
+    await db.commit()
+    assert (await take()).subject == late
+
+
 async def test_a_job_is_taken_again_after_its_worker_stops(db, take, clock):
     await queue.put(db, "check", uuid4(), clock())
     await db.commit()

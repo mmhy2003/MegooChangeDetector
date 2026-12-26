@@ -32,6 +32,7 @@ class PreviewOut(BaseModel):
     width: int
     height: int
     shortened: bool
+    text_shortened: bool
     elements: list[dict[str, Any]]
 
 
@@ -40,7 +41,7 @@ async def start(body: PreviewIn, request: Request, db: Db) -> PreviewStarted:
     now = request.app.state.clock()
     preview = Preview(id=uuid4(), url=body.url, state="working", created_at=now)
     db.add(preview)
-    await queue.put(db, "preview", preview.id, now)
+    await queue.put(db, "preview", preview.id, now, urgent=True)
     return PreviewStarted(id=preview.id)
 
 

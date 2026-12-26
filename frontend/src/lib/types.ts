@@ -2,7 +2,14 @@
 
 export type Problem = { code: string; title: string; advice: string; since: string | null; failures: number };
 
-export type Area = { id: string; name: string; selector: string | null; may_disappear: boolean; text: string | null };
+export type Area = {
+  id: string;
+  name: string;
+  selector: string | null;
+  exact: boolean; // picked, so it has to match one element
+  may_disappear: boolean;
+  text: string | null;
+};
 
 export type Loading = "automatic" | "quick" | "browser";
 
@@ -24,7 +31,9 @@ export type Watch = {
   checking: boolean;
   picture_id: string | null;
   problem: Problem | null;
-  last_change: { id: string; found_at: string; read: boolean; before: string } | null;
+  missing_areas: string[];
+  shortened: boolean; // only the start of a text is compared
+  last_change: { id: string; found_at: string; read: boolean; before: string; after: string } | null;
 };
 
 /** x, y, width, height */
@@ -41,7 +50,8 @@ export type Preview = {
   picture_id: string | null;
   width: number;
   height: number;
-  shortened: boolean;
+  shortened: boolean; // the page is longer than the picture
+  text_shortened: boolean; // its text is longer than what is compared
   elements: PageElement[];
 };
 

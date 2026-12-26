@@ -43,6 +43,11 @@ export function Picker({ preview, watched, onPick }: { preview: Preview; watched
           This page is longer than shown. Use “Find text” for the rest.
         </p>
       )}
+      {preview.text_shortened && (
+        <p className="text-sm text-muted-foreground">
+          This page is very long. If you watch the whole page, only the first 200,000 characters are compared.
+        </p>
+      )}
 
       <div className="rounded-lg border bg-card p-3">
         <p aria-live="polite" className="line-clamp-3 text-sm wrap-anywhere">

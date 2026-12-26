@@ -1,17 +1,20 @@
 from collections.abc import Collection
 from datetime import datetime
+from typing import NamedTuple
 from uuid import UUID
 
 from sqlalchemy import func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
-from app.changes.models import Change
+from app.changes.models import Change, ChangedText
 from app.errors import AppError
 from app.events import tell
 from app.watches.models import Watch
 
 AT_ONCE = 50
+START = 200  # characters
 
 
 async def find(
@@ -43,16 +46,17 @@ async def unread(db: AsyncSession) -> int:
 
 
 async def get(db: AsyncSession, id: UUID) -> Change:
-    change = await db.get(Change, id)
+    """With its texts."""
+    change = await db.get(Change, id, options=[selectinload(Change.texts)])
     if change is None:
-        raise AppError(404, "not_found", "This change doesn't exist any more.")
+        raise _gone()
     return change
 
 
 async def mark_read(db: AsyncSession, id: UUID | None, now: datetime) -> None:
     """One change, or all of them."""
-    if id:
-        await get(db, id)
+    if id and await db.get(Change, id) is None:
+        raise _gone()
     change = update(Change).where(Change.read_at.is_(None))
     if id:
         change = change.where(Change.id == id)
@@ -60,12 +64,24 @@ async def mark_read(db: AsyncSession, id: UUID | None, now: datetime) -> None:
         await tell(db, "change", id)
 
 
-async def latest(db: AsyncSession, watches: Collection[UUID]) -> dict[UUID, Change]:
+def _gone() -> AppError:
+    return AppError(404, "not_found", "This change doesn't exist any more.")
+
+
+class Latest(NamedTuple):
+    change: Change
+    before: str  # the start of the first text that changed
+    after: str
+
+
+async def latest(db: AsyncSession, watches: Collection[UUID]) -> dict[UUID, Latest]:
     """The last change of each of these watches."""
-    query = (
-        select(Change)
+    last = (
+        select(Change.id)
         .where(Change.watch_id.in_(watches))
         .ext(distinct_on(Change.watch_id))
         .order_by(Change.watch_id, Change.found_at.desc(), Change.id.desc())
     )
-    return {change.watch_id: change for change in await db.scalars(query)}
+    starts = (func.left(ChangedText.before, START), func.left(ChangedText.after, START))
+    query = select(Change, *starts).join(ChangedText).where(Change.id.in_(last), ChangedText.position == 0)
+    return {row[0].watch_id: Latest(*row) for row in await db.execute(query)}

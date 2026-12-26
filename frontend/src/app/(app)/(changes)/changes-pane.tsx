@@ -45,7 +45,11 @@ export function ChangesPane({ list, timezone, now, attention, children }: Props)
   const known = new Set(list.changes.map((change) => change.id));
   const changes = [...list.changes, ...(older?.changes.filter((change) => !known.has(change.id)) ?? [])];
   const next = older ? older.next : list.older;
-  const days = Map.groupBy(changes, (change) => dayOf(change.found_at, timezone, new Date(now)));
+  const days = new Map<string, ChangeListed[]>();
+  for (const change of changes) {
+    const day = dayOf(change.found_at, timezone, new Date(now));
+    days.set(day, [...(days.get(day) ?? []), change]);
+  }
 
   async function act(work: () => Promise<void>) {
     setBusy(true);

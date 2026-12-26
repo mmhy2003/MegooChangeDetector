@@ -7,8 +7,8 @@ from sqlalchemy import select, update
 from app.jobs.models import Job
 from app.watches.models import Area, Watch
 
-DATE = {"name": "Delivery date", "selector": "#delivery-date", "may_disappear": False}
-STATUS = {"name": "Order status", "selector": "#order-status", "may_disappear": True}
+DATE = {"name": "Delivery date", "selector": "#delivery-date", "exact": True, "may_disappear": False}
+STATUS = {"name": "Order status", "selector": "#order-status", "exact": False, "may_disappear": True}
 
 
 @pytest.fixture
@@ -84,6 +84,16 @@ async def test_active_watches_have_one_job_and_paused_ones_none(db, signed_in, c
     assert len(await jobs(db)) == 2
     assert await due_after("DELETE", at) is None
     assert len(await jobs(db)) == 1
+
+
+async def test_what_the_user_does_is_urgent(db, signed_in, create):
+    watch = await create()
+    id, at = UUID(watch["id"]), f"/api/watches/{watch['id']}"
+    for method, end in [("POST", "/check"), ("PATCH", "")]:
+        await db.execute(update(Job).values(urgent=False))
+        await db.commit()
+        await signed_in.request(method, at + end, json={"name": "x"})
+        assert (await jobs(db))[id].urgent, end
 
 
 async def test_checking_a_paused_watch_now(db, signed_in, create):

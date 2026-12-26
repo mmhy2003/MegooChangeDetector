@@ -29,6 +29,7 @@ type EditedArea = {
   id?: string;
   name: string;
   selector: string | null;
+  exact: boolean;
   text: string | null;
   may_disappear: boolean;
 };
@@ -55,7 +56,7 @@ export function WatchForm({ watch, pickAgain }: { watch?: Watch; pickAgain?: Are
     const body = {
       url,
       name,
-      areas: areas.map(({ id, name, selector, may_disappear }) => ({ id, name, selector, may_disappear })),
+      areas: areas.map(({ id, name, selector, exact, may_disappear }) => ({ id, name, selector, exact, may_disappear })),
       tags: values.tags.split(","),
       every_minutes: Math.round(Number(values.every) * UNITS[values.unit as Unit]),
       active_from: values.from || null,
@@ -77,16 +78,16 @@ export function WatchForm({ watch, pickAgain }: { watch?: Watch; pickAgain?: Are
     if (pickAgain && watch) void load(watch.url);
   }, [pickAgain, watch, load]);
 
-  function add({ selector, text, name }: Picked) {
+  function add({ selector, text, name }: Picked, exact = selector !== null) {
     setUnsaved(true);
     if (replace) {
-      setAreas((areas) => areas.map((area) => (area.id === replace ? { ...area, selector, text } : area)));
+      setAreas((areas) => areas.map((area) => (area.id === replace ? { ...area, selector, exact, text } : area)));
       setReplace(undefined);
       return;
     }
     setAreas((areas) => {
       if (areas.some((area) => area.selector === selector)) return areas;
-      const area = { selector, text, name: name ?? `Area ${areas.length + 1}`, may_disappear: false };
+      const area = { selector, exact, text, name: name ?? `Area ${areas.length + 1}`, may_disappear: false };
       return [...areas, { ...area, key: crypto.getRandomValues(new Uint32Array(2)).join("-") }];
     });
   }
@@ -186,7 +187,7 @@ export function WatchForm({ watch, pickAgain }: { watch?: Watch; pickAgain?: Are
             </fieldset>
             <Field label="Tags" name="tags" defaultValue={watch?.tags.join(", ")} hint="Separated by commas." autoComplete="off" />
             <Choice label="How to load the page" name="loading" defaultValue={watch?.loading ?? "automatic"} options={LOADING} />
-            <SelectorField onAdd={(selector) => add({ selector, text: "", name: null })} />
+            <SelectorField onAdd={(selector) => add({ selector, text: "", name: null }, false)} />
           </div>
         </details>
 

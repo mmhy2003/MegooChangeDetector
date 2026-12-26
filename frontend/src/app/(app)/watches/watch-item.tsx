@@ -7,22 +7,27 @@ import { cn } from "@/lib/utils";
 
 const RECENT = 24 * 60 * 60 * 1000;
 
+const recentChange = ({ last_change: change }: Watch, now: Date) =>
+  change && now.getTime() - Date.parse(change.found_at) < RECENT ? change : null;
+
 /** What's going on with a watch, in one line. */
 function happening(watch: Watch, timezone: string, now: Date): string {
   if (watch.problem) return watch.problem.title;
   if (watch.paused) return "Paused";
   if (watch.checking) return watch.last_checked_at ? "Checking now…" : "Reading it for the first time…";
+  const recent = recentChange(watch, now);
+  if (recent) return `Changed ${when(recent.found_at, timezone, now)}, was ${recent.before || "empty"}`;
   const { last_change: change } = watch;
-  if (change && now.getTime() - Date.parse(change.found_at) < RECENT) {
-    return `Changed ${when(change.found_at, timezone, now)}, was ${change.before || "empty"}`;
-  }
   if (!change && now.getTime() - Date.parse(watch.created_at) < RECENT) return "No change yet";
   return `No change for ${forHowLong(change?.found_at ?? watch.created_at, now)}`;
 }
 
 export function WatchItem({ watch, timezone }: { watch: Watch; timezone: string }) {
-  const text = watch.areas[0].text;
-  const isNew = watch.last_change?.read === false;
+  const now = new Date();
+  // The area that changed says more than the first one.
+  const change = recentChange(watch, now);
+  const text = change ? change.after : watch.areas[0].text;
+  const isNew = change?.read === false;
   return (
     <li className="min-w-0">
       <Link
@@ -34,7 +39,7 @@ export function WatchItem({ watch, timezone }: { watch: Watch; timezone: string 
         {text === null ? "…" : text === "" ? <span className="text-muted-foreground">Empty</span> : isNew ? <Mark>{text}</Mark> : text}
         </span>
         <span className={cn("line-clamp-2 text-sm wrap-anywhere", watch.problem ? "font-medium text-attention" : "text-muted-foreground")}>
-          {happening(watch, timezone, new Date())}
+          {happening(watch, timezone, now)}
         </span>
       </Link>
     </li>

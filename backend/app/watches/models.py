@@ -1,7 +1,7 @@
 from datetime import datetime, time
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Uuid
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -36,6 +36,9 @@ class Watch(Base):
     problem_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     problem_detail: Mapped[str | None]
     failures: Mapped[int] = mapped_column(default=0)
+    missing_areas: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid), default=list, server_default="{}")
+    # A text was too long, and only its start is compared.
+    shortened: Mapped[bool] = mapped_column(default=False, server_default="false")
 
     areas: Mapped[list["Area"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True, order_by="Area.position", lazy="selectin"
@@ -52,5 +55,6 @@ class Area(Base):
     position: Mapped[int]
     name: Mapped[str]
     selector: Mapped[str | None]  # none is the whole page
+    exact: Mapped[bool] = mapped_column(default=False, server_default="false")  # picked, see reading.Target
     may_disappear: Mapped[bool]
     text: Mapped[str | None]  # the last good one. None until it has been read

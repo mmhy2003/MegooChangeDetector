@@ -57,7 +57,7 @@ async def create(db: AsyncSession, new: WatchIn, now: datetime) -> Watch:
     _set_areas(watch, new.areas)
     db.add(watch)
     await db.flush()
-    await queue.put(db, "check", watch.id, now)
+    await queue.put(db, "check", watch.id, now, urgent=True)
     await tell(db, "watch", watch.id)
     return watch
 
@@ -73,13 +73,15 @@ async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime)
     if new_address:
         for area in watch.areas:
             area.text = None
+    if new_address or "areas" in change.model_fields_set:
+        watch.picture_id = None  # it shows something else. The daily clean-up removes it
     # The edit may be what solves the problem, or what makes the quick way work.
     watch.loads_quickly = None
     _clear_problem(watch)
     watch.version += 1
     await db.flush()
     if not watch.paused:
-        await queue.put(db, "check", watch.id, now)
+        await queue.put(db, "check", watch.id, now, urgent=True)
     await tell(db, "watch", watch.id)
     return watch
 
@@ -90,7 +92,7 @@ async def check_now(db: AsyncSession, id: UUID, now: datetime) -> Watch:
         raise AppError(409, "paused", "This watch is paused. Resume it to check it.")
     job = (await jobs(db, [watch])).get(watch.id)
     if job is None or job.taken_until is None or job.taken_until <= now:  # or else it's being checked already
-        await queue.put(db, "check", watch.id, now)
+        await queue.put(db, "check", watch.id, now, urgent=True)
     return watch
 
 
@@ -109,7 +111,7 @@ async def resume(db: AsyncSession, id: UUID, now: datetime) -> Watch:
     if watch.paused:
         watch.paused = False
         watch.version += 1
-        await queue.put(db, "check", watch.id, now)
+        await queue.put(db, "check", watch.id, now, urgent=True)
         await tell(db, "watch", watch.id)
     return watch
 
@@ -133,6 +135,7 @@ async def delete(db: AsyncSession, id: UUID) -> None:
 def _clear_problem(watch: Watch) -> None:
     watch.problem = watch.problem_since = watch.problem_detail = None
     watch.failures = 0
+    watch.missing_areas = []
 
 
 def _set_areas(watch: Watch, areas: list[AreaIn]) -> None:
@@ -143,9 +146,9 @@ def _set_areas(watch: Watch, areas: list[AreaIn]) -> None:
         area = existing.pop(new.id, None) if new.id else None
         if area is None:
             area = Area(text=None)
-        elif area.selector != new.selector:
+        elif (area.selector, area.exact) != (new.selector, new.exact):
             area.text = None
         area.position, area.name = position, new.name
-        area.selector, area.may_disappear = new.selector, new.may_disappear
+        area.selector, area.exact, area.may_disappear = new.selector, new.exact, new.may_disappear
         result.append(area)
     watch.areas = result

@@ -34,6 +34,11 @@ run_e2e_watching() { e2e_tests e2e_watching watching; }
 run_e2e_watches() { e2e_tests e2e_watches watches; }
 run_e2e_changes() { e2e_tests e2e_changes changes; }
 
+logs_have_no_secrets() {
+  group e2e "$@" logs | grep -qF -e only-for-tests -e "correct horse battery" || return 0
+  echo "FAILED: a password or key is in the logs"; return 1
+}
+
 run_e2e() {
   # Only Caddy may be reachable from outside.
   docker compose --env-file e2e/test.env -f compose.yaml config --format json |
@@ -49,6 +54,7 @@ run_e2e() {
       if (mounted.length) { console.log("FAILED: updates would not reach files mounted into:", mounted); process.exit(1); }' || return 1
   e2e_tests e2e account &&
     setup_code_is_easy_to_find "${E2E[@]}" &&
+    logs_have_no_secrets "${E2E[@]}" &&
     group e2e "${E2E[@]}" stop api &&
     group e2e "${E2E[@]}" run --rm -T --no-deps -e GROUP=api-down e2e
 }

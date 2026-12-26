@@ -25,4 +25,7 @@ class Preview(Base):
     width: Mapped[int] = mapped_column(default=0)
     height: Mapped[int] = mapped_column(default=0)
     shortened: Mapped[bool] = mapped_column(default=False)  # the page is longer than the picture
+    text_shortened: Mapped[bool] = mapped_column(
+        default=False, server_default="false"
+    )  # its text is longer than what is compared
     elements: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)

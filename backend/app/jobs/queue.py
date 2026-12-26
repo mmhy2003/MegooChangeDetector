@@ -13,9 +13,11 @@ HOLD = timedelta(minutes=2)
 RETRY_AFTER = timedelta(seconds=30)
 
 
-async def put(db: AsyncSession, kind: str, subject: UUID | None, run_at: datetime) -> None:
+async def put(
+    db: AsyncSession, kind: str, subject: UUID | None, run_at: datetime, *, urgent: bool = False
+) -> None:
     """Adds a job, or starts the existing one over. A checker working on it can't finish it any more."""
-    fresh = {"run_at": run_at, "taken_by": None, "taken_until": None, "tries": 0}
+    fresh = {"run_at": run_at, "urgent": urgent, "taken_by": None, "taken_until": None, "tries": 0}
     new = insert(Job).values(id=uuid4(), kind=kind, subject=subject, **fresh)
     await db.execute(new.on_conflict_do_update(constraint="job_only_one", set_=fresh))
 
@@ -25,11 +27,11 @@ async def remove(db: AsyncSession, kind: str, subject: UUID) -> None:
 
 
 async def take(db: AsyncSession, now: datetime) -> Job | None:
-    """The job that has waited longest, held for a while. None if there's nothing to do."""
+    """A job to do, held for a while: what someone is waiting for, or else what has waited longest."""
     waiting = (
         select(Job)
         .where(Job.run_at <= now, or_(Job.taken_until.is_(None), Job.taken_until <= now))
-        .order_by(Job.run_at)
+        .order_by(Job.urgent.desc(), Job.run_at)
         .limit(1)
         .with_for_update(skip_locked=True)
     )
@@ -52,7 +54,7 @@ async def finish(db: AsyncSession, job: Job) -> bool:
 
 async def put_back(db: AsyncSession, job: Job, run_at: datetime) -> bool:
     """For later. It counts as new, not as tried before."""
-    fresh = {"run_at": run_at, "taken_by": None, "taken_until": None, "tries": 0}
+    fresh = {"run_at": run_at, "urgent": False, "taken_by": None, "taken_until": None, "tries": 0}
     return await _if_ours(db, update(Job).values(**fresh), job)
 
 

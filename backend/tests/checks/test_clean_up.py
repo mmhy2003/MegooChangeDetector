@@ -45,7 +45,7 @@ async def test_clean_up(db, clock, clean_up, signed_in, tmp_path):
     def change(before, after, days_ago):
         found_at = clock() - timedelta(days=days_ago)
         ids = {"before_picture_id": pictures[before], "after_picture_id": pictures[after]}
-        db.add(Change(watch_id=watch.id, found_at=found_at, texts=[], **ids))
+        db.add(Change(watch_id=watch.id, found_at=found_at, texts=[], description="", **ids))
 
     change("old before", "shared", 91)
     change("shared", "new", 89)

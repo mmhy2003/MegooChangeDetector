@@ -58,6 +58,7 @@ class AreaIn(BaseModel):
     id: UUID | None = None  # of an area that stays
     name: Annotated[Name, Field(min_length=1)]
     selector: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] | None
+    exact: bool = False  # picked on the page, so it has to match one element
     may_disappear: bool = False
 
 
@@ -107,6 +108,7 @@ class AreaOut(BaseModel):
     id: UUID
     name: str
     selector: str | None
+    exact: bool
     may_disappear: bool
     text: str | None
 
@@ -129,4 +131,6 @@ class WatchOut(BaseModel):
     checking: bool
     picture_id: UUID | None
     problem: ProblemOut | None
+    missing_areas: list[UUID]
+    shortened: bool
     last_change: LastChange | None

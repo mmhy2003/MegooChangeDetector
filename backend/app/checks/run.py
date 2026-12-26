@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.account.service import get_account
+from app.changes.describe import describe
 from app.changes.models import Change, ChangedText
 from app.checks.decide import AreaBefore, Decision, decide
 from app.clock import Clock
@@ -13,7 +14,7 @@ from app.jobs import queue
 from app.jobs.models import Job
 from app.pages.browser import Chrome
 from app.pages.loading import PageError, open_page
-from app.pages.reading import Snapshot, read
+from app.pages.reading import Snapshot, Target, read
 from app.pictures import store
 from app.watches.models import Watch
 from app.watches.schedule import Schedule, next_check
@@ -32,7 +33,7 @@ class _Watch:
     automatic: bool
     quickly: bool | None  # None: not known yet
     areas: list[AreaBefore]
-    selectors: list[str | None]
+    targets: list[Target]
     has_picture: bool
 
 
@@ -86,7 +87,7 @@ class Checks:
                 automatic=automatic,
                 quickly=watch.loads_quickly if automatic else watch.loading == "quick",
                 areas=[AreaBefore(a.id, a.name, a.text, a.may_disappear) for a in watch.areas],
-                selectors=[a.selector for a in watch.areas],
+                targets=[Target(a.selector, a.exact) for a in watch.areas],
                 has_picture=watch.picture_id is not None,
             )
 
@@ -160,7 +161,8 @@ class Checks:
 
     async def _visit(self, watch: _Watch, quickly: bool) -> Snapshot:
         async with open_page(await self.chrome.browser(), watch.url, quickly) as page:
-            return await read(page, watch.selectors, picture=not quickly, wait=not quickly)
+            known = [area.text for area in watch.areas]
+            return await read(page, watch.targets, picture=not quickly, wait=not quickly, known=known)
 
     # Saving
 
@@ -179,6 +181,7 @@ class Checks:
                 return
             watch.last_checked_at = now
             if isinstance(outcome, PageError):
+                watch.missing_areas = []
                 self._set_problem(watch, outcome.code, outcome.detail)
             else:
                 unused_picture = await self._save_result(db, watch, before, outcome)
@@ -197,6 +200,8 @@ class Checks:
         if before.automatic:
             watch.loads_quickly = result.quickly
 
+        watch.missing_areas = decision.missing
+        watch.shortened = snapshot.shortened
         names = {area.id: area.name for area in before.areas}
         if decision.missing:
             self._set_problem(watch, "area_missing", ", ".join(names[id] for id in decision.missing))
@@ -217,7 +222,7 @@ class Checks:
                 ChangedText(position=i, area_id=c.id, name=c.name, before=c.before, after=c.after)
                 for i, c in enumerate(decision.changed)
             ]
-            change = Change(watch_id=watch.id, found_at=now, texts=texts)
+            change = Change(watch_id=watch.id, found_at=now, texts=texts, description=describe(texts))
             change.before_picture_id = old
             change.after_picture_id = watch.picture_id if watch.picture_id != old else None
             db.add(change)

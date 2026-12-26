@@ -6,7 +6,18 @@
   // New ones are added at the end or the start all the time. For these, only the place from the start counts.
   const ITEMS = new Set(["LI", "TR", "TD", "TH", "DT", "DD", "TBODY", "THEAD", "TFOOT"]);
 
-  const isVisible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  // What styling tools make: "font-bold", "css-1x2y3z", "Price_value__kXmPq". They say how something
+  // looks and not what it is, and change without notice.
+  const STYLING =
+    /^(css|sc|jsx|tw|styles?)-|__[\w-]{4,}$|^-?(font|text|bg|border|rounded|shadow|ring|flex|grid|gap|items|justify|self|place|order|col|row|space|divide|leading|tracking|align|whitespace|break|overflow|object|opacity|transition|duration|ease|animate|cursor|select|size|min|max|inset|top|left|right|bottom|float|clear|line|list|decoration|underline|italic|uppercase|lowercase|capitalize|truncate|block|inline|hidden|visible|absolute|relative|fixed|sticky|static|container|sr|not)(-|$)/i;
+
+  const isWrapper = (element) => getComputedStyle(element).display === "contents";
+
+  function isVisible(element) {
+    // Has no box of its own, but what's inside is there.
+    if (isWrapper(element)) return [...element.childNodes].some((n) => (n.nodeType === 1 ? isVisible(n) : n.nodeType === 3 && n.data.trim()));
+    return element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  }
 
   function matches(selector) {
     if (selector === null) return [document.body];
@@ -22,6 +33,9 @@
   function textOf(element) {
     // Browsers give the text of hidden elements too, but nobody can see it.
     if (!isVisible(element)) return "";
+    if (isWrapper(element)) {
+      return [...element.childNodes].map((n) => (n.nodeType === 1 ? textOf(n) : n.nodeType === 3 ? n.data : "")).join("\n");
+    }
     if (element.matches("input:not([type=password]), textarea")) return element.value;
     return element.innerText ?? element.textContent;
   }
@@ -33,13 +47,17 @@
       const { scrollWidth, scrollHeight } = document.documentElement;
       return [0, 0, Math.min(scrollWidth, innerWidth), scrollHeight];
     }
-    const box = element.getBoundingClientRect();
+    const range = document.createRange();
+    if (isWrapper(element)) range.selectNodeContents(element);
+    const box = (isWrapper(element) ? range : element).getBoundingClientRect();
     return [box.x + scrollX, box.y + scrollY, box.width, box.height].map(Math.round);
   }
 
-  function read({ selectors, longest }) {
-    return selectors.map((selector) => {
+  /** With `exact`, a second match means that the page has changed, and it's unclear which one was meant. */
+  function read({ targets, longest }) {
+    return targets.map(({ selector, exact }) => {
       const found = matches(selector);
+      if (exact && found.length !== 1) return null;
       const element = found.find(isVisible) ?? found[0];
       if (!element) return null;
       const text = textOf(element);
@@ -63,8 +81,8 @@
     }
     const tag = CSS.escape(element.localName);
     for (const name of element.classList) {
-      // Only names that a person wrote. Generated ones have digits.
-      if (/^[a-z][a-z_-]{3,}$/i.test(name) && isOnly(`${tag}.${name}`, element)) return `${tag}.${name}`;
+      // Only names that a person wrote.
+      if (/^[a-z][a-z_-]{3,}$/i.test(name) && !STYLING.test(name) && isOnly(`${tag}.${name}`, element)) return `${tag}.${name}`;
     }
     return LANDMARKS.has(element.tagName) && isOnly(tag, element) ? tag : null;
   }
@@ -95,7 +113,10 @@
     const index = new Map();
     const deadline = performance.now() + 5000;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
-      acceptNode: (e) => (SKIP.has(e.tagName) || !isVisible(e) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+      acceptNode: (e) => {
+        if (SKIP.has(e.tagName) || !isVisible(e)) return NodeFilter.FILTER_REJECT;
+        return isWrapper(e) ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT; // skip: but look inside
+      },
     });
     while (walker.nextNode() && elements.length < most && performance.now() < deadline) {
       const element = walker.currentNode;

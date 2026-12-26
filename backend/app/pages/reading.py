@@ -1,7 +1,8 @@
 import re
 import time
 import unicodedata
-from dataclasses import dataclass, replace
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, replace
 
 from playwright.async_api import Page
 from playwright.async_api import TimeoutError as PlaywrightTimeout
@@ -14,10 +15,22 @@ READY_WITHIN = 15  # seconds
 QUIET_WITHIN = 10
 STEADY_FOR = 1
 STEADY_FOR_WHEN_INCOMPLETE = 4  # something is missing or empty, so give it more time to appear
+CONFIRM_AFTER = 4  # seconds until a new text is read once more
+MOST_CONFIRMATIONS = 3
 AROUND = 200  # pixels above and below the areas in a picture
 TALLEST_PICTURE = 4000
 
 Box = tuple[int, int, int, int]  # x, y, width, height on the whole page
+
+
+@dataclass(frozen=True)
+class Target:
+    """What to read. None is the whole page."""
+
+    selector: str | None
+    # Something that was picked. If the selector fits a second element, the page has changed, and
+    # it's better to say so than to read the wrong one. Without it, the first visible match counts.
+    exact: bool = False
 
 
 @dataclass(frozen=True)
@@ -33,23 +46,52 @@ class Snapshot:
     picture: bytes | None
     picture_size: tuple[int, int] | None
     picture_top: int  # where on the page the picture starts
-    shortened: bool
+    shortened: bool  # a text was longer than LONGEST_TEXT
 
 
 # Characters that only steer how text is shown.
+# Characters that can't be saved.
+_UNUSABLE = re.compile("[\x00\ud800-\udfff]")
 _INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200e\u200f\u2060\ufeff\u00ad\u202a\u202b\u202c\u202d\u202e"))
 
 
 def normal(text: str) -> str:
     """The text without differences that nobody can see."""
-    text = unicodedata.normalize("NFC", text).translate(_INVISIBLE)
+    text = unicodedata.normalize("NFC", _UNUSABLE.sub("", text)).translate(_INVISIBLE)
     lines = (re.sub(r"\s+", " ", line).strip() for line in text.splitlines())
     return "\n".join(line for line in lines if line)
 
 
-async def read(page: Page, selectors: list[str | None], *, picture: bool, wait: bool = True) -> Snapshot:
-    """Reads parts of the page, once it has finished changing. None is the whole page."""
-    found = await (_when_ready(page, selectors) if wait else _look(page, selectors))
+async def read(
+    page: Page,
+    targets: Sequence[Target | str | None],
+    *,
+    picture: bool,
+    wait: bool = True,
+    known: Sequence[str | None] | None = None,
+) -> Snapshot:
+    """Reads parts of the page, once it has finished changing.
+
+    `known` are the texts from last time. Anything else is only believed when it's still the same a
+    few seconds later: some pages show "Loading…" for a while, with nothing to tell that more will come.
+    """
+    targets = [t if isinstance(t, Target) else Target(t) for t in targets]
+    found = await (_when_ready(page, targets) if wait else _look(page, targets))
+    readings, shortened = _understand(found)
+    if wait and known is not None and [r.text for r in readings] != list(known):
+        for _ in range(MOST_CONFIRMATIONS):
+            await page.wait_for_timeout(CONFIRM_AFTER * 1000)
+            before = readings
+            readings, shortened = _understand(await _look(page, targets))
+            if [r.text for r in readings] == [r.text for r in before]:
+                break
+    image, size, top = None, None, 0
+    if picture:
+        image, size, top, readings = await _take_picture(page, targets, readings)
+    return Snapshot(readings, normal(await page.title()), image, size, top, shortened)
+
+
+def _understand(found: list[dict | None]) -> tuple[list[Reading], bool]:
     readings, shortened = [], False
     for part in found:
         if part is None:
@@ -58,37 +100,34 @@ async def read(page: Page, selectors: list[str | None], *, picture: bool, wait: 
         text = normal(part["text"])
         shortened |= part["long"] or len(text) > LONGEST_TEXT
         readings.append(Reading(text[:LONGEST_TEXT], tuple(part["box"])))
-    image, size, top = None, None, 0
-    if picture:
-        image, size, top, readings = await _take_picture(page, selectors, readings)
-    return Snapshot(readings, await page.title(), image, size, top, shortened)
+    return readings, shortened
 
 
-async def _look(page: Page, selectors: list[str | None]) -> list[dict | None]:
-    return await call(page, "read", {"selectors": selectors, "longest": LONGEST_TEXT})
+async def _look(page: Page, targets: list[Target]) -> list[dict | None]:
+    return await call(page, "read", {"targets": [asdict(t) for t in targets], "longest": LONGEST_TEXT})
 
 
-async def _when_ready(page: Page, selectors: list[str | None]) -> list[dict | None]:
+async def _when_ready(page: Page, targets: list[Target]) -> list[dict | None]:
     start = time.monotonic()
     try:
         # A text such as "Loading…" holds still as well, so first wait until nothing is on its way.
         await page.wait_for_load_state("networkidle", timeout=QUIET_WITHIN * 1000)
     except PlaywrightTimeout:
         pass  # some pages never stop
-    found, steady_since = await _look(page, selectors), time.monotonic()
+    found, steady_since = await _look(page, targets), time.monotonic()
     while time.monotonic() - start < READY_WITHIN:
         complete = all(part is not None and part["text"].strip() for part in found)
         if time.monotonic() - steady_since >= (STEADY_FOR if complete else STEADY_FOR_WHEN_INCOMPLETE):
             break
         await page.wait_for_timeout(250)
-        before, found = found, await _look(page, selectors)
+        before, found = found, await _look(page, targets)
         if [p and p["text"] for p in found] != [p and p["text"] for p in before]:
             steady_since = time.monotonic()
     return found
 
 
 async def _take_picture(
-    page: Page, selectors: list[str | None], readings: list[Reading]
+    page: Page, targets: list[Target], readings: list[Reading]
 ) -> tuple[bytes, tuple[int, int], int, list[Reading]]:
     """A picture of the areas and what's around them. Of the whole page if none was found.
 
@@ -100,7 +139,7 @@ async def _take_picture(
     if bottom - top > HEIGHT:
         await page.set_viewport_size({"width": WIDTH, "height": bottom - top})
         await page.wait_for_timeout(300)
-        found = await _look(page, selectors)
+        found = await _look(page, targets)
         readings = [
             replace(r, box=tuple(f["box"]) if f else None) for r, f in zip(readings, found, strict=True)
         ]

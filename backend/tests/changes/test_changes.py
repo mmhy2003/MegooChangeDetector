@@ -1,8 +1,10 @@
+import time
 from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 
+from app.changes.describe import describe
 from app.changes.models import Change, ChangedText
 from app.pictures.models import Picture
 from app.watches import service
@@ -23,6 +25,7 @@ async def watch(db, clock):
 def add(db, clock, watch):
     async def add(before="14 January", after="2 February", *, to=None, **fields):
         text = ChangedText(position=0, area_id=watch.areas[0].id, name="Date", before=before, after=after)
+        fields = {"description": describe([text]), **fields}
         change = Change(watch_id=(to or watch).id, found_at=clock(), texts=[text], **fields)
         db.add(change)
         await db.commit()
@@ -72,6 +75,17 @@ async def test_pages_have_no_gaps_while_new_changes_arrive(signed_in, add, clock
         await add()
     assert len(seen) == len(set(seen)) == 120
     assert set(seen) == set(everything)
+
+
+async def test_the_list_is_fast_with_enormous_texts(signed_in, add, clock):
+    lines = "\n".join(f"line {n}" for n in range(20_000))
+    for n in range(50):
+        clock.advance(seconds=1)
+        await add(lines, f"{lines}\n{n}", description="All changed: 1 added")
+    start = time.monotonic()
+    assert len((await signed_in.get("/api/changes")).json()["changes"]) == 50
+    assert (await signed_in.get("/api/watches")).status_code == 200
+    assert time.monotonic() - start < 1
 
 
 async def test_changes_of_one_watch(signed_in, add, db, clock):
@@ -159,5 +173,6 @@ async def test_the_list_of_watches_knows_the_last_change(signed_in, add, watch, 
         "found_at": "2026-01-01T00:01:00Z",
         "read": False,
         "before": "14 January",
+        "after": "2 February",
     }
     assert (await signed_in.get(f"/api/watches/{watch.id}")).json()["last_change"] == last

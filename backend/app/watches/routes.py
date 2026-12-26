@@ -24,11 +24,18 @@ async def _out(request: Request, db: AsyncSession, watches: Sequence[Watch]) -> 
     changes = await latest(db, [watch.id for watch in watches])
     result = []
     for watch in watches:
-        job = jobs.get(watch.id)
+        job, last = jobs.get(watch.id), changes.get(watch.id)
         extra = {
             "next_check_at": job and job.run_at,
             "checking": bool(job and job.taken_until and job.taken_until > now),
-            "last_change": LastChange.of(changes.get(watch.id)),
+            "last_change": last
+            and LastChange(
+                id=last.change.id,
+                found_at=last.change.found_at,
+                read=last.change.read_at is not None,
+                before=last.before,
+                after=last.after,
+            ),
             "problem": watch.problem
             and ProblemOut.of(watch.problem, watch.problem_detail, watch.problem_since, watch.failures),
         }

@@ -62,4 +62,5 @@ class Previews:
             preview.state, preview.title, preview.picture_id = "ready", snapshot.title, picture.id
             preview.width, preview.height = snapshot.picture_size
             preview.shortened = height > picture.height
+            preview.text_shortened = snapshot.shortened
             preview.elements = [asdict(e) for e in elements]

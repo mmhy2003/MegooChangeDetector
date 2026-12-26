@@ -24,7 +24,7 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
     serverApi<ChangeList>(`/api/changes?watch=${id}`),
   ]);
   if (!watch) notFound();
-  const missing = watch.problem?.code === "area_missing" && watch.areas.find((a) => watch.problem!.title.includes(`“${a.name}`));
+  const missing = watch.areas.filter((area) => watch.missing_areas.includes(area.id));
 
   return (
     <>
@@ -32,11 +32,13 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
       <div className="grid max-w-3xl gap-6 px-4 pb-8 sm:px-6">
         {watch.problem && (
           <ProblemPanel problem={watch.problem} timezone={timezone}>
-            {missing && (
-              <Button asChild variant="destructive">
-                <Link href={`/watches/${watch.id}/edit?pick=${missing.id}`}>Pick it again</Link>
+            {missing.map((area) => (
+              <Button key={area.id} asChild variant="destructive" className="mt-2 h-auto min-w-0 whitespace-normal">
+                <Link href={`/watches/${watch.id}/edit?pick=${area.id}`} className="wrap-anywhere">
+                  {missing.length === 1 ? "Pick it again" : `Pick “${area.name}” again`}
+                </Link>
               </Button>
-            )}
+            ))}
           </ProblemPanel>
         )}
 
@@ -47,6 +49,7 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
         </dl>
 
         <div className="grid gap-1 text-sm text-muted-foreground">
+          {watch.shortened && <p>Only the first 200,000 characters are compared.</p>}
           <p>{checkedText(watch, timezone)}</p>
           <p>Checks {everyText(watch)}.</p>
           {watch.tags.length > 0 && <p className="wrap-anywhere">Tags: {watch.tags.join(", ")}</p>}

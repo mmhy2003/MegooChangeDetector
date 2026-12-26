@@ -24,6 +24,7 @@ class Job(Base):
     kind: Mapped[str]  # check, preview or clean_up
     subject: Mapped[UUID | None]
     run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    urgent: Mapped[bool] = mapped_column(default=False, server_default="false")  # someone is waiting for it
     # Set while a checker is working on it. `taken_by` is new each time, so a checker that was
     # too slow notices that the job isn't its own any more.
     taken_by: Mapped[UUID | None]

@@ -21,6 +21,7 @@ def texts(snapshot):
         ("cafe\u0301", "caf\u00e9"),
         ("\u200bزر\u200f الطلب\n", "زر الطلب"),
         ("", ""),
+        ("a\x00b\ud83dc \U0001f600", "abc \U0001f600"),  # can't be saved, except for the last one
     ],
 )
 def test_normal(raw, expected):

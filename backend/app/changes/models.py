@@ -16,12 +16,15 @@ class Change(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     watch_id: Mapped[UUID] = mapped_column(ForeignKey("watch.id", ondelete="CASCADE"), index=True)
     found_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    description: Mapped[str] = mapped_column(
+        server_default=""
+    )  # in one sentence, see describe.py. The texts can be too long for a list
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     before_picture_id: Mapped[UUID | None] = mapped_column(ForeignKey("picture.id", ondelete="SET NULL"))
     after_picture_id: Mapped[UUID | None] = mapped_column(ForeignKey("picture.id", ondelete="SET NULL"))
 
     texts: Mapped[list["ChangedText"]] = relationship(
-        cascade="all, delete-orphan", passive_deletes=True, order_by="ChangedText.position", lazy="selectin"
+        cascade="all, delete-orphan", passive_deletes=True, order_by="ChangedText.position", lazy="raise"
     )
 
 

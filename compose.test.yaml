@@ -55,7 +55,7 @@ services:
 
   page-tests:
     build: {context: backend, target: test}
-    command: pytest -q -n 16 tests/pages
+    command: pytest -q -n 16 --maxfail 30 tests/pages
     environment:
       DATABASE_URL: postgresql+asyncpg://megoo:test@db/megoo
       SECRET_KEY: only-for-tests-0123456789-0123456789

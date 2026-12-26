@@ -25,8 +25,8 @@ export function setupCode(): string {
 /** Many changes of a watch, one per hour, the newest an hour ago. */
 export const addChanges = (watch: string, count: number) =>
   run(`WITH new AS (
-    INSERT INTO change (id, watch_id, found_at)
-    SELECT gen_random_uuid(), '${watch}', now() - n * interval '1 hour' FROM generate_series(1, ${count}) n
+    INSERT INTO change (id, watch_id, found_at, description)
+    SELECT gen_random_uuid(), '${watch}', now() - n * interval '1 hour', 'Number: 0 → ' || n FROM generate_series(1, ${count}) n
     RETURNING id, found_at
   )
   INSERT INTO changed_text (id, change_id, position, name, before, after)

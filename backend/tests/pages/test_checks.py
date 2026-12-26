@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.orm import selectinload
 
 from app.changes.models import Change
 from app.checks.run import Checks
@@ -78,7 +79,8 @@ class Watching:
 
     async def changes(self):
         async with self.sessions() as db:
-            found = await db.scalars(select(Change).order_by(Change.found_at))
+            query = select(Change).order_by(Change.found_at).options(selectinload(Change.texts))
+            found = await db.scalars(query)
             return [[(t.name, t.before, t.after) for t in change.texts] for change in found]
 
     async def next_in(self):
@@ -283,6 +285,69 @@ async def test_a_watch_that_uses_the_browser_keeps_one_picture(watch, site, db, 
     assert first != second
     assert await count(db, Picture) == 1
     assert [f.stem for f in tmp_path.iterdir()] == [str(second)]
+
+
+# Texts that aren't finished, or not complete
+
+
+@pytest.mark.parametrize("wait", [500, 2000, 3500])
+async def test_a_text_that_comes_late(watch, site, wait):
+    def page(date):
+        return f"""<p id="date">Loading…</p><p id="status">Ok</p>
+          <script>setTimeout(() => document.getElementById('date').textContent = '{date}', {wait})</script>"""
+
+    await site.shows(page("14 January"))
+    await watch.start()
+    assert texts(await watch.check())[0] == "14 January"
+    await watch.check()
+    assert await watch.changes() == []
+    await site.shows(page("2 February"))
+    await watch.check()
+    assert await watch.changes() == [[("Date", "14 January", "2 February")]]
+
+
+async def test_says_when_a_text_is_too_long(watch, site):
+    await site.shows(order(extra=f"<div>{'word ' * 50_000}</div>"))
+    await watch.start(areas=[{"name": "All", "selector": None}])
+    assert (await watch.check()).shortened is True
+    await site.shows(order())
+    assert (await watch.check()).shortened is False
+
+
+async def test_a_text_with_characters_that_cannot_be_saved(watch, site):
+    await site.shows("<p id=date></p><p id=status>x</p><script>date.textContent = 'a\\0b\\ud83d'</script>")
+    await watch.start()
+    assert texts(await watch.check())[0] == "ab"
+
+
+async def test_knows_which_areas_are_missing(watch, site):
+    await site.shows(order())
+    await watch.start()
+    now = await watch.check()
+    await site.shows('<p id="date">14 January</p>')
+    now = await watch.check()
+    assert now.missing_areas == [now.areas[1].id]
+    await site.shows(order())
+    assert (await watch.check()).missing_areas == []
+
+
+async def test_another_page_starts_with_another_picture(watch, site, db, clock):
+    await site.shows(order())
+    await watch.start()
+    first = (await watch.check()).picture_id
+    await service.change(db, watch.id, WatchChange(url=f"{site.url}?2"), clock())
+    await db.commit()
+    await watch.check()
+    assert (await watch.now()).picture_id not in (None, first)
+
+
+async def test_a_change_knows_its_description(watch, site, db):
+    await site.shows(order())
+    await watch.start()
+    await watch.check()
+    await site.shows(order("2 February"))
+    await watch.check()
+    assert (await db.scalar(select(Change.description))) == "Date: 14 January → 2 February"
 
 
 # When things happen at the same time

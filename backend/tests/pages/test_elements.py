@@ -1,7 +1,7 @@
 import pytest
 
 from app.pages.elements import pickable
-from app.pages.reading import read
+from app.pages.reading import Target, read
 
 ORDER = """<header><nav><a href="#">Home</a></nav></header>
 <div class="css-1x2y3z"><div><p>Order</p><p>14 January</p></div><div><p>Status</p><p>Confirmed</p></div></div>
@@ -14,7 +14,8 @@ async def picked(page, text):
 
 
 async def text_of(page, selector):
-    return (await read(page, [selector], picture=False, wait=False)).readings[0].text
+    """What a watch reads for something that was picked."""
+    return (await read(page, [Target(selector, exact=True)], picture=False, wait=False)).readings[0].text
 
 
 async def test_picked_selectors_find_exactly_their_element(opened, site):
@@ -80,6 +81,48 @@ async def test_a_banner_above_never_makes_another_element_count(opened, site, wr
         await site.shows("<div>Sale!</div>" + wrap.format(ORDER))
         async with opened() as page:
             assert await text_of(page, selector) == "14 January"
+
+
+@pytest.mark.parametrize(
+    ("html", "added"),
+    [
+        ('<p>On <span class="delivery">x</span></p>', '<p class="ad"><span class="delivery">Sale</span></p>'),
+        ("<ul><li>One</li><li>x</li></ul>", "<ul><li>Home</li><li>Shop</li></ul>"),
+        (
+            "<table><tr><td>Price</td><td>x</td></tr></table>",
+            "<table><tr><td>Big</td><td>Offers</td></tr></table>",
+        ),
+        ("<h1>x</h1>", "<h1>Big winter sale</h1>"),
+        ('<b data-id="price">x</b>', '<b data-id="price">99 EUR</b>'),
+    ],
+)
+async def test_a_look_alike_above_never_counts(opened, site, html, added):
+    await site.shows(html)
+    async with opened() as page:
+        selector = (await picked(page, "x")).selector
+        assert await text_of(page, selector) == "x"
+    await site.shows(added + html)
+    async with opened() as page:
+        assert await text_of(page, selector) in ("x", None)
+
+
+@pytest.mark.parametrize(
+    "name", ["font-bold", "text-lg", "Price_value__kXmPq", "css-abcdef", "sc-bdVaJa", "underline"]
+)
+async def test_names_from_styling_tools_are_not_used(opened, site, name):
+    await site.shows(f'<p class="{name}">x</p>')
+    async with opened() as page:
+        assert name not in (await picked(page, "x")).selector
+
+
+async def test_wrappers_that_are_not_drawn_themselves(opened, site):
+    # display: contents has no box of its own, but what's inside is there.
+    await site.shows('<div id="w" style="display:contents"><p>Hello</p><p>World</p></div>')
+    async with opened() as page:
+        assert [e.text for e in await pickable(page)] == ["Hello", "World"]
+        snapshot = await read(page, ["#w"], picture=True, wait=False)
+    assert snapshot.readings[0].text == "Hello\nWorld"
+    assert snapshot.readings[0].box[3] > 30
 
 
 async def test_enormous_pages_can_be_picked_from(opened, site):

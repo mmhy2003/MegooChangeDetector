@@ -6,7 +6,6 @@ from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from app.changes import service
-from app.changes.describe import describe
 from app.changes.difference import difference
 from app.changes.models import Change
 from app.changes.schemas import ChangeList, ChangeListed, ChangeOut, PartOut, PictureOut, TextOut, WatchName
@@ -26,14 +25,14 @@ def _listed(change: Change, watch: Watch) -> ChangeListed:
         watch=WatchName(id=watch.id, name=watch.name),
         found_at=change.found_at,
         read=change.read_at is not None,
-        description=describe(change.texts),
+        description=change.description,
     )
 
 
 @router.get("/changes")
 async def find(db: Db, before: str = "", watch: UUID | None = None) -> ChangeList:
     found, older = await service.find(db, before, watch)
-    listed = await run_in_threadpool(lambda: [_listed(*each) for each in found])
+    listed = [_listed(*each) for each in found]
     return ChangeList(changes=listed, older=older, unread=await service.unread(db))
 
 
