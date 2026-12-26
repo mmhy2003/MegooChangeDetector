@@ -1,0 +1,24 @@
+# Used by scripts/test.sh. Each group of tests runs as its own Compose project.
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: megoo
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: megoo
+    command: postgres -c fsync=off -c full_page_writes=off
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      # -h: the server started for first-time setup doesn't listen on the network
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "megoo"]
+      interval: 1s
+      retries: 60
+
+  backend-tests:
+    build: {context: backend, target: test}
+    environment:
+      DATABASE_URL: postgresql+asyncpg://megoo:test@db/megoo
+      SECRET_KEY: only-for-tests-0123456789-0123456789
+    volumes: ["./backend:/app:ro"]
+    depends_on:
+      db: {condition: service_healthy}
