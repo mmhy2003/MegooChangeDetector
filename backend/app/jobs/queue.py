@@ -16,7 +16,7 @@ TAKING = 0x74616B65  # a lock in the database
 RETRY_AFTER = timedelta(seconds=30)
 
 # The checker takes these separately, so that an alert never waits for a page.
-PAGES = ("check", "preview", "clean_up")
+PAGES = ("check", "preview", "try_sign_in", "clean_up")
 ALERTS = ("deliver",)
 SIGN_INS = ("sign_in",)  # each takes as long as the user does
 

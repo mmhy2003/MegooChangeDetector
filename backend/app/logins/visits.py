@@ -55,10 +55,10 @@ class Visited[Found]:
     session: Session | None  # to keep, because the site has renewed it
 
 
-async def access(db: AsyncSession, id: UUID) -> Access | None:
+async def access(db: AsyncSession, id: UUID, any_state: bool = False) -> Access | None:
     """None if the user has to sign in first."""
     login = await service.get(db, id, session=True)
-    if login.state != "ready":
+    if login.state != "ready" and not any_state:
         return None
     try:
         session, marks = service.read_session(login), service.read_marks(login)

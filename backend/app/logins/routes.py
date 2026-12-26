@@ -11,7 +11,7 @@ from app.jobs import queue
 from app.jobs.models import Job
 from app.logins import service
 from app.logins.models import Login
-from app.logins.schemas import BrowserIn, LoginChange, LoginIn, LoginOut
+from app.logins.schemas import AutomaticIn, BrowserIn, LoginChange, LoginIn, LoginOut
 
 router = APIRouter()
 
@@ -20,7 +20,8 @@ async def _out(db: AsyncSession, logins: Sequence[Login]) -> list[LoginOut]:
     watches = await service.watches_of(db, logins)
     result = []
     for login in logins:
-        fields = {name: getattr(login, name) for name in LoginOut.model_fields if name != "watches"}
+        known = LoginOut.model_fields.keys() - {"watches", "username"}
+        fields = {name: getattr(login, name) for name in known} | {"username": service.username(login)}
         named = [{"id": watch.id, "name": watch.name} for watch in watches[login.id]]
         result.append(LoginOut.model_validate(fields | {"watches": named}))
     return result
@@ -53,6 +54,20 @@ async def change(id: UUID, body: LoginChange, db: Db) -> LoginOut:
 @router.delete("/logins/{id}", status_code=204)
 async def delete(id: UUID, db: Db) -> None:
     await service.delete(db, id)
+
+
+# Sign in for me
+
+
+@router.put("/logins/{id}/automatic", status_code=202)
+async def turn_on_automatic(id: UUID, body: AutomaticIn, request: Request, db: Db) -> None:
+    """Tries it first. The login says how that went."""
+    await service.try_automatic(db, id, body.username, body.password, request.app.state.clock())
+
+
+@router.delete("/logins/{id}/automatic", status_code=204)
+async def turn_off_automatic(id: UUID, db: Db) -> None:
+    await service.forget_automatic(db, id)
 
 
 # The login browser. See bridge.py for its WebSockets

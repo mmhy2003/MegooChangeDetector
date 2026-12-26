@@ -49,7 +49,9 @@ async def test_a_new_login(signed_in):
         "sign_in_url": "https://x.com/login",
         "state": "new",
         "signed_out_since": None,
-        "when_expired": "ask",
+        "automatic": "off",
+        "automatic_message": None,
+        "username": None,
         "watches": [],
     }
     assert (await signed_in.get(f"/api/logins/{login['id']}")).json() == login

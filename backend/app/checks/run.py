@@ -16,6 +16,7 @@ from app.events import tell
 from app.jobs import queue
 from app.jobs.models import Job
 from app.logins import service as logins
+from app.logins.automatic import Automatic
 from app.logins.sessions import Session
 from app.logins.visits import Access, SignedOut, access, keep, visit
 from app.pages.browser import Chrome
@@ -93,7 +94,12 @@ class Checks:
         except TimeoutError:
             outcome = _Outcome(problem=PageError("too_slow"))
         except SignedOut:
-            outcome = _Outcome(signed_out=True)
+            try:
+                if await Automatic(self.sessions, self.chrome, self.clock).recover(watch.login):
+                    return  # the watches of this login have new jobs, and so has this one
+                outcome = _Outcome(signed_out=True)
+            except PageError as error:
+                outcome = _Outcome(problem=error)
         except PageError as error:
             if error.code == "browser_stopped" and job.tries < MOST_TRIES:
                 async with self.sessions.begin() as db:

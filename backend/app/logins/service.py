@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -15,7 +16,7 @@ from app.logins.models import Login
 from app.logins.schemas import LoginChange, LoginIn
 from app.logins.sessions import Session
 from app.logins.signed_in import Marks
-from app.vault import seal, unseal
+from app.vault import VaultError, seal, unseal
 from app.watches import service as watches
 from app.watches.models import Watch
 
@@ -85,11 +86,17 @@ def read_marks(login: Login) -> Marks | None:
 
 
 async def signed_in(
-    db: AsyncSession, id: UUID, session: Session, marks: Marks, test_url: str, now: datetime
+    db: AsyncSession, id: UUID, session: Session, marks: Marks | None, test_url: str | None, now: datetime
 ) -> Login:
-    """Someone has signed in, so its watches go on. Raises SessionTooLarge."""
+    """Someone has signed in, so its watches go on. Raises SessionTooLarge.
+
+    Without marks and test page, those from before stay.
+    """
     login = await get(db, id, lock=True)
-    login.session, login.marks, login.test_url = seal(session.to_json()), seal(marks.to_json()), test_url
+    login.session = seal(session.to_json())
+    if marks is not None:
+        login.marks, login.test_url = seal(marks.to_json()), test_url
+    login.automatic_failed, login.automatic_message = False, None
     login.session_version += 1
     login.state, login.signed_out_since = "ready", None
     await db.flush()
@@ -115,8 +122,22 @@ async def signed_out(db: AsyncSession, id: UUID, version: int, now: datetime, ch
         await queue.remove(db, "check", watch.id)
         await tell(db, "watch", watch.id)
     await tell(db, "login", id)
-    await alert_about_login(db, login, waiting, now, channels)
+    await alert_about_login(db, login, waiting, now, channels, tried=login.automatic_failed)
     return True
+
+
+@dataclass(frozen=True)
+class Credentials:
+    username: str
+    password: str
+    origin: str | None  # where the password was typed when it worked. None at the first try
+
+    def __repr__(self) -> str:
+        return "Credentials(…)"
+
+
+def read_credentials(login: Login) -> Credentials:
+    return Credentials(unseal(login.username), unseal(login.password), login.password_origin)
 
 
 async def save_session(db: AsyncSession, id: UUID, version: int, session: Session) -> bool:
@@ -124,3 +145,32 @@ async def save_session(db: AsyncSession, id: UUID, version: int, session: Sessio
     ours = update(Login).where(Login.id == id, Login.session_version == version)
     ours = ours.values(session=seal(session.to_json())).execution_options(synchronize_session=False)
     return (await db.execute(ours)).rowcount == 1
+
+
+# Sign in for me. automatic.py does it
+
+
+def username(login: Login) -> str | None:
+    try:
+        return unseal(login.username) if login.username else None
+    except VaultError:
+        return None
+
+
+async def try_automatic(db: AsyncSession, id: UUID, username: str, password: str, now: datetime) -> None:
+    login = await get(db, id, lock=True)
+    if login.marks is None:  # without them nobody can tell whether it worked
+        raise AppError(409, "sign_in_first", f"Sign in to {login.name} yourself first.")
+    login.username, login.password, login.password_origin = seal(username), seal(password), None
+    login.automatic, login.automatic_failed, login.automatic_message = "trying", False, None
+    await queue.put(db, "try_sign_in", id, now, urgent=True, group=login.id)
+    await tell(db, "login", id)
+
+
+async def forget_automatic(db: AsyncSession, id: UUID, message: str | None = None) -> None:
+    """`message`: why, if it's not the user who wants it."""
+    login = await get(db, id, lock=True)
+    login.automatic, login.automatic_failed, login.automatic_message = "off", False, message
+    login.username = login.password = login.password_origin = None
+    await queue.remove(db, "try_sign_in", id)
+    await tell(db, "login", id)

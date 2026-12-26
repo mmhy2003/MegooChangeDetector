@@ -29,4 +29,10 @@ class Login(Base):
     session_version: Mapped[int] = mapped_column(default=0, server_default="0")
     marks: Mapped[bytes | None]  # how the test page looks, see signed_in.py
 
-    when_expired: Mapped[str] = mapped_column(default="ask", server_default="ask")  # or sign_in
+    # Sign in for me, see automatic.py
+    automatic: Mapped[str] = mapped_column(default="off", server_default="off")  # off, trying or on
+    automatic_failed: Mapped[bool] = mapped_column(default=False, server_default="false")  # since then: ask
+    automatic_message: Mapped[str | None]  # why it didn't work, for the user
+    username: Mapped[bytes | None]
+    password: Mapped[bytes | None]
+    password_origin: Mapped[str | None]  # the only place where the password may be typed

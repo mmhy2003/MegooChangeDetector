@@ -23,7 +23,12 @@ def upgrade() -> None:
         sa.Column("session", sa.LargeBinary(), nullable=True),
         sa.Column("session_version", sa.Integer(), server_default="0", nullable=False),
         sa.Column("marks", sa.LargeBinary(), nullable=True),
-        sa.Column("when_expired", sa.String(), server_default="ask", nullable=False),
+        sa.Column("automatic", sa.String(), server_default="off", nullable=False),
+        sa.Column("automatic_failed", sa.Boolean(), server_default="false", nullable=False),
+        sa.Column("automatic_message", sa.String(), nullable=True),
+        sa.Column("username", sa.LargeBinary(), nullable=True),
+        sa.Column("password", sa.LargeBinary(), nullable=True),
+        sa.Column("password_origin", sa.String(), nullable=True),
         sa.PrimaryKeyConstraint("id"),
     )
     op.add_column("watch", sa.Column("login_id", sa.Uuid(), nullable=True))

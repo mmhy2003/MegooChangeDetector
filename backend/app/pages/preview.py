@@ -9,6 +9,7 @@ from app.events import tell
 from app.jobs import queue
 from app.jobs.models import Job
 from app.logins import service as logins
+from app.logins.automatic import Automatic
 from app.logins.visits import SignedOut, Visited, access, keep, visit
 from app.pages.browser import Chrome
 from app.pages.elements import Element, pickable
@@ -18,7 +19,7 @@ from app.pages.reading import Snapshot, read
 from app.pictures import store
 
 LIMIT = 75  # seconds. Someone is waiting
-LIMIT_WITH_LOGIN = 110
+LIMIT_WITH_LOGIN = 180  # it may have to sign in first
 MOST_TRIES = 2
 
 
@@ -55,7 +56,14 @@ class Previews:
                 if login:
                     browser = await self.chrome.browser()
                     # Always make sure: nobody wants to pick something on a page for strangers.
-                    visited = await visit(browser, login, preview.url, _look, matters=lambda _: True)
+                    try:
+                        visited = await visit(browser, login, preview.url, _look, matters=lambda _: True)
+                    except SignedOut:
+                        if not await Automatic(self.sessions, self.chrome, self.clock).recover(login):
+                            raise
+                        async with self.sessions() as db:
+                            login = await access(db, preview.login_id)
+                        visited = await visit(browser, login, preview.url, _look, matters=lambda _: True)
                 else:
                     async with open_page(await self.chrome.browser(), preview.url, quickly=False) as page:
                         visited = Visited(await _look(page), None)

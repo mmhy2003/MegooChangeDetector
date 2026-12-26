@@ -65,9 +65,16 @@ def waiting(watches: Sequence[Watch]) -> str:
 
 
 async def alert_about_login(
-    db: AsyncSession, login: Login, watches: Sequence[Watch], now: datetime, channels: Channels
+    db: AsyncSession,
+    login: Login,
+    watches: Sequence[Watch],
+    now: datetime,
+    channels: Channels,
+    tried: bool = False,
 ) -> None:
-    body = f"Signed you out. {waiting(watches)}".strip()
+    """`tried`: the app tried to sign in by itself."""
+    what = "Signed you out, and signing in for you didn't work." if tried else "Signed you out."
+    body = f"{what} {waiting(watches)}".strip()
     alert = Alert(id=uuid4(), kind="sign_in", login_id=login.id, title=login.name, body=body, created_at=now)
     alert.path = f"/logins/{login.id}/sign-in"
     db.add(alert)

@@ -27,13 +27,20 @@ class BrowserIn(BaseModel):
     instead: bool = False
 
 
+class AutomaticIn(BaseModel):
+    username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    password: Annotated[str, StringConstraints(min_length=1, max_length=500)]
+
+
 class LoginOut(BaseModel):
-    """Never the session, or anything that was typed to get it."""
+    """Never the session or the password."""
 
     id: UUID
     name: str
     sign_in_url: str
     state: Literal["new", "ready", "signed_out"]
     signed_out_since: datetime | None
-    when_expired: Literal["ask", "sign_in"]
+    automatic: Literal["off", "trying", "on"]  # Sign in for me
+    automatic_message: str | None
+    username: str | None
     watches: list[WatchName]

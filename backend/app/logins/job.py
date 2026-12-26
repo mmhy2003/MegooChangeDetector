@@ -9,13 +9,16 @@ from uuid import UUID
 import aiohttp
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.checks.problems import explain
 from app.clock import Clock
 from app.jobs import queue
 from app.jobs.models import Job
 from app.logins import service
+from app.logins.automatic import REASONS, DidNotWork, sign_in
 from app.logins.bridge import INTERNAL, door_key
 from app.logins.browser import IDLE, LoginBrowser, Result
-from app.logins.sessions import Session
+from app.logins.sessions import Session, SessionTooLarge
+from app.logins.visits import access
 from app.pages.browser import Chrome
 from app.pages.loading import PageError
 from app.vault import VaultError
@@ -106,3 +109,38 @@ def _old_session(login) -> Session | None:
         return service.read_session(login)
     except VaultError:
         return None
+
+
+class Tries:
+    """Does jobs of the kind "try_sign_in": the first time that the app signs in for the user."""
+
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], chrome: Chrome, clock: Clock):
+        self._sessions = sessions
+        self._chrome = chrome
+        self._clock = clock
+
+    async def run(self, job: Job) -> None:
+        async with self._sessions.begin() as db:
+            row = await service.get(db, job.subject, session=True)
+            login = await access(db, row.id, any_state=True)
+            credentials = service.read_credentials(row)
+        message = None
+        try:
+            if job.tries > 1:
+                raise DidNotWork("stopped")  # it may have typed the password already
+            session, origin = await sign_in(await self._chrome.browser(), login, credentials)
+        except DidNotWork as error:
+            message = error.message
+        except PageError as error:
+            message = f"{explain(error.code, error.detail).title}."
+        async with self._sessions.begin() as db:
+            if not await queue.finish(db, job):
+                return  # the user has turned it off, or on again
+            if message is None:
+                try:
+                    row = await service.signed_in(db, job.subject, session, None, None, self._clock())
+                    row.automatic, row.password_origin = "on", origin
+                    return
+                except SessionTooLarge:
+                    message = REASONS["not_signed_in"]
+            await service.forget_automatic(db, job.subject, message)
