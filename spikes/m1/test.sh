@@ -2,15 +2,19 @@
 # Runs the test groups side by side. Each group gets its own containers, because
 # tests reset the test site. The containers stay up between runs: "test.sh down" stops them.
 #   test.sh                 every group
-#   test.sh sessions viewer only these
+#   test.sh viewer viewer2  only these
 set -uo pipefail
 cd "$(dirname "$0")"
 
+# file:which tests
+saves="works_in_a_new_browser"
+flows="sign_in or dropdown or saving or popup or left_alone"
 declare -A groups=(
-  [sessions]="tests/test_sessions.py -k works_in_a_new_browser"
-  [expiry]="tests/test_sessions.py -k not(works_in_a_new_browser)"
-  [viewer]="tests/test_viewer.py"
-  [flaresolverr]="tests/test_flaresolverr.py"
+  [sessions]="test_sessions.py:$saves"
+  [expiry]="test_sessions.py:not ($saves)"
+  [viewer]="test_viewer.py:$flows"
+  [viewer2]="test_viewer.py:not ($flows)"
+  [flaresolverr]="test_flaresolverr.py:"
 )
 compose() { docker compose --progress quiet -p "megoo-m1-$1" "${@:2}"; }
 
@@ -19,15 +23,15 @@ if [ "${1:-}" = down ]; then
   wait; exit
 fi
 
-names=("$@"); [ $# -gt 0 ] || names=(sessions expiry viewer flaresolverr)
+names=("$@"); [ $# -gt 0 ] || names=(sessions expiry viewer viewer2 flaresolverr)
 docker compose --progress quiet build testsite spike || exit 1
 logs=$(mktemp -d)
 pids=()
 for g in "${names[@]}"; do
   (
-    read -ra args <<< "${groups[$g]}"
+    IFS=: read -r file which <<< "${groups[$g]}"
     compose "$g" up -d --wait testsite browser flaresolverr &&
-      compose "$g" run --rm -T --no-deps spike pytest -q "${args[@]}"
+      compose "$g" run --rm -T --no-deps spike pytest -q "tests/$file" -k "$which"
   ) > "$logs/$g" 2>&1 &
   pids+=($!)
 done
