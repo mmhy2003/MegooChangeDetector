@@ -1,0 +1,14 @@
+{
+  "name": "megoo-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "playwright test", "lint": "tsc --noEmit" },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "@playwright/test": "1.66.1",
+    "@types/node": "^24",
+    "@types/pg": "^8",
+    "pg": "^8.16.0",
+    "typescript": "^5"
+  }
+}

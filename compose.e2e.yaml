@@ -1,0 +1,21 @@
+# Added to compose.yaml by scripts/test.sh for the end-to-end tests.
+services:
+  caddy:
+    ports: !reset []
+
+  db:
+    # The tests change the database directly, to reset it and to end sign-ins.
+    networks: [edge, data]
+    volumes: !override
+      - type: tmpfs
+        target: /var/lib/postgresql
+
+  e2e:
+    build: e2e
+    network_mode: service:caddy
+    profiles: [test]
+    environment:
+      CI: "1"
+      DATABASE_URL: postgresql://megoo:${POSTGRES_PASSWORD}@db/megoo
+      SECRET_KEY: ${SECRET_KEY}
+    init: true

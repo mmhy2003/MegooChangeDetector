@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Runs every group of tests side by side, each with its own containers.
+#   scripts/test.sh                  everything
+#   scripts/test.sh backend e2e      only these
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+group() { docker compose --progress quiet -p "megoo-test-$1" "${@:2}"; }
+
+run_backend() { group backend -f compose.test.yaml run --rm --build -T backend-tests; }
+run_frontend() { group frontend -f compose.test.yaml run --rm --build -T frontend-tests; }
+run_testsite() { group testsite -f compose.test.yaml run --rm --build -T testsite-tests; }
+run_setup() { scripts/test-setup.sh; }
+
+run_e2e() {
+  local e2e=(-f compose.yaml -f compose.e2e.yaml --env-file e2e/test.env)
+  # Only Caddy may be reachable from outside.
+  docker compose --env-file e2e/test.env -f compose.yaml config --format json |
+    docker run --rm -i node:24-slim node -e '
+      const { services } = JSON.parse(require("fs").readFileSync(0));
+      const open = Object.keys(services).filter((name) => services[name].ports?.length);
+      if (open.join() !== "caddy") { console.log("FAILED: these publish ports:", open); process.exit(1); }' || return 1
+  group e2e "${e2e[@]}" build && group e2e "${e2e[@]}" up -d --wait caddy &&
+    group e2e "${e2e[@]}" run --rm -T e2e
+  local result=$?
+  [ $result = 0 ] || group e2e "${e2e[@]}" logs --tail 20 api frontend caddy
+  return $result
+}
+
+clean_up() {
+  case $1 in
+    e2e) group e2e -f compose.yaml -f compose.e2e.yaml --env-file e2e/test.env --profile test down -v ;;
+    setup) ;;
+    *) group "$1" -f compose.test.yaml down -v ;;
+  esac
+}
+
+groups=("$@"); [ $# -gt 0 ] || groups=(backend frontend testsite setup e2e)
+logs=$(mktemp -d)
+pids=()
+for name in "${groups[@]}"; do
+  ("run_$name"; result=$?; clean_up "$name" > /dev/null 2>&1; exit $result) > "$logs/$name" 2>&1 &
+  pids+=($!)
+done
+
+failed=()
+for i in "${!groups[@]}"; do
+  name=${groups[$i]}
+  if wait "${pids[$i]}"; then
+    echo "== $name: passed"; tail -n 3 "$logs/$name"
+  else
+    failed+=("$name"); echo "== $name: FAILED"; tail -n 80 "$logs/$name"
+  fi
+done
+rm -r "$logs"
+[ ${#failed[@]} = 0 ] || { echo; echo "Failed: ${failed[*]}"; exit 1; }

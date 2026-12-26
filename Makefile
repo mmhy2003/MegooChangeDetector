@@ -1,0 +1,40 @@
+.DEFAULT_GOAL := help
+.PHONY: help setup up down logs dev test lint migrate migration reset-password
+
+DEV := docker compose -f compose.yaml -f compose.dev.yaml
+CHECK := docker compose --progress quiet -p megoo-lint -f compose.test.yaml run --rm --build --no-deps -T
+
+help: ## Show this list
+	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+setup: ## Create .env, or fill in what's missing
+	@scripts/setup.sh
+
+up: ## Build and start the app
+	@scripts/up.sh
+
+down: ## Stop the app. Your data is kept
+	docker compose down
+
+logs: ## Follow what the app is doing
+	docker compose logs -f --tail 100
+
+dev: ## Work on the app, with live reload, on http://localhost:8080
+	$(DEV) up --build
+
+test: ## Run all tests
+	@scripts/test.sh
+
+lint: ## Run all code checks
+	$(CHECK) backend-tests sh -c "ruff check --no-cache . && ruff format --no-cache --check ."
+	$(CHECK) frontend-tests pnpm lint
+
+migrate: ## Apply database migrations (this also happens on start)
+	docker compose exec api alembic upgrade head
+
+migration: ## Create a migration from changed models: make migration name="add tags"
+	@test -n "$(name)" || { echo 'Give it a name: make migration name="add tags"'; exit 1; }
+	$(DEV) run --rm --build -u $$(id -u):$$(id -g) api sh -c 'alembic upgrade head && alembic revision --autogenerate -m "$$0"' "$(name)"
+
+reset-password: ## Choose a new password for the account
+	docker compose exec api python -m app.cli reset-password

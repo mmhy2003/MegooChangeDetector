@@ -1,0 +1,84 @@
+name: megoo-change-detector
+
+x-defaults: &defaults
+  restart: unless-stopped
+  logging:
+    options: {max-size: 10m, max-file: "3"}
+
+services:
+  caddy:
+    <<: *defaults
+    image: caddy:2-alpine
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1/32}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data  # holds the https certificates
+      - caddy-config:/config
+    networks: [edge]
+    depends_on:
+      api: {condition: service_healthy}
+      frontend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      start_period: 20s
+      start_interval: 1s
+
+  frontend:
+    <<: *defaults
+    build: {context: frontend, target: production}
+    networks: [edge]
+    healthcheck:
+      # Any answer will do: it means the server is up.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(() => process.exit(0), () => process.exit(1))"]
+      interval: 10s
+      start_period: 30s
+      start_interval: 1s
+
+  api:
+    <<: *defaults
+    build: {context: backend, target: production}
+    environment:
+      DATABASE_URL: postgresql+asyncpg://megoo:${POSTGRES_PASSWORD:?Run make setup first}@db/megoo
+      SECRET_KEY: ${SECRET_KEY:?Run make setup first}
+    networks: [edge, data]
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+
+  db:
+    <<: *defaults
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: megoo
+      POSTGRES_DB: megoo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run make setup first}
+    volumes:
+      - db-data:/var/lib/postgresql
+    networks: [data]
+    healthcheck:
+      # -h: the server started for first-time setup doesn't listen on the network
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "megoo"]
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+
+networks:
+  edge:
+  data:
+    internal: true
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:

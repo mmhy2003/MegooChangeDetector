@@ -1,0 +1,23 @@
+# Added to compose.yaml by `make dev`: live reload, on http://localhost:8080, with its own database.
+name: megoo-change-detector-dev
+services:
+  caddy:
+    ports: !override
+      - "8080:80"
+    environment:
+      SITE_ADDRESS: ":80"
+
+  api:
+    build: {target: test}
+    command: sh -c "alembic upgrade head && uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*' --reload --reload-dir app"
+    volumes:
+      - ./backend:/app
+
+  frontend:
+    build: {target: test}
+    command: pnpm dev
+    environment:
+      NODE_ENV: development
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
