@@ -6,7 +6,7 @@ Watches web pages for you, including pages behind a login, and tells you when so
 
 ## Install
 
-You need Docker with Compose, and `make`.
+You need Docker with Compose, `make`, and about 1 GB of free memory. With 20 watches it uses about 500 MB, and more for a moment while it opens heavy pages.
 
 ```bash
 git clone https://github.com/mmhy2003/MegooChangeDetector.git
