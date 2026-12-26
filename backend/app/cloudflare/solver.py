@@ -23,6 +23,9 @@ TITLE = "Just a moment..."  # of Cloudflare's page
 LONGEST = 60  # seconds for one page
 WAIT = 60  # seconds in line
 CONNECT_WITHIN = 3
+# Now and then its browser doesn't start, or it looks at a page while that is loading again. Neither says
+# anything about the site.
+STUMBLED = ("session not created", "no such element")
 REST = 300  # seconds that it isn't asked after it has hung
 
 
@@ -76,8 +79,7 @@ class Solver:
             raise NotSolved("busy") from None
         try:
             answer = await self._ask(url, cookies)
-            # Now and then its browser doesn't start, which says nothing about the site.
-            if "session not created" in str(answer.get("message")):
+            if any(words in str(answer.get("message")) for words in STUMBLED):
                 answer = await self._ask(url, cookies)
         finally:
             self._line.release()

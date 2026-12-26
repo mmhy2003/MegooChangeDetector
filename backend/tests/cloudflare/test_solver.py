@@ -14,6 +14,11 @@ COOKIE = {"name": "cf_clearance", "value": "secret-clearance", "domain": ".x.com
 SOLVED = {"url": "https://x.com/", "response": "<p>Hi</p>", "cookies": [COOKIE], "userAgent": "A"}
 OK = {"status": "ok", "message": "", "solution": SOLVED}
 NOT_STARTED = {"status": "error", "message": "Error: session not created: cannot connect to chrome"}
+RELOADING = {
+    "status": "error",
+    "message": "Error: Error solving the challenge. Message: no such element: Unable to locate element: "
+    '{"method":"tag name","selector":"html"}',
+}
 
 
 def error(message):
@@ -113,10 +118,11 @@ def test_the_setting_decides(monkeypatch, profiles, on):
     assert make_solver().on is on
 
 
-async def test_tries_again_only_when_its_own_browser_did_not_start(solver, flaresolverr):
-    flaresolverr.answers += [NOT_STARTED, OK]
+@pytest.mark.parametrize("stumbled", [NOT_STARTED, RELOADING])
+async def test_tries_again_once_when_it_stumbled_itself(solver, flaresolverr, stumbled):
+    flaresolverr.answers += [stumbled, OK]
     assert (await solver.solve("https://x.com/")).html == "<p>Hi</p>"
-    flaresolverr.answers += [NOT_STARTED, NOT_STARTED, OK]
+    flaresolverr.answers += [stumbled, stumbled, OK]
     with pytest.raises(NotSolved) as caught:
         await solver.solve("https://x.com/")
     assert caught.value.reason == "failed"
