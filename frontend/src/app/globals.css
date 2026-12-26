@@ -1,0 +1,122 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* 600 px is an unfolded Galaxy Fold. From 1024 px (lg) there's room for the full menu. */
+@theme {
+  --breakpoint-sm: 37.5rem;
+}
+
+@theme inline {
+  --font-sans: var(--font-schibsted), system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-highlight: var(--highlight);
+  --color-highlight-foreground: var(--highlight-foreground);
+  --color-attention: var(--attention);
+  --color-attention-foreground: var(--attention-foreground);
+  --color-attention-surface: var(--attention-surface);
+  --color-attention-surface-foreground: var(--attention-surface-foreground);
+  --color-destructive: var(--attention);
+  --color-destructive-foreground: var(--attention-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* Yellow (highlight) marks what changed. Red (attention) is only for things that need the user.
+   colours.test.ts checks that text stays readable. */
+:root {
+  --radius: 0.625rem;
+  --background: #F4F7F7;
+  --foreground: #102A30;
+  --card: #FFFFFF;
+  --card-foreground: #102A30;
+  --popover: #FFFFFF;
+  --popover-foreground: #102A30;
+  --primary: #0B4550;
+  --primary-foreground: #FFFFFF;
+  --secondary: #E3EDEE;
+  --secondary-foreground: #102A30;
+  --muted: #E9F0F0;
+  --muted-foreground: #54696E;
+  --accent: #E3EDEE;
+  --accent-foreground: #102A30;
+  --highlight: #FFD166;
+  --highlight-foreground: #102A30;
+  --attention: #B53A1E;
+  --attention-foreground: #FFFFFF;
+  --attention-surface: #FCEBE5;
+  --attention-surface-foreground: #5E1E10;
+  --border: #D8E1E2;
+  --input: #7C9095;
+  --ring: #0B4550;
+}
+
+.dark {
+  --background: #0C1C20;
+  --foreground: #E6F0F0;
+  --card: #13292E;
+  --card-foreground: #E6F0F0;
+  --popover: #13292E;
+  --popover-foreground: #E6F0F0;
+  --primary: #FFB71B;
+  --primary-foreground: #102A30;
+  --secondary: #1D3A41;
+  --secondary-foreground: #E6F0F0;
+  --muted: #1A343A;
+  --muted-foreground: #9DB3B6;
+  --accent: #1D3A41;
+  --accent-foreground: #E6F0F0;
+  --highlight: #FFB71B;
+  --highlight-foreground: #102A30;
+  --attention: #FF8F75;
+  --attention-foreground: #102A30;
+  --attention-surface: #3A1E1A;
+  --attention-surface-foreground: #FFD9CF;
+  --border: #35565D;
+  --input: #5F7F87;
+  --ring: #FFB71B;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

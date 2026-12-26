@@ -22,3 +22,6 @@ services:
     volumes: ["./backend:/app:ro"]
     depends_on:
       db: {condition: service_healthy}
+
+  frontend-tests:
+    build: {context: frontend, target: test}
