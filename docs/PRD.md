@@ -365,7 +365,7 @@ checker (same code as api) ─┬─→ db
 - **One domain.** Caddy sends `/api/*`, including live connections, to FastAPI and everything else to Next.js. The address is a setting. Caddy can also serve plain http, for home networks or behind another proxy **(proposed)**.
 - **Jobs in PostgreSQL.** A job whose checker stops is picked up again. Two checkers must never run the same job, so that more can be added later.
 - **Browser limits.** Two pages at a time by default, with a memory limit and a time limit per check **(proposed)**. A crashed browser restarts by itself.
-- **Matching versions.** Playwright needs the same major and minor version in the browser container and the Python code. Pin both together.
+- **Matching versions.** Playwright needs the same major and minor version in the browser container and the Python code. Pin both together, and choose the release whose Chromium version is closest to FlareSolverr's **(proposed)**.
 - **Login browser.** It shows a live picture of the page and passes input back. It is not a remote desktop (VNC) view, which would be unusable at 280 px.
 
 ### Commands
@@ -419,7 +419,9 @@ Checked by hand before release:
 
 ### What milestone 1 must show **(proposed)**
 
-Before it starts, the product owner names two or three real sites, ideally one with a login and one behind Cloudflare. **These haven't been chosen yet.** Tests run from a home address and from a rented server where possible.
+**Outcome:** the tests on our own test site passed. The product owner chose to skip the real phone and real sites for now, so those rows are checked at the start of milestone 5 (sessions and login browser) and milestone 6 (Cloudflare). See the [findings](findings/milestone-1.md).
+
+Before those checks, the product owner names two or three real sites, ideally one with a login and one behind Cloudflare. **These haven't been chosen yet.** Tests run from a home address and from a rented server where possible.
 
 | Test | Good enough to continue | If not |
 |---|---|---|

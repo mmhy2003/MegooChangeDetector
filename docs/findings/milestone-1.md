@@ -1,6 +1,6 @@
 # Milestone 1 findings
 
-**Status: in progress.** The tests against our own test site are done. The real phone and real sites are still to do, so there are no decisions yet.
+**Status: closed on 26 December 2026, without real-world tests.** Everything here was tested against our own test site. The product owner chose to skip the real phone and real sites and carry on. Those checks move to milestones 5 and 6, so the risks below are still open.
 
 ## Saved sessions
 
@@ -15,7 +15,7 @@
 - Session storage must be restored only once per tab. Restoring it on every page load undoes a token the site has just renewed.
 - The checker's image needs `libatomic1` on top of `python:3.13-slim`, or Playwright doesn't start.
 
-**Still to do:** a real login site, checked for 24 hours. **Decision:** none yet.
+**Decision: Continue.** Not tested: whether a real site stays signed in for 24 hours. Check this in milestone 5.
 
 ## Login browser
 
@@ -31,7 +31,7 @@
 - The address shown must follow pop-ups. At first it kept showing the page behind, which is wrong just when a password is being typed.
 - Dropdowns inside embedded frames aren't recognised yet. Some sites put their sign-in form in one.
 
-**Still to do:** a real phone and a real sign-in page. **Decision:** none yet.
+**Decision: Continue.** Not tested: a real phone, especially whether the keyboard opens on the first tap, and a real sign-in page. Check these at the start of milestone 5, before building the final version.
 
 ## Cloudflare
 
@@ -49,4 +49,4 @@ The fake challenge only ties clearance to the browser's identity. Real Cloudflar
 - Playwright 1.66.1 is Chromium 161, but FlareSolverr 3.5.2 says it is Chrome 152. Our browser copies that identity, so it claims to be nine versions older than it is, which a site could notice. No Playwright release has Chromium 152. The closest are 1.62.0 (151) and 1.63.0 (153). If real sites refuse the clearance, try 1.63.0 first.
 - Sites that renew cookies also do so when FlareSolverr visits. Those cookies must be saved, or the user is signed out.
 
-**Still to do:** a real site behind Cloudflare. **Decision:** none yet.
+**Decision: Continue, with the risk open.** Not tested: whether real Cloudflare accepts the clearance. Check this at the start of milestone 6. If neither way works there, the product owner decides whether to keep FlareSolverr.
