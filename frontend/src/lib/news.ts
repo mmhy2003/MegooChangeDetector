@@ -19,13 +19,12 @@ export function listenForNews(listener: (news: News) => void): () => void {
   };
 }
 
-function connect(isAgain = false) {
+function connect() {
   source = new EventSource("/api/events");
-  // While there was no connection, anything can have happened.
-  source.onopen = () => isAgain && pass({ kind: "everything", id: null });
+  // While there was no connection, anything can have happened. Also since the page was made.
+  source.onopen = () => pass({ kind: "everything", id: null });
   source.onmessage = (event) => pass(JSON.parse(event.data));
   source.onerror = () => {
-    isAgain = true;
     // Browsers try again by themselves, unless the answer was an error.
     if (source?.readyState !== EventSource.CLOSED) return;
     retry = setTimeout(tryAgain, 5000);
@@ -36,7 +35,7 @@ async function tryAgain() {
   // Not signed in any more? Then the next thing the user does leads to sign-in. This must not do it
   // by itself, because the user may be on the way to somewhere else.
   const status = await api<{ state: string }>("/api/account/status").catch(() => undefined);
-  if (listeners.size > 0 && status?.state !== "signed_out") connect(true);
+  if (listeners.size > 0 && status?.state !== "signed_out") connect();
 }
 
 function pass(news: News) {

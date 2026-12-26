@@ -18,11 +18,15 @@ class TryLater(Exception):
 
 
 class GaveUp(Exception):
-    """It won't work until the user does something. The reason is shown to the user."""
+    """It won't work until the user does something. The reason is shown to the user.
 
-    def __init__(self, reason: str):
+    `by_user`: the user has just turned it off, so there's nothing to solve.
+    """
+
+    def __init__(self, reason: str, by_user: bool = False):
         super().__init__(reason)
         self.reason = reason
+        self.by_user = by_user
 
 
 class Channel(Protocol):

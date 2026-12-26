@@ -502,3 +502,11 @@ async def test_a_test_that_arrives_solves_the_problem(link, app_client, db, cloc
     await db.commit()
     assert (await app_client.post("/api/telegram/test")).status_code == 204
     assert (await app_client.get("/api/alerts/channels")).json()["telegram"]["problem"] is None
+
+
+async def test_disconnecting_with_an_alert_on_its_way(link, app_client, channel, alert):
+    await link()
+    await app_client.delete("/api/telegram")
+    with pytest.raises(GaveUp) as caught:
+        await channel.send(alert)
+    assert caught.value.by_user

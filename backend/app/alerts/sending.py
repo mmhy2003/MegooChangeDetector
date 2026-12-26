@@ -14,6 +14,7 @@ __all__ = ["Deliveries", "GaveUp", "TryLater"]
 
 log = logging.getLogger("checker")
 
+NAMES = {"push": "The push service", "telegram": "Telegram"}
 PAUSES = [timedelta(minutes=m) for m in (0.5, 1, 2, 5, 10, 15)]  # and then the last one again
 GIVE_UP_AFTER = timedelta(hours=1)
 
@@ -33,17 +34,23 @@ class Deliveries:
                 await queue.finish(db, job)
                 return
 
-        pause, reason = None, None
+        # reason: why it won't work any more. problem: what the home screen says if this was the last try.
+        pause, reason, problem = None, None, None
         try:
             await self.channels[delivery.channel].send(delivery.alert)
         except GaveUp as error:
             reason = error.reason
+            problem = None if error.by_user else reason
         except TryLater as error:
             pause = self._pause(delivery, error.after)
+            problem = (
+                f"{NAMES[delivery.channel]} couldn't be reached for an hour. Some alerts weren't delivered."
+            )
         except Exception as error:
             # Not its message, which can contain a token.
             log.error("Sending through %s failed (%s)", delivery.channel, type(error).__name__)
             pause = self._pause(delivery, None)
+            problem = "Alerts couldn't be sent for an hour. The log on the server says more (make logs)."
 
         async with self.sessions.begin() as db:
             saved = await db.get(Delivery, delivery.id)
@@ -58,8 +65,8 @@ class Deliveries:
             failed = reason is not None or pause is not None
             saved.state, saved.reason = ("failed" if failed else "sent"), reason
             await queue.finish(db, job)
-            if reason is not None:
-                await set_problem(db, saved.channel, reason, now)
+            if problem is not None:
+                await set_problem(db, saved.channel, problem, now)
             elif not failed:
                 await problem_solved(db, saved.channel)
             await tell(db, "change", saved.alert.change_id)

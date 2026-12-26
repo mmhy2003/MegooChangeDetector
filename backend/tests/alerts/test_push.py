@@ -13,7 +13,7 @@ from sqlalchemy import select, text
 from app import cli, vault
 from app.alerts.channel import GaveUp, TryLater, set_problem
 from app.alerts.models import Alert, PushDevice, PushKeys
-from app.alerts.push import Push
+from app.alerts.push import UNREADABLE, Push
 from app.config import get_settings
 from tests.alerts.pretend import PretendService
 from tests.test_account import PASSWORD, sign_in
@@ -313,3 +313,76 @@ async def test_a_solved_problem_goes_at_once(signed_in, add_phone, db, clock):
             (device,) = await devices(signed_in)
             assert (await signed_in.post(f"/api/push/devices/{device['id']}/test")).status_code == 204
         assert await problem_shown(signed_in) is None
+
+
+@pytest.mark.parametrize(
+    ("app_address", "sender"),
+    [
+        ("https://megoo.example.com:8443", "https://megoo.example.com"),
+        ("http://192.168.1.5:8080", "https://localhost"),
+        ("https://megoo", "https://localhost"),
+        ("https://[2001:db8::1]", "https://localhost"),
+        ("https://my-nas.local", "https://my-nas.local"),
+        (None, "https://localhost"),
+    ],
+)
+async def test_every_app_address_works(push, add_phone, alert, signed_in, service, app_address, sender):
+    """The library refuses to send with some senders, such as one with a port."""
+    phone = await add_phone()
+    assert (await signed_in.patch("/api/account", json={"app_address": app_address})).status_code == 200
+    await push.send(alert)
+    assert len(phone.messages) == 1
+    token = service.requests[-1].headers["authorization"].split("t=")[1].split(",")[0]
+    claims = token.split(".")[1]
+    assert json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))["sub"] == sender
+
+
+@pytest.fixture
+def new_encryption_key(monkeypatch):
+    """Such as after restoring the database on a new server."""
+
+    def new_encryption_key():
+        settings = get_settings().model_copy(update={"encryption_key": "a different key " * 3})
+        monkeypatch.setattr("app.vault.get_settings", lambda: settings)
+
+    return new_encryption_key
+
+
+async def test_keys_that_cannot_be_read_any_more(push, add_phone, alert, signed_in, new_encryption_key):
+    await add_phone()
+    old = (await signed_in.get("/api/push/key")).json()["key"]
+    new_encryption_key()
+    with pytest.raises(GaveUp) as caught:
+        await push.send(alert)
+    assert caught.value.reason == UNREADABLE
+    (device,) = await devices(signed_in)
+    r = await signed_in.post(f"/api/push/devices/{device['id']}/test")
+    assert (r.status_code, r.json()["detail"]["message"]) == (409, UNREADABLE)
+
+    # Turning alerts on asks for the key first. The old devices only work with the old one.
+    assert (await signed_in.get("/api/push/key")).json()["key"] != old
+    assert await devices(signed_in) == []
+    phone = await add_phone()
+    await push.send(alert)
+    assert len(phone.messages) == 1
+
+
+async def test_a_test_during_an_outage(signed_in, add_phone, statuses):
+    phone = await add_phone()
+    statuses[phone.id] = (503, {})
+    (device,) = await devices(signed_in)
+    r = await signed_in.post(f"/api/push/devices/{device['id']}/test")
+    message = "The push service isn't answering at the moment. Try again in a minute."
+    assert r.json()["detail"] == {"code": "not_delivered", "message": message}
+
+
+async def test_removing_the_last_device_is_no_problem(push, add_phone, alert, signed_in, db, clock):
+    await add_phone()
+    await set_problem(db, "push", "The push services couldn't be reached.", clock())
+    await db.commit()
+    (device,) = await devices(signed_in)
+    await signed_in.delete(f"/api/push/devices/{device['id']}")
+    assert await problem_shown(signed_in) is None
+    with pytest.raises(GaveUp) as caught:  # an alert that was still on its way
+        await push.send(alert)
+    assert caught.value.by_user

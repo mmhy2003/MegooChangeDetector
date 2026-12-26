@@ -130,6 +130,41 @@ async def test_giving_up_is_shown_as_the_channels_problem_until_it_works_again(
 # Together with everything else
 
 
+@pytest.mark.parametrize(
+    ("error", "problem"),
+    [
+        (TryLater, "Telegram couldn't be reached for an hour. Some alerts weren't delivered."),
+        (RuntimeError, "Alerts couldn't be sent for an hour. The log on the server says more (make logs)."),
+    ],
+)
+async def test_an_hour_without_success_is_shown(
+    change, deliver, telegram, push, signed_in, next_try, clock, error, problem, db, watch
+):
+    push.ready = False
+    telegram.answers = [error()] * 20
+    await change()
+    while (pause := await next_try()) is not None:
+        clock.advance(seconds=pause.total_seconds())
+        await deliver()
+    assert (await signed_in.get("/api/alerts/channels")).json()["telegram"]["problem"] == problem
+    telegram.answers = []
+    await db.refresh(watch)
+    await change("Date: 2 → 3")
+    await deliver()
+    assert (await signed_in.get("/api/alerts/channels")).json()["telegram"]["problem"] is None
+
+
+async def test_a_channel_that_the_user_turned_off_meanwhile_is_no_problem(
+    change, deliver, telegram, push, signed_in, deliveries
+):
+    push.ready = False
+    telegram.answers = [GaveUp("Telegram isn't connected.", by_user=True)]
+    await change()
+    await deliver()
+    assert await deliveries() == [("telegram", "failed")]
+    assert (await signed_in.get("/api/alerts/channels")).json()["telegram"]["problem"] is None
+
+
 async def test_alerts_do_not_wait_for_pages(db, change, sessions, channels, clock, tmp_path, push):
     for _ in range(4):
         await queue.put(db, "check", uuid4(), clock() - timedelta(hours=1))

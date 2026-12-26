@@ -34,6 +34,24 @@ test("a change on the page appears on the home screen by itself", async ({ page 
   await expect(list(page).locator("mark")).toHaveText("2 February");
 });
 
+test("what happens while the page is still opening isn't missed", async ({ page }) => {
+  const site = new WatchedPage();
+  await site.shows(order("14 January"));
+  const id = await addWatch(page, site);
+  let connect = () => {};
+  const mayConnect = new Promise<void>((resolve) => (connect = resolve));
+  await page.route("**/api/events", async (route) => {
+    await mayConnect;
+    await route.continue();
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "No changes yet" })).toBeVisible();
+  await site.shows(order("2 February"));
+  await check(page, id);
+  connect();
+  await expect(entry(page, /14 January → 2 February/)).toBeVisible();
+});
+
 test("the change shows before, after and pictures with the area marked", async ({ page }) => {
   const { site } = await changed(page);
   await page.goto("/");

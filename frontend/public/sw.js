@@ -66,7 +66,8 @@ async function open(address) {
 self.addEventListener("pushsubscriptionchange", (event) => event.waitUntil(renew(event)));
 
 async function renew(event) {
-  const devices = await (await fetch("/api/push/devices")).json();
+  const answer = await fetch("/api/push/devices");
+  const devices = answer.ok ? await answer.json() : [];
   const known = devices.find((device) => device.this_one);
   if (!known) return; // turned off, or signed out
   const { key } = await (await fetch("/api/push/key")).json();
@@ -79,5 +80,9 @@ async function renew(event) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ endpoint, ...keys, name: known.name }),
   });
-  await fetch(`/api/push/devices/${known.id}`, { method: "DELETE" });
+  // With a new address it's a new device. The old one is only in the way then.
+  const now = await (await fetch("/api/push/devices")).json();
+  if (now.some((device) => device.this_one && device.id !== known.id)) {
+    await fetch(`/api/push/devices/${known.id}`, { method: "DELETE" });
+  }
 }

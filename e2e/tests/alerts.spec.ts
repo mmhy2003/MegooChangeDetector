@@ -129,6 +129,34 @@ test("a device removed from elsewhere stays away until it's turned on again", as
   await turnOn(page);
 });
 
+test("a subscription that the browser replaces keeps working", async ({ page }) => {
+  await Phone.in(page);
+  await turnOn(page);
+  const devicesNow = async () => (await (await page.request.get("/api/push/devices")).json()) as { id: string; name: string }[];
+  const [before] = await devicesNow();
+  const replace = async (endpoint: string) => {
+    const worker = page.context().serviceWorkers()[0];
+    await worker.evaluate(
+      ([endpoint, p256dh]) => {
+        const event = Object.assign(new Event("pushsubscriptionchange"), {
+          newSubscription: { toJSON: () => ({ endpoint, keys: { p256dh, auth: "AAAAAAAAAAAAAAAAAAAAAA" } }) },
+          waitUntil: (work: Promise<void>) => work.finally(() => Object.assign(self, { renewed: true })),
+        });
+        Object.assign(self, { renewed: false }).dispatchEvent(event);
+      },
+      [endpoint, (await (await page.request.get("/api/push/key")).json()).key], // any key of the right kind
+    );
+    await expect.poll(() => worker.evaluate(() => (self as unknown as { renewed: boolean }).renewed)).toBe(true);
+  };
+  await replace("http://testsite:8000/push/new");
+  const [after, ...more] = await devicesNow();
+  expect(more).toEqual([]);
+  expect(after.name).toBe("Chrome on Linux");
+  expect(after.id).not.toBe(before.id);
+  await replace("http://testsite:8000/push/new"); // the same address with new keys
+  expect(await devicesNow()).toHaveLength(1);
+});
+
 test("saying no to the browser's question is explained", async ({ page, context }) => {
   await context.clearPermissions();
   await page.addInitScript(() => {

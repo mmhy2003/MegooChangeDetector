@@ -88,7 +88,7 @@ class Telegram:
             bot, account = await db.get(TelegramBot, 1), await get_account(db)
             watch = await db.get(Watch, alert.watch_id) if alert.watch_id else None
         if bot is None or bot.chat is None:
-            raise GaveUp(NOT_CONNECTED)
+            raise GaveUp(NOT_CONNECTED, by_user=True)
         token = read_token(bot)
         address = _address(alert, watch, account.app_address if account else None)
         buttons = keyboard(watch) if alert.kind == "change" and watch else _see(address)

@@ -61,7 +61,7 @@ class DeviceOut(BaseModel):
 
 @router.get("/push/key")
 async def push_key(db: Db) -> PushKey:
-    return PushKey(key=(await push.get_keys(db)).public)
+    return PushKey(key=(await push.get_usable_keys(db)).public)
 
 
 @router.get("/push/devices")

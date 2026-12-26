@@ -29,10 +29,11 @@ from app.alerts.text import shorten
 from app.clock import Clock
 from app.config import get_settings
 from app.errors import AppError
-from app.vault import seal, unseal
+from app.vault import VaultError, seal, unseal
 
 log = logging.getLogger("checker")
 
+UNREADABLE = "The keys for app alerts can't be read any more. Remove each device, and turn alerts on again."
 LARGEST = 3000  # bytes. Push services take 4096 after encrypting
 KEEP_FOR = 24 * 60 * 60  # seconds, for a phone that is switched off. The default is not at all
 TIMEOUT = 10
@@ -54,6 +55,8 @@ class Push:
     async def send(self, alert: Alert) -> None:
         async with self._sessions() as db:
             devices = (await db.scalars(select(PushDevice))).all()
+        if not devices:
+            raise GaveUp("No device receives alerts any more.", by_user=True)
         answers = await self._send_to(devices, alert)
         results = [answer.result for answer in answers]
         if "accepted" in results:
@@ -62,7 +65,8 @@ class Push:
             raise TryLater(max((a.after for a in answers if a.after), default=None))
         if "refused" in results:
             raise GaveUp(
-                "The push service refuses alerts from this installation. Remove this device, and turn alerts on again."
+                "The push service refuses alerts from this installation. "
+                "Remove your devices, and turn alerts on again."
             )
         raise GaveUp("No device receives alerts any more. Turn them on again in Settings.")
 
@@ -72,7 +76,13 @@ class Push:
         if device is None:
             raise _gone()
         test = Alert(id=uuid4(), title="Megoo", body="This is a test. Alerts arrive here.", path="/settings")
-        (answer,) = await self._send_to([device], test)
+        try:
+            (answer,) = await self._send_to([device], test)
+        except GaveUp as error:
+            raise AppError(409, "not_delivered", error.reason) from None
+        if answer.result == "later":
+            message = "The push service isn't answering at the moment. Try again in a minute."
+            raise AppError(409, "not_delivered", message)
         if answer.result != "accepted":
             message = "The alert couldn't be delivered. Remove this device, and turn alerts on again."
             raise AppError(409, "not_delivered", message)
@@ -83,7 +93,11 @@ class Push:
         async with self._sessions.begin() as db:
             keys = await get_keys(db)
             account = await get_account(db)
-        private, sender = unseal(keys.private), (account and account.app_address) or "https://localhost"
+        try:
+            private = unseal(keys.private)
+        except VaultError:
+            raise GaveUp(UNREADABLE) from None
+        sender = _sender(account.app_address if account else None)
         message = _message(alert)
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=TIMEOUT)) as http:
             sending = [self._send_one(http, device, message, alert.id, private, sender) for device in devices]
@@ -124,6 +138,10 @@ class Push:
             return self._understand(error)
         except (aiohttp.ClientError, TimeoutError, OSError):
             return _Answer("later")
+        except Exception as error:
+            # Not its message, which can contain the address. The other devices still get theirs.
+            log.error("Sending to a device failed (%s)", type(error).__name__)
+            return _Answer("later")
         return _Answer("accepted")
 
     def _understand(self, error: WebPushException) -> _Answer:
@@ -137,6 +155,13 @@ class Push:
         return _Answer("refused")
 
 
+def _sender(app_address: str | None) -> str:
+    """Tells push services who sends. pywebpush takes no port, no http, and no name without a dot."""
+    parts = urlsplit(app_address or "")
+    host = parts.hostname or ""
+    return f"https://{host}" if parts.scheme == "https" and "." in host else "https://localhost"
+
+
 def _message(alert: Alert) -> str:
     def message(body: str) -> str:
         fields = {"id": str(alert.id), "title": title, "body": body, "path": alert.path}
@@ -147,6 +172,22 @@ def _message(alert: Alert) -> str:
 
 
 # Keys
+
+
+async def get_usable_keys(db: AsyncSession) -> PushKeys:
+    """For turning alerts on. Keys that can't be read any more are replaced.
+
+    That happens when ENCRYPTION_KEY is a different one, such as after moving to a new server.
+    """
+    keys = await get_keys(db)
+    try:
+        unseal(keys.private)
+    except VaultError:
+        await db.delete(keys)
+        await db.execute(delete(PushDevice))  # they only accept alerts signed with the old key
+        await db.flush()
+        keys = await get_keys(db)
+    return keys
 
 
 async def get_keys(db: AsyncSession) -> PushKeys:
@@ -196,6 +237,8 @@ async def add_device(db: AsyncSession, now, sign_in: bytes, **device: str) -> No
 async def remove_device(db: AsyncSession, id: UUID) -> None:
     if (await db.execute(delete(PushDevice).where(PushDevice.id == id))).rowcount == 0:
         raise _gone()
+    if not await db.scalar(select(func.count()).select_from(PushDevice)):
+        await problem_solved(db, "push")
 
 
 def _gone() -> AppError:
