@@ -22,6 +22,7 @@ async def _out(request: Request, db: AsyncSession, watches: Sequence[Watch]) -> 
     now = request.app.state.clock()
     jobs = await service.jobs(db, watches)
     changes = await latest(db, [watch.id for watch in watches])
+    logins = await service.logins(db, watches)
     result = []
     for watch in watches:
         job, last = jobs.get(watch.id), changes.get(watch.id)
@@ -36,6 +37,7 @@ async def _out(request: Request, db: AsyncSession, watches: Sequence[Watch]) -> 
                 before=last.before,
                 after=last.after,
             ),
+            "login": watch.login_id and logins[watch.login_id],
             "problem": watch.problem
             and ProblemOut.of(watch.problem, watch.problem_detail, watch.problem_since, watch.failures),
         }

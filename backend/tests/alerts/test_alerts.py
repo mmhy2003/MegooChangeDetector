@@ -248,6 +248,16 @@ async def test_settings(signed_in, watch):
 async def test_channels(signed_in):
     channels = (await signed_in.get("/api/alerts/channels")).json()
     assert channels == {
-        "push": {"ready": False, "on": True, "problem": None},
-        "telegram": {"ready": False, "on": True, "problem": None},
+        "push": {"ready": False, "on": True, "used": True, "problem": None},
+        "telegram": {"ready": False, "on": True, "used": True, "problem": None},
     }
+
+
+@pytest.mark.parametrize(
+    ("in_settings", "of_watch", "used"), [(True, None, True), (False, None, False), (False, True, True)]
+)
+async def test_a_channel_counts_as_used_if_one_watch_uses_it(signed_in, watch, in_settings, of_watch, used):
+    """The home screen only shows problems of channels that are used."""
+    await signed_in.patch("/api/account", json={"telegram_on": in_settings})
+    await signed_in.patch(f"/api/watches/{watch.id}", json={"telegram": of_watch})
+    assert (await signed_in.get("/api/alerts/channels")).json()["telegram"]["used"] is used

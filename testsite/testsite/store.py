@@ -26,6 +26,16 @@ class Page:
 
 
 @dataclass
+class User:
+    """"demo", or "demo-" and anything, so that each test can have a user of its own."""
+
+    login_attempts: int = 0
+    visits: dict[str, int] = field(default_factory=dict)
+    refuse: int | None = None
+    forget_times: int = 0
+
+
+@dataclass
 class Phone:
     """What a push service knows about one device."""
 
@@ -51,21 +61,44 @@ class Store:
     delay: float = 0  # seconds before order data is sent
     phones: dict[str, Phone] = field(default_factory=dict)
     telegram: Telegram = field(default_factory=Telegram)
+    users: dict[str, User] = field(default_factory=dict)
+
+    def user(self, name: str) -> User:
+        return self.users.setdefault(name, User())
 
     def phone(self, id: str) -> Phone:
         return self.phones.setdefault(id, Phone())
 
     def sign_in(self, username: str, password: str) -> str | None:
         """Return a new session token, or None if the details are wrong."""
+        return self.start(username) if self.check(username, password) else None
+
+    def check(self, username: str, password: str) -> bool:
         self.login_attempts += 1
-        if (username, password) != (USERNAME, PASSWORD):
-            return None
-        return self._new_session()
+        self.user(username).login_attempts += 1
+        return username.split("-")[0] == USERNAME and password == PASSWORD
+
+    def start(self, username: str) -> str:
+        token = f"{username}.{secrets.token_urlsafe(16)}"
+        self.sessions.add(token)
+        return token
+
+    def end(self, username: str) -> None:
+        self.sessions = {token for token in self.sessions if not token.startswith(f"{username}.")}
+
+    def knows(self, token: str | None) -> bool:
+        if token not in self.sessions:
+            return False
+        user = self.user(token.split(".")[0])
+        if user.forget_times > 0:
+            user.forget_times -= 1
+            return False
+        return True
 
     def renew(self, token: str) -> str:
         """Swap a session for a new one. The old token stops working."""
         self.sessions.discard(token)
-        return self._new_session()
+        return self.start(token.split(".")[0])
 
     def clear_challenge(self, user_agent: str) -> str:
         token = secrets.token_urlsafe(16)
@@ -74,8 +107,3 @@ class Store:
 
     def has_clearance(self, token: str | None, user_agent: str) -> bool:
         return token is not None and self.clearances.get(token) == user_agent
-
-    def _new_session(self) -> str:
-        token = secrets.token_urlsafe(16)
-        self.sessions.add(token)
-        return token

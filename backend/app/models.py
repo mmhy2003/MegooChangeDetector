@@ -4,6 +4,7 @@ from app.account.models import Account, SignIn, Tries
 from app.alerts.models import Alert, ChannelProblem, Delivery, PushDevice, PushKeys, TelegramBot
 from app.changes.models import Change, ChangedText
 from app.jobs.models import Job
+from app.logins.models import Login
 from app.pages.models import Preview
 from app.pictures.models import Picture
 from app.watches.models import Area, Watch
@@ -17,6 +18,7 @@ __all__ = [
     "ChannelProblem",
     "Delivery",
     "Job",
+    "Login",
     "Picture",
     "Preview",
     "PushDevice",

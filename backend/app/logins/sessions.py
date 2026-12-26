@@ -1,0 +1,85 @@
+"""Taking a session out of a browser, and putting it into a new one."""
+
+import json
+from dataclasses import asdict, dataclass
+from typing import Self
+
+from playwright.async_api import Browser, BrowserContext, Page
+from playwright.async_api import Error as PlaywrightError
+
+from app.pages.browser import identity
+from app.pages.loading import HEIGHT, WIDTH
+
+LARGEST = 10_000_000  # characters
+
+
+class SessionTooLarge(Exception):
+    """The site keeps too much in the browser."""
+
+
+@dataclass(frozen=True)
+class Session:
+    """What keeps someone signed in. All of it is secret."""
+
+    storage_state: dict  # cookies, local storage and IndexedDB, the way Playwright gives them
+    session_storage: dict[str, dict[str, str]]  # origin -> items. Playwright leaves these out
+
+    def __repr__(self) -> str:
+        return "Session(…)"  # so that it can't end up in a log
+
+    def to_json(self) -> str:
+        text = json.dumps(asdict(self), sort_keys=True)
+        if len(text) > LARGEST:
+            raise SessionTooLarge
+        return text
+
+    @classmethod
+    def from_json(cls, text: str) -> Self:
+        return cls(**json.loads(text))
+
+
+async def open_context(
+    browser: Browser, session: Session | None, *, width: int = WIDTH, height: int = HEIGHT, scale: float = 1
+) -> BrowserContext:
+    """A new visitor, or one with a session. Its session storage comes with new_page."""
+    return await browser.new_context(
+        user_agent=identity(browser),
+        viewport={"width": width, "height": height},
+        device_scale_factor=scale,
+        accept_downloads=False,
+        service_workers="block",
+        storage_state=session.storage_state if session else None,
+    )
+
+
+async def new_page(context: BrowserContext, session: Session | None) -> Page:
+    """A tab with the session storage already in it.
+
+    Session storage belongs to one tab, so it's filled in through an empty page at the site's address,
+    before the site itself runs. That happens once: doing it on every page would undo what the site
+    changes, such as a renewed token.
+    """
+    page = await context.new_page()
+    for origin, items in (session.session_storage if session else {}).items():
+        empty = f"{origin}/__megoo_restore"
+        await page.route(empty, lambda route: route.fulfill(content_type="text/html", body=""))
+        await page.goto(empty)
+        fill = "items => Object.entries(items).forEach(([k, v]) => sessionStorage.setItem(k, v))"
+        await page.evaluate(fill, items)
+        await page.unroute(empty)
+    return page
+
+
+async def capture(context: BrowserContext, before: Session | None) -> Session:
+    """The session as it is now. `before` has the session storage of sites that aren't open at the moment."""
+    session_storage = dict(before.session_storage) if before else {}
+    for page in context.pages:
+        try:
+            origin, items = await page.evaluate("[location.origin, {...sessionStorage}]")
+        except PlaywrightError:
+            continue  # blank pages and errors have no storage
+        if items:
+            session_storage[origin] = items
+        else:
+            session_storage.pop(origin, None)
+    return Session(await context.storage_state(indexed_db=True), session_storage)

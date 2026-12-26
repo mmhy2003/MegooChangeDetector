@@ -87,8 +87,8 @@ export type Account = {
   app_address: string | null;
 };
 
-/** ready: set up. on: in Settings, but each watch can differ. */
-export type AlertChannel = { ready: boolean; on: boolean; problem: string | null };
+/** ready: set up. on: in Settings, but each watch can differ. used: on in one of the two. */
+export type AlertChannel = { ready: boolean; on: boolean; used: boolean; problem: string | null };
 
 export type AlertChannels = { push: AlertChannel; telegram: AlertChannel };
 

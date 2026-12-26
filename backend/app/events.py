@@ -25,7 +25,7 @@ HEARTBEAT = 20  # seconds. Often enough for proxies not to end a quiet connectio
 RECONNECT_AFTER = 2
 MOST_WAITING = 100
 
-Kind = Literal["watch", "change", "preview", "telegram", "everything"]
+Kind = Literal["watch", "change", "preview", "telegram", "login", "everything"]
 
 
 async def tell(db: AsyncSession, kind: Kind, id: UUID | None) -> None:

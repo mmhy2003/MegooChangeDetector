@@ -38,7 +38,7 @@ async def open_page(browser: Browser, url: str, quickly: bool, limit: float = LI
         page = await context.new_page()
         if quickly:
             await context.route("**/*", _only_the_page)
-        await _go(page, url, quickly, limit)
+        await go(page, url, limit, quickly)
         yield page
     except PlaywrightError as error:
         raise _explain(error, browser) from error
@@ -57,7 +57,8 @@ async def _only_the_page(route: Route) -> None:
         await route.abort()
 
 
-async def _go(page: Page, url: str, quickly: bool, limit: float) -> None:
+async def go(page: Page, url: str, limit: float, quickly: bool = False) -> None:
+    """Raises PageError if the site answers with a problem."""
     answers: list[Response] = []
 
     def keep(response: Response) -> None:

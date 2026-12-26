@@ -11,6 +11,7 @@ from app.errors import AppError
 from app.events import tell
 from app.jobs import queue
 from app.jobs.models import Job
+from app.logins.models import Login
 from app.watches.models import Area, Watch
 from app.watches.schemas import AreaIn, WatchChange, WatchIn
 
@@ -51,7 +52,18 @@ async def jobs(db: AsyncSession, watches: Sequence[Watch]) -> dict[UUID | None, 
     return {job.subject: job for job in await db.scalars(query)}
 
 
+async def logins(db: AsyncSession, watches: Sequence[Watch]) -> dict[UUID, Login]:
+    query = select(Login).where(Login.id.in_({watch.login_id for watch in watches}))
+    return {login.id: login for login in await db.scalars(query)}
+
+
+async def _check_login(db: AsyncSession, id: UUID | None) -> None:
+    if id is not None and await db.get(Login, id) is None:
+        raise AppError(422, "unknown_login", "This login doesn't exist any more. Choose another one.")
+
+
 async def create(db: AsyncSession, new: WatchIn, now: datetime) -> Watch:
+    await _check_login(db, new.login_id)
     settings = new.model_dump(exclude={"areas", "name"})
     watch = Watch(**settings, name=new.name or urlsplit(new.url).hostname, created_at=now, areas=[])
     _set_areas(watch, new.areas)
@@ -65,6 +77,9 @@ async def create(db: AsyncSession, new: WatchIn, now: datetime) -> Watch:
 async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime) -> Watch:
     watch = await get(db, id, lock=True)
     new_address = "url" in change.model_fields_set and change.url != watch.url
+    if "login_id" in change.model_fields_set and change.login_id != watch.login_id:
+        await _check_login(db, change.login_id)
+        new_address = True  # another account sees other things
     for setting in change.model_fields_set - {"areas"}:
         setattr(watch, setting, getattr(change, setting))
     watch.name = watch.name or urlsplit(watch.url).hostname

@@ -9,11 +9,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from testsite import pages
+from testsite.logins import add_logins
 from testsite.push import add_push
 from testsite.store import Order, Page, Store
 from testsite.telegram import add_telegram
 
-CookieKind = Literal["cookie", "renewing", "tricky", "guarded"]
+CookieKind = Literal["cookie", "renewing", "tricky", "guarded", "same", "two-step", "codes", "framed"]
 TokenKind = Literal["local", "indexeddb", "session", "session-renewing"]
 
 
@@ -66,6 +67,7 @@ def create_app() -> FastAPI:
     def public_orders():
         return pages.orders(store().order)
 
+    add_logins(app)
     add_push(app)
     add_telegram(app)
 
@@ -88,7 +90,7 @@ def create_app() -> FastAPI:
     @app.get("/api/orders")
     def order_data(authorization: Annotated[str, Header()] = ""):
         time.sleep(store().delay)
-        if authorization.removeprefix("Bearer ") not in store().sessions:
+        if not store().knows(authorization.removeprefix("Bearer ")):
             raise HTTPException(401)
         return asdict(store().order)
 
@@ -114,7 +116,7 @@ def create_app() -> FastAPI:
         if kind == "tricky":
             response = HTMLResponse(pages.tricky_signed_in())
         else:
-            response = RedirectResponse(f"/{kind}/orders", 302)
+            response = RedirectResponse("/same" if kind == "same" else f"/{kind}/orders", 302)
         response.set_cookie("sid", token, httponly=True)
         return response
 
@@ -122,7 +124,7 @@ def create_app() -> FastAPI:
     def orders_page(kind: CookieKind | TokenKind, sid: Annotated[str | None, Cookie()] = None):
         if kind in pages.TOKEN_SCRIPTS:
             return HTMLResponse(pages.token_orders(kind))
-        if sid not in store().sessions:
+        if not store().knows(sid):
             return RedirectResponse(f"/{kind}/login", 302)
         response = HTMLResponse(pages.orders(store().order))
         if kind == "renewing":

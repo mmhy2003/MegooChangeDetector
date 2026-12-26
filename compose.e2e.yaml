@@ -21,7 +21,9 @@ services:
   # The pages that the tests watch. It's the only addition to the browser's network.
   testsite:
     build: {context: testsite, target: production}
-    networks: [pages, edge]
+    networks:
+      pages: {aliases: [accounts.testsite]}  # for a frame that comes from somewhere else
+      edge: {aliases: [accounts.testsite]}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/control/state')"]
       interval: 1s

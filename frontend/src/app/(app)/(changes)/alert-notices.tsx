@@ -19,7 +19,7 @@ export function AlertNotices({ channels }: { channels: AlertChannels }) {
   const broken = [
     { name: "App alerts", ...channels.push },
     { name: "Telegram alerts", ...channels.telegram },
-  ].filter(({ problem, on }) => problem && on);
+  ].filter(({ problem, used }) => problem && used);
   if (broken.length > 0) return broken.map(({ name, problem }) => <Broken key={name} name={name} problem={problem!} />);
   return channels.push.ready || channels.telegram.ready ? null : <AlertsAreOff />;
 }

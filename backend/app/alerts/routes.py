@@ -10,6 +10,7 @@ from app.account.routes import CurrentAccount, CurrentSignIn
 from app.alerts import push, telegram
 from app.alerts.models import ChannelProblem, PushDevice
 from app.db import Db
+from app.watches.models import Watch
 
 router = APIRouter()
 
@@ -17,6 +18,7 @@ router = APIRouter()
 class ChannelOut(BaseModel):
     ready: bool  # set up
     on: bool  # in Settings. A watch can differ
+    used: bool  # on in Settings, or for a watch
     problem: str | None
 
 
@@ -32,7 +34,10 @@ async def channels(request: Request, account: CurrentAccount, db: Db) -> Channel
     async def channel(name: str) -> ChannelOut:
         known = request.app.state.channels.get(name)
         ready = known is not None and await known.is_ready(db)
-        return ChannelOut(ready=ready, on=getattr(account, f"{name}_on"), problem=problems.get(name))
+        on = getattr(account, f"{name}_on")
+        by_a_watch = select(select(Watch).where(getattr(Watch, name), ~Watch.paused).exists())
+        used = on or await db.scalar(by_a_watch)
+        return ChannelOut(ready=ready, on=on, used=used, problem=problems.get(name))
 
     return ChannelsOut(push=await channel("push"), telegram=await channel("telegram"))
 
@@ -85,7 +90,8 @@ async def add_device(body: DeviceIn, request: Request, sign_in: CurrentSignIn, d
 
 
 @router.post("/push/devices/{id}/test", status_code=204)
-async def test_device(id: UUID, request: Request) -> None:
+async def test_device(id: UUID, request: Request, db: Db) -> None:
+    await db.commit()  # others need the connection while the push service takes its time
     await request.app.state.channels["push"].send_test(id)
 
 
@@ -128,9 +134,11 @@ async def telegram_state(request: Request, db: Db) -> TelegramOut:
 
 @router.put("/telegram")
 async def set_up_telegram(body: TokenIn, request: Request, db: Db) -> TelegramOut:
+    await db.commit()  # it's of no use any more, and Telegram can take its time
     username = await request.app.state.channels["telegram"].name_of(body.token)
-    await telegram.set_up(db, body.token, username, request.app.state.clock())
-    return await telegram_state(request, db)
+    async with request.app.state.sessions.begin() as db:
+        await telegram.set_up(db, body.token, username, request.app.state.clock())
+        return await telegram_state(request, db)
 
 
 @router.delete("/telegram", status_code=204)
@@ -147,5 +155,6 @@ async def confirm_telegram(body: ConfirmIn, request: Request, db: Db) -> None:
 
 
 @router.post("/telegram/test", status_code=204)
-async def test_telegram(request: Request) -> None:
+async def test_telegram(request: Request, db: Db) -> None:
+    await db.commit()
     await request.app.state.channels["telegram"].send_test()

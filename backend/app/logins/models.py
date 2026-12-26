@@ -1,0 +1,32 @@
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import DateTime
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+class Login(Base):
+    """A saved sign-in for a site. Any number of watches share it.
+
+    Everything secret is sealed, see vault.py. Read it only through service.py.
+    """
+
+    __tablename__ = "login"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    name: Mapped[str]
+    sign_in_url: Mapped[str]
+    test_url: Mapped[str | None]  # a page that only the user can see
+    state: Mapped[str] = mapped_column(default="new")  # new, ready or signed_out
+    signed_out_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    # Large, and hardly ever needed, so it's only loaded when asked for.
+    session: Mapped[bytes | None] = mapped_column(deferred=True)
+    # Goes up with every sign-in, so that a check with the session before can't save over the new one.
+    session_version: Mapped[int] = mapped_column(default=0, server_default="0")
+    marks: Mapped[bytes | None]  # how the test page looks, see signed_in.py
+
+    when_expired: Mapped[str] = mapped_column(default="ask", server_default="ask")  # or sign_in

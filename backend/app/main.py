@@ -19,6 +19,7 @@ from app.clock import Clock
 from app.config import Settings, get_settings
 from app.db import Db
 from app.errors import AppError, add_error_handlers
+from app.logins import routes as logins
 from app.pages import routes as previews
 from app.pictures import routes as pictures
 from app.watches import routes as watches
@@ -89,5 +90,6 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
     api.include_router(changes.router)
     api.include_router(events.router)
     api.include_router(alerts.router)
+    api.include_router(logins.router)
     app.include_router(api)
     return app

@@ -48,7 +48,8 @@ services:
 
   testsite:
     build: {context: testsite, target: production}
-    networks: [pages]
+    networks:
+      pages: {aliases: [accounts.testsite]}  # for a frame that comes from somewhere else
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/control/state')"]
       interval: 1s

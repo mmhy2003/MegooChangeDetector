@@ -161,3 +161,59 @@ def wall() -> str:
     """Lets anyone in whose browser runs scripts."""
     return _page("One moment", """<p>One moment</p>
 <script>document.cookie = 'passed=1'; setTimeout(() => location.reload(), 300);</script>""")
+
+
+def same(order: Order | None) -> str:
+    """One address for everybody. Nothing but the content says who is signed in."""
+    if order:
+        content = f"""<p>Hello Sam</p><a href="/same">Sign out</a><h1>Your orders</h1>
+<p>Delivery date: <span id="delivery-date">{escape(order.delivery_date)}</span></p>"""
+    else:
+        content = """<a href="/same/login">Sign in</a><h1>Welcome to Acme</h1>
+<p>Delivery date: <span id="delivery-date">2 to 4 weeks</span></p>"""
+    return _page("Acme", f"<nav><a>Products</a> <a>Help</a></nav>{content}<footer>Acme Trading</footer>")
+
+
+def first_step() -> str:
+    return _page("Log in", """<h1>Trade account</h1><form method="post" action="/two-step/user">
+<label for="username">Email</label><input id="username" name="username" type="text" autocomplete="username">
+<button>Next</button></form>""")
+
+
+def second_step(username: str) -> str:
+    return _page("Log in", f"""<h1>Trade account</h1><form method="post" action="/two-step/login">
+<input type="hidden" name="username" value="{escape(username)}">
+<label for="password">Password</label><input id="password" name="password" type="password">
+<button>Log in</button></form>""")
+
+
+def code_boxes(username: str) -> str:
+    """Boxes that only react to keys, like those of some sites."""
+    boxes = '<input class="box" inputmode="numeric" maxlength="1" aria-label="Digit">' * 6
+    return _page("Your code", f"""<h1>Enter your code</h1><form method="post" action="/codes/code">
+<input type="hidden" name="username" value="{escape(username)}"><input type="hidden" name="code">
+{boxes}</form>
+<script>
+const boxes = [...document.querySelectorAll('.box')];
+boxes.forEach((box, i) => box.addEventListener('keydown', (event) => {{
+  if (!/^[0-9]$/.test(event.key)) return;
+  event.preventDefault();
+  box.value = event.key;
+  if (boxes[i + 1]) return boxes[i + 1].focus();
+  document.querySelector('[name=code]').value = boxes.map((b) => b.value).join('');
+  document.querySelector('form').submit();
+}}));
+</script>""")
+
+
+def framed() -> str:
+    return _page("Log in", """<h1>Trade account</h1>
+<iframe title="Log in" src="http://accounts.testsite:8000/framed/form"
+  style="border:0;width:100%;height:420px"></iframe>""")
+
+
+def frame_form() -> str:
+    return _page("Form", f"""<form method="post" action="http://testsite:8000/framed/login" target="_top">
+<label for="region">Region</label><select id="region" name="region">
+<option value="">Choose a region</option><option value="eu">Europe</option></select>
+{_CREDENTIAL_FIELDS}</form>""")

@@ -25,6 +25,11 @@ class Watch(Base):
     active_to: Mapped[time | None]
     active_days: Mapped[list[int]] = mapped_column(ARRAY(Integer))
 
+    # What it needs to see the page. A watch with a login always loads in the browser.
+    login_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("login.id", ondelete="SET NULL", name="watch_login"), index=True
+    )
+
     loading: Mapped[str]  # automatic, quick or browser
     loads_quickly: Mapped[bool | None]  # what was found to work, when loading is automatic
 

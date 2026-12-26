@@ -90,6 +90,7 @@ class WatchIn(_Settings):
     loading: Literal["automatic", "quick", "browser"] = "automatic"
     push: bool | None = None
     telegram: bool | None = None
+    login_id: UUID | None = None
 
 
 class WatchChange(_Settings):
@@ -106,6 +107,13 @@ class WatchChange(_Settings):
     loading: Literal["automatic", "quick", "browser"] = "automatic"
     push: bool | None = None
     telegram: bool | None = None
+    login_id: UUID | None = None
+
+
+class LoginName(BaseModel):
+    id: UUID
+    name: str
+    state: Literal["new", "ready", "signed_out"]
 
 
 class AreaOut(BaseModel):
@@ -131,6 +139,7 @@ class WatchOut(BaseModel):
     loading: str
     push: bool | None
     telegram: bool | None
+    login: LoginName | None
     areas: list[AreaOut]
     last_checked_at: datetime | None
     next_check_at: datetime | None
