@@ -4,10 +4,12 @@ import { Form, HiddenUsername, PasswordField, ProblemMessage, useSend } from "@/
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { leaveFor } from "@/lib/leave";
+import { forgetWhatWasSent } from "@/lib/push";
 
 export function SignInForm({ next }: { next: string }) {
   const { problem, sending, onSubmit } = useSend(async ({ password }) => {
     await api("/api/account/sign-in", { method: "POST", body: { password } });
+    forgetWhatWasSent();
     leaveFor(next);
   });
   return (

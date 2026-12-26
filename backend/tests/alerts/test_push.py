@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from sqlalchemy import select, text
 
 from app import cli, vault
-from app.alerts.channel import GaveUp, TryLater
+from app.alerts.channel import GaveUp, TryLater, set_problem
 from app.alerts.models import Alert, PushDevice, PushKeys
 from app.alerts.push import Push
 from app.config import get_settings
@@ -295,3 +295,21 @@ async def test_only_secure_push_services(signed_in, service, monkeypatch):
             "/api/push/devices", json=subscription | {"endpoint": "https://p.example.com/"} | broken
         )
         assert r.json()["detail"]["code"] == "unusable_device", broken
+
+
+async def problem_shown(client):
+    return (await client.get("/api/alerts/channels")).json()["push"]["problem"]
+
+
+async def test_a_solved_problem_goes_at_once(signed_in, add_phone, db, clock):
+    """And not only with the next alert, which can be weeks away."""
+    for solve in ("turn on", "test"):
+        await set_problem(db, "push", "No device receives alerts any more.", clock())
+        await db.commit()
+        assert await problem_shown(signed_in)
+        if solve == "turn on":
+            await add_phone()
+        else:
+            (device,) = await devices(signed_in)
+            assert (await signed_in.post(f"/api/push/devices/{device['id']}/test")).status_code == 204
+        assert await problem_shown(signed_in) is None

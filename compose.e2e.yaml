@@ -10,6 +10,14 @@ services:
       - type: tmpfs
         target: /var/lib/postgresql
 
+  # Alerts go to the test site too, instead of to Telegram and the push services.
+  api:
+    environment: &services
+      TELEGRAM_ADDRESS: http://testsite:8000/telegram
+      PUSH_ALLOW_HTTP: "true"
+  checker:
+    environment: *services
+
   # The pages that the tests watch. It's the only addition to the browser's network.
   testsite:
     build: {context: testsite, target: production}

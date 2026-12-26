@@ -1,18 +1,20 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
+import { Alerts } from "@/app/(app)/settings/alerts/alerts";
 import { PasswordForm } from "@/app/(app)/settings/password-form";
 import { PreferenceChoice } from "@/app/(app)/settings/preference-choice";
 import { SignOut } from "@/app/(app)/settings/sign-out";
 import { PageHeader } from "@/components/page-header";
 import { ThemeChoice } from "@/components/theme-choice";
 import { requireSignedIn, serverApi } from "@/lib/server-api";
+import type { Account } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   await requireSignedIn();
-  const account = await serverApi<{ timezone: string; keep_pictures_days: number }>("/api/account");
+  const account = await serverApi<Account>("/api/account");
   if (!account) redirect("/sign-in?next=%2Fsettings"); // it ended just now
   // Listed here and not in the browser, whose list can differ.
   const timezones = [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone"), account.timezone])].sort();
@@ -37,6 +39,7 @@ export default async function SettingsPage() {
             { value: 365, text: "1 year" },
           ]}
         />
+        <Alerts account={account} />
         <PasswordForm />
         <SignOut />
       </div>

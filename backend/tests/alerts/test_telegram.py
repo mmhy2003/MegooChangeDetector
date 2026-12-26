@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.alerts.bot import Bot
-from app.alerts.channel import GaveUp, TryLater
+from app.alerts.channel import GaveUp, TryLater, set_problem
 from app.alerts.models import Alert, ChannelProblem, TelegramBot
 from app.alerts.telegram import Telegram
 from app.config import get_settings
@@ -494,3 +494,11 @@ async def test_the_token_stays_private(app_client, link, service, channel, alert
     assert not [text for text in seen if secret in text]
     stored = await db.scalar(select(TelegramBot.token))
     assert secret.encode() not in stored
+
+
+async def test_a_test_that_arrives_solves_the_problem(link, app_client, db, clock):
+    await link()
+    await set_problem(db, "telegram", "The bot can't write to you.", clock())
+    await db.commit()
+    assert (await app_client.post("/api/telegram/test")).status_code == 204
+    assert (await app_client.get("/api/alerts/channels")).json()["telegram"]["problem"] is None

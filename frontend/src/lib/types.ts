@@ -29,6 +29,8 @@ export type Watch = {
   last_checked_at: string | null;
   next_check_at: string | null;
   checking: boolean;
+  push: boolean | null; // null: as in Settings
+  telegram: boolean | null;
   picture_id: string | null;
   problem: Problem | null;
   missing_areas: string[];
@@ -61,6 +63,7 @@ export type ChangeListed = {
   found_at: string;
   read: boolean;
   description: string;
+  delivery: "none" | "waiting" | "sent" | "failed"; // of its alerts
 };
 
 export type ChangeList = { changes: ChangeListed[]; older: string | null; unread: number };
@@ -76,4 +79,24 @@ export type Change = ChangeListed & {
   texts: { area_id: string | null; name: string; parts: Part[] }[];
   before_picture: ChangePicture | null;
   after_picture: ChangePicture | null;
+};
+
+export type Account = {
+  timezone: string;
+  keep_pictures_days: number;
+  app_address: string | null;
+};
+
+/** ready: set up. on: in Settings, but each watch can differ. */
+export type AlertChannel = { ready: boolean; on: boolean; problem: string | null };
+
+export type AlertChannels = { push: AlertChannel; telegram: AlertChannel };
+
+export type AlertDevice = { id: string; name: string; created_at: string; last_sent_at: string | null; this_one: boolean };
+
+export type TelegramState = {
+  state: "off" | "waiting" | "asking" | "linked";
+  bot: string | null;
+  link: string | null; // while waiting
+  who: string | null; // while asking
 };

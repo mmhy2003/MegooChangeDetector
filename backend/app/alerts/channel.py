@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Protocol
 
+from sqlalchemy import delete
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,3 +39,7 @@ Channels = Mapping[str, Channel]  # push and telegram
 async def set_problem(db: AsyncSession, channel: str, problem: str, now: datetime) -> None:
     new = insert(ChannelProblem).values(channel=channel, problem=problem, since=now)
     await db.execute(new.on_conflict_do_update(index_elements=["channel"], set_={"problem": problem}))
+
+
+async def problem_solved(db: AsyncSession, channel: str) -> None:
+    await db.execute(delete(ChannelProblem).filter_by(channel=channel))

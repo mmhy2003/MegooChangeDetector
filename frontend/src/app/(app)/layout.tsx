@@ -1,4 +1,5 @@
 import { AppNav } from "@/components/app-nav";
+import { KeepAlerts } from "@/components/keep-alerts";
 import { KeepSignedIn } from "@/components/keep-signed-in";
 import { LiveUpdates } from "@/components/live-updates";
 import { requireSignedIn } from "@/lib/server-api";
@@ -15,6 +16,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       </a>
       <AppNav />
       <KeepSignedIn />
+      <KeepAlerts />
       <LiveUpdates />
       <main
         id="content"

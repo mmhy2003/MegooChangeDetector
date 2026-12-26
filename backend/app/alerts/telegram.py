@@ -16,8 +16,8 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.account.service import get_account
-from app.alerts.channel import GaveUp, TryLater
-from app.alerts.models import Alert, ChannelProblem, TelegramBot
+from app.alerts.channel import GaveUp, TryLater, problem_solved
+from app.alerts.models import Alert, TelegramBot
 from app.alerts.text import shorten
 from app.clock import Clock
 from app.errors import AppError
@@ -137,6 +137,8 @@ class Telegram:
         except TryLater:
             message = "Telegram isn't answering at the moment. Try again in a minute."
             raise AppError(409, "not_delivered", message) from None
+        async with self._sessions.begin() as db:
+            await problem_solved(db, "telegram")
 
     async def say_hello(self) -> None:
         async with self._sessions() as db:
@@ -249,7 +251,7 @@ async def set_up(db: AsyncSession, token: str, username: str, now: datetime) -> 
 
 async def forget(db: AsyncSession) -> None:
     await db.execute(delete(TelegramBot))
-    await db.execute(delete(ChannelProblem).filter_by(channel="telegram"))
+    await problem_solved(db, "telegram")
     db.expire_all()
     await tell(db, "telegram", None)
 

@@ -1,11 +1,10 @@
 import logging
 from datetime import timedelta
 
-from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.alerts.channel import Channels, GaveUp, TryLater, set_problem
-from app.alerts.models import ChannelProblem, Delivery
+from app.alerts.channel import Channels, GaveUp, TryLater, problem_solved, set_problem
+from app.alerts.models import Delivery
 from app.clock import Clock
 from app.events import tell
 from app.jobs import queue
@@ -62,7 +61,7 @@ class Deliveries:
             if reason is not None:
                 await set_problem(db, saved.channel, reason, now)
             elif not failed:
-                await db.execute(delete(ChannelProblem).filter_by(channel=saved.channel))
+                await problem_solved(db, saved.channel)
             await tell(db, "change", saved.alert.change_id)
 
     def _pause(self, delivery: Delivery, asked: timedelta | None) -> timedelta:

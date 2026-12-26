@@ -147,6 +147,7 @@ function Entry({ change, time, isOpen }: { change: ChangeListed; time: string; i
       <span className="flex min-w-0 items-baseline justify-between gap-2 text-sm text-muted-foreground">
         <span className="truncate">{change.watch.name}</span>
         <span className="flex shrink-0 items-center gap-1.5">
+          {change.delivery === "failed" && <span className="font-medium text-attention">Not delivered</span>}
           {time}
           {!change.read && (
             <span className="size-2.5 rounded-full bg-primary">

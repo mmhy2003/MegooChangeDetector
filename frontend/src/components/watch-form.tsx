@@ -24,6 +24,10 @@ const LOADING: Record<Loading, string> = {
   browser: "Always in the browser",
 };
 
+const AS_IN_SETTINGS = { "": "As in Settings", on: "On", off: "Off" };
+const fromChoice = (value: string) => (value ? value === "on" : null);
+const toChoice = (on?: boolean | null) => (on == null ? "" : on ? "on" : "off");
+
 type EditedArea = {
   key: string;
   id?: string;
@@ -63,6 +67,8 @@ export function WatchForm({ watch, pickAgain }: { watch?: Watch; pickAgain?: Are
       active_to: values.until || null,
       active_days: days.length === 7 ? [] : days,
       loading: values.loading,
+      push: fromChoice(values.push),
+      telegram: fromChoice(values.telegram),
     };
     const saved = await api<Watch>(watch ? `/api/watches/${watch.id}` : "/api/watches", {
       method: watch ? "PATCH" : "POST",
@@ -185,6 +191,10 @@ export function WatchForm({ watch, pickAgain }: { watch?: Watch; pickAgain?: Are
                 ))}
               </div>
             </fieldset>
+            <div className="grid grid-cols-2 gap-2">
+              <Choice label="App alerts" name="push" defaultValue={toChoice(watch?.push)} options={AS_IN_SETTINGS} />
+              <Choice label="Telegram" name="telegram" defaultValue={toChoice(watch?.telegram)} options={AS_IN_SETTINGS} />
+            </div>
             <Field label="Tags" name="tags" defaultValue={watch?.tags.join(", ")} hint="Separated by commas." autoComplete="off" />
             <Choice label="How to load the page" name="loading" defaultValue={watch?.loading ?? "automatic"} options={LOADING} />
             <SelectorField onAdd={(selector) => add({ selector, text: "", name: null }, false)} />

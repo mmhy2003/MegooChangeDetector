@@ -23,7 +23,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.account.service import get_account
-from app.alerts.channel import GaveUp, TryLater
+from app.alerts.channel import GaveUp, TryLater, problem_solved
 from app.alerts.models import Alert, PushDevice, PushKeys
 from app.alerts.text import shorten
 from app.clock import Clock
@@ -76,6 +76,8 @@ class Push:
         if answer.result != "accepted":
             message = "The alert couldn't be delivered. Turn alerts on this device off and on again."
             raise AppError(409, "not_delivered", message)
+        async with self._sessions.begin() as db:
+            await problem_solved(db, "push")
 
     async def _send_to(self, devices: Sequence[PushDevice], alert: Alert) -> list[_Answer]:
         async with self._sessions.begin() as db:
@@ -188,6 +190,7 @@ async def add_device(db: AsyncSession, now, sign_in: bytes, **device: str) -> No
     known = {**device, "sign_in": sign_in}
     new = insert(PushDevice).values(id=uuid4(), created_at=now, **known)
     await db.execute(new.on_conflict_do_update(index_elements=["endpoint"], set_=known))
+    await problem_solved(db, "push")
 
 
 async def remove_device(db: AsyncSession, id: UUID) -> None:

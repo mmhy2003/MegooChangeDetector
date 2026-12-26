@@ -33,6 +33,12 @@ export default async function ChangePage({ params }: PageProps<"/changes/[id]">)
             {change.watch.name}
           </Link>
           , found {when(change.found_at, timezone)}
+          {change.delivery === "failed" && (
+            <>
+              {" · "}
+              <span className="font-medium text-attention">Not delivered</span>
+            </>
+          )}
         </p>
         {change.texts.map((text, i) => (
           <Difference key={i} name={text.name} parts={text.parts} />

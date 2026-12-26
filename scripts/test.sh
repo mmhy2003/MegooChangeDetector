@@ -33,6 +33,7 @@ e2e_tests() {
 run_e2e_watching() { e2e_tests e2e_watching watching; }
 run_e2e_watches() { e2e_tests e2e_watches watches; }
 run_e2e_changes() { e2e_tests e2e_changes changes; }
+run_e2e_alerts() { e2e_tests e2e_alerts alerts; }
 
 logs_have_no_secrets() {
   group e2e "$@" logs | grep -qF -e only-for-tests -e "correct horse battery" || return 0
@@ -67,7 +68,7 @@ clean_up() {
   esac
 }
 
-groups=("$@"); [ $# -gt 0 ] || groups=(backend pages frontend testsite setup e2e e2e_watching e2e_watches e2e_changes)
+groups=("$@"); [ $# -gt 0 ] || groups=(backend pages frontend testsite setup e2e e2e_watching e2e_watches e2e_changes e2e_alerts)
 logs=$(mktemp -d)
 pids=()
 for name in "${groups[@]}"; do
