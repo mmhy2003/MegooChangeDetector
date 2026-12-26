@@ -9,6 +9,16 @@ group() { docker compose --progress quiet -p "megoo-test-$1" "${@:2}"; }
 
 run_backend() { group backend -f compose.test.yaml run --rm --build -T backend-tests; }
 run_pages() { group pages -f compose.test.yaml up -d --build --wait browser testsite db && group pages -f compose.test.yaml run --rm --build -T page-tests; }
+# With the real FlareSolverr. Its log must not contain what it was given.
+run_solver() {
+  [ "$(grep -h "image: .*flaresolverr" compose.yaml compose.test.yaml | sort -u | wc -l)" = 1 ] ||
+    { echo "FAILED: compose.yaml and compose.test.yaml have different versions of FlareSolverr"; return 1; }
+  group solver -f compose.test.yaml up -d --build --wait browser testsite db flaresolverr &&
+    group solver -f compose.test.yaml run --rm --build -T --no-deps solver-tests || return 1
+  if group solver -f compose.test.yaml logs flaresolverr | grep -qF -e secret- -e demo- -e cf_clearance; then
+    echo "FAILED: a cookie is in FlareSolverr's log"; return 1
+  fi
+}
 run_frontend() { group frontend -f compose.test.yaml run --rm --build -T frontend-tests; }
 run_testsite() { group testsite -f compose.test.yaml run --rm --build -T testsite-tests; }
 run_setup() { scripts/test-setup.sh; }
@@ -45,7 +55,7 @@ logs_have_no_secrets() {
 
 run_e2e() {
   # Only Caddy may be reachable from outside.
-  docker compose --env-file e2e/test.env -f compose.yaml config --format json |
+  docker compose --env-file e2e/test.env -f compose.yaml --profile cloudflare config --format json |
     docker run --rm -i node:24-slim node -e '
       const { services } = JSON.parse(require("fs").readFileSync(0));
       const open = Object.keys(services).filter((name) => services[name].ports?.length);
@@ -54,6 +64,8 @@ run_e2e() {
       const mounted = Object.keys(services).filter((name) => services[name].volumes?.some((v) => v.type === "bind"));
       // A page being watched could reach whatever shares a network with the browser.
       const near = Object.keys(services).filter((name) => "pages" in (services[name].networks ?? {}) && !["browser", "checker"].includes(name));
+      const helpers = Object.keys(services).filter((name) => "solver" in (services[name].networks ?? {}));
+      if (helpers.sort().join() !== "checker,flaresolverr" || Object.keys(services.flaresolverr.networks).join() !== "solver") { console.log("FAILED: within reach of FlareSolverr:", helpers); process.exit(1); }
       if (near.length || Object.keys(services.browser.networks).join() !== "pages") { console.log("FAILED: within reach of the browser:", near); process.exit(1); }
       if (mounted.length) { console.log("FAILED: updates would not reach files mounted into:", mounted); process.exit(1); }' || return 1
   e2e_tests e2e account &&
@@ -71,7 +83,7 @@ clean_up() {
   esac
 }
 
-groups=("$@"); [ $# -gt 0 ] || groups=(backend pages frontend testsite setup e2e e2e_watching e2e_watches e2e_changes e2e_alerts e2e_logins)
+groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages frontend testsite setup e2e e2e_watching e2e_watches e2e_changes e2e_alerts e2e_logins)
 logs=$(mktemp -d)
 pids=()
 for name in "${groups[@]}"; do

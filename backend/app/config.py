@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     browser_url: str = Field(default="", repr=False)  # contains the browser's key. Only the checker has it
     telegram_address: str = "https://api.telegram.org"
     api_address: str = "http://api:8000"  # for the checker
+    solver_address: str = "http://flaresolverr:8191"  # for the checker, see cloudflare/solver.py
     push_allow_http: bool = False  # only for tests
     pictures_folder: Path = Path("/data/pictures")
 
