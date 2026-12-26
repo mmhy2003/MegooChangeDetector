@@ -5,8 +5,10 @@ import asyncio
 import sys
 from getpass import getpass
 
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
+from app.account.models import Tries
 from app.account.service import change_password, get_account, setup_code
 from app.config import get_settings
 from app.errors import AppError
@@ -43,6 +45,7 @@ async def _reset_password(db: AsyncSession) -> int:
         return 1
     try:
         await change_password(db, account, password, keep=None)
+        await db.execute(delete(Tries))  # wrong tries from before don't count any more
     except AppError as error:
         print(f"{error.message} Nothing was changed.")
         return 1

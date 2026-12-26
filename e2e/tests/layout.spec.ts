@@ -1,15 +1,17 @@
 import { expect, test } from "@playwright/test";
 
-import { checkScreen } from "./screens.ts";
+import { checkScreen, watchForErrors } from "./screens.ts";
 
 for (const colorScheme of ["light", "dark"] as const) {
   test.describe(colorScheme, () => {
     test.use({ colorScheme });
     for (const path of ["/", "/watches", "/logins", "/settings"]) {
       test(`${path} is right`, async ({ page }) => {
+        const errors = watchForErrors(page);
         await page.goto(path);
         await expect(page).toHaveURL(path);
         await checkScreen(page);
+        expect(errors).toEqual([]);
       });
     }
     test("/sign-in is right", async ({ page, context }) => {

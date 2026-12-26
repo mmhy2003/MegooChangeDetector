@@ -3,6 +3,14 @@ import { expect, type Page } from "@playwright/test";
 
 const CONTROLS = "a[href], button, input, select, textarea";
 
+/** Collects what the browser complains about, such as blocked scripts. Call it before opening a page. */
+export function watchForErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+  page.on("pageerror", (error) => errors.push(error.message));
+  return errors;
+}
+
 /** What must be true of every screen, at every size, in light and dark. */
 export async function checkScreen(page: Page) {
   await page.waitForLoadState("networkidle");

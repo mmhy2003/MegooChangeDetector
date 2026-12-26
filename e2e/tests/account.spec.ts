@@ -36,6 +36,9 @@ test("a wrong setup code says so and keeps the password typed", async ({ page })
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "That setup code isn't right." })).toBeVisible();
   await expect(page.getByLabel("Password", { exact: true })).toHaveValue(PASSWORD);
+  await expect(page.getByLabel("Setup code")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("Setup code")).toHaveAccessibleDescription(/That setup code isn't right\./);
+  await expect(page.getByLabel("Password", { exact: true })).not.toHaveAttribute("aria-invalid", "true");
   await page.getByLabel("Setup code").fill(setupCode());
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL("/");

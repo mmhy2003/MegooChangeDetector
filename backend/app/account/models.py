@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, LargeBinary
+from sqlalchemy import CheckConstraint, DateTime, LargeBinary, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -26,3 +26,14 @@ class SignIn(Base):
     token_hash: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Tries(Base):
+    """Wrong passwords and codes from one address."""
+
+    __tablename__ = "throttle"
+
+    address: Mapped[str] = mapped_column(String, primary_key=True)
+    count: Mapped[int]
+    last: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    wait_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))

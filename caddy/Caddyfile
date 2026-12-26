@@ -16,7 +16,14 @@
 		-Via
 	}
 
+	# Only when Caddy handles https itself. Over plain http it would lock people out.
+	@https protocol https
+	header @https Strict-Transport-Security max-age=31536000
+
 	handle /api/* {
+		request_body {
+			max_size 1MB
+		}
 		reverse_proxy api:8000 {
 			# Only the address Caddy worked out. The API slows down guessing for each address.
 			header_up X-Forwarded-For {client_ip}

@@ -2,6 +2,8 @@ name: megoo-change-detector
 
 x-defaults: &defaults
   restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
   logging:
     options: {max-size: 10m, max-file: "3"}
 
@@ -9,6 +11,7 @@ services:
   caddy:
     <<: *defaults
     build: caddy
+    cap_add: [NET_BIND_SERVICE]
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
@@ -58,6 +61,8 @@ services:
   db:
     <<: *defaults
     image: postgres:18-alpine
+    # It starts as root to prepare its folder, and then becomes another user.
+    cap_add: [CHOWN, DAC_READ_SEARCH, FOWNER, SETGID, SETUID]
     environment:
       POSTGRES_USER: megoo
       POSTGRES_DB: megoo

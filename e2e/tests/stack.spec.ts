@@ -20,6 +20,25 @@ test("guessing can't be hidden behind made-up addresses", async ({ request }) =>
   expect(answers).toEqual([401, 401, 401, 401, 401, 429, 429]);
 });
 
+test("a huge request is refused", async ({ request }) => {
+  const data = { password: "x".repeat(2_000_000) };
+  expect((await request.post("/api/account/sign-in", { data })).status()).toBe(413);
+});
+
+test("a page may only run its own scripts", async ({ request }) => {
+  const policy = async () => (await request.get("/sign-in")).headers()["content-security-policy"];
+  const first = await policy();
+  expect(first).toMatch(/default-src 'self'; script-src 'self' 'nonce-[\w+/=]+' 'strict-dynamic';/);
+  expect(first).toContain("frame-ancestors 'none'");
+  expect(first).not.toContain("unsafe");
+  expect(first).not.toContain("upgrade-insecure-requests"); // it would break the app over plain http
+  expect(await policy()).not.toBe(first);
+});
+
+test("plain http doesn't ask browsers to insist on https", async ({ request }) => {
+  expect((await request.get("/")).headers()).not.toHaveProperty("strict-transport-security");
+});
+
 test("an unknown API address is answered by the API", async ({ request }) => {
   const answer = await request.get("/api/nothing");
   expect(answer.status()).toBe(404);

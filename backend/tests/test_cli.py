@@ -31,6 +31,15 @@ async def test_reset_password_ends_every_sign_in(client, type_in):
     assert (await sign_in(client, NEW)).status_code == 204
 
 
+async def test_reset_password_ends_the_wait(client, type_in):
+    await set_up(client)
+    for _ in range(6):
+        await sign_in(client, "not the password")
+    type_in(NEW, NEW)
+    assert await cli.run("reset-password") == 0
+    assert (await sign_in(client, NEW)).status_code == 204
+
+
 @pytest.mark.parametrize("answers", [(NEW, "something else"), ("short", "short")])
 async def test_reset_password_refuses(client, type_in, answers):
     await set_up(client)

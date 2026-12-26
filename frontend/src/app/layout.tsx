@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Schibsted_Grotesk } from "next/font/google";
+import { headers } from "next/headers";
 import { ThemeProvider } from "next-themes";
 
 import { ServiceWorker } from "@/components/service-worker";
@@ -24,12 +25,19 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined; // set in proxy.ts
   return (
     // The theme is put on <html> before React starts, so the server's version never matches.
     <html lang="en" className={`${schibsted.variable} antialiased`} suppressHydrationWarning>
       <body className="min-h-dvh">
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="system"
+          enableSystem
+          disableTransitionOnChange
+          nonce={nonce}
+        >
           {children}
         </ThemeProvider>
         <ServiceWorker />

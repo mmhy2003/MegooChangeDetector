@@ -1,6 +1,6 @@
 "use client";
 
-import { Field, FormError, HiddenUsername, PasswordField, useSend } from "@/components/form";
+import { Field, Form, HiddenUsername, PasswordField, ProblemMessage, useSend } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import { leaveFor } from "@/lib/leave";
@@ -18,16 +18,17 @@ async function createAccount(code: string, password: string) {
 }
 
 export function SetupForm() {
-  const { error, sending, onSubmit } = useSend(async ({ code, password }) => {
+  const { problem, sending, onSubmit } = useSend(async ({ code, password }) => {
     await createAccount(code, password);
     leaveFor("/");
   });
   return (
-    <form onSubmit={onSubmit} className="grid gap-5">
+    <Form problem={problem} onSubmit={onSubmit} className="grid gap-5">
       <HiddenUsername />
       <Field
         label="Setup code"
         name="code"
+        problems={["wrong_code"]}
         required
         autoComplete="off"
         autoCapitalize="characters"
@@ -39,14 +40,14 @@ export function SetupForm() {
           </>
         }
       />
-      <PasswordField label="Password" name="password" autoComplete="new-password" hint="At least 10 characters." />
-      <FormError>{error}</FormError>
+      <PasswordField label="Password" name="password" problems={["weak_password"]} autoComplete="new-password" hint="At least 10 characters." />
+      <ProblemMessage />
       <Button type="submit" disabled={sending}>
         Create account
       </Button>
       <p className="text-sm text-muted-foreground">
         You&apos;re responsible for respecting the terms of the sites you watch.
       </p>
-    </form>
+    </Form>
   );
 }

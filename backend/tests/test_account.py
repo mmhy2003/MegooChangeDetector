@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from app.account.service import setup_code
 from app.config import get_settings
+from app.main import create_app
 from tests.conftest import client_for
 
 PASSWORD = "correct horse battery"
@@ -90,6 +91,13 @@ async def test_unknown_timezone_is_refused(client):
 async def test_password_matches_on_another_device(client, other_client, typed_at_setup, typed_later):
     assert (await set_up(client, password=typed_at_setup)).status_code == 201
     assert (await sign_in(other_client, typed_later)).status_code == 204
+
+
+async def test_long_password_with_accents_matches_in_both_encodings(client, other_client):
+    one, two = "\u00e9" * 900, "e\u0301" * 900  # the same 900 letters
+    assert (await set_up(client, password=two)).status_code == 201
+    assert (await sign_in(other_client, one)).status_code == 204
+    assert (await sign_in(other_client, two)).status_code == 204
 
 
 async def test_spaces_around_a_password_count(client, other_client):
@@ -202,6 +210,26 @@ async def test_database_holds_no_usable_token(client, db):
     await set_up(client)
     stored = str((await db.execute(text("SELECT * FROM sign_in"))).all())
     assert client.cookies["megoo_session"] not in stored
+
+
+async def test_status_while_signing_out_elsewhere(client, other_client, clock):
+    await set_up(client)
+    for _ in range(15):
+        await sign_in(client)
+        other_client.cookies.update(dict(client.cookies))
+        clock.advance(minutes=1)  # or there would be nothing to update
+        asks = [client.get("/api/account/status") for _ in range(12)]
+        asks.insert(4, other_client.post("/api/account/sign-out"))
+        assert {r.status_code for r in await asyncio.gather(*asks)} == {200, 204}
+
+
+async def test_a_restart_does_not_forget_guesses(app, client, other_client, clock):
+    await set_up(client)
+    for _ in range(5):
+        await sign_in(other_client, "nope nope nope")
+    restarted = create_app(clock=clock)
+    async with restarted.router.lifespan_context(restarted), client_for(restarted, "10.0.0.2") as same_device:
+        assert (await sign_in(same_device)).status_code == 429
 
 
 # Settings

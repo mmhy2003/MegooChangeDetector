@@ -29,10 +29,10 @@ async def require_sign_in(request: Request, response: Response, db: Db) -> SignI
     now = request.app.state.clock()
     token = request.cookies.get(COOKIE)
     sign_in = await service.find_sign_in(db, token, now)
-    if sign_in is None:
+    due = sign_in is not None and now - sign_in.last_used_at >= service.RECORD_USE_EVERY
+    if sign_in is None or (due and not await service.renew_sign_in(db, token, now)):
         raise AppError(401, "signed_out", "You're signed out. Sign in again.")
-    if now - sign_in.last_used_at >= service.RECORD_USE_EVERY:
-        sign_in.last_used_at = now
+    if due:
         _set_cookie(request, response, token)
     return sign_in
 
@@ -78,11 +78,10 @@ async def status(request: Request, response: Response, db: Db) -> Status:
         return Status(state="setup")
     now, token = request.app.state.clock(), request.cookies.get(COOKIE)
     sign_in = await service.find_sign_in(db, token, now)
-    if sign_in is None:
+    if sign_in is None or not await service.renew_sign_in(db, token, now):
         return Status(state="signed_out")
     # The app asks this each time it opens, which starts the 90 days again. The cookie is always
     # sent, because the frontend's server may have used the sign-in without the browser knowing.
-    sign_in.last_used_at = now
     _set_cookie(request, response, token)
     return Status(state="signed_in")
 
@@ -92,18 +91,18 @@ async def set_up(body: Setup, request: Request, response: Response, db: Db) -> N
     if await service.get_account(db) is not None:
         raise service.already_set_up()
     throttle, now = request.app.state.throttle, request.app.state.clock()
-    throttle.attempt(_address(request))
+    await throttle.attempt(_address(request))
     service.check_setup_code(body.code, request.app.state.settings.secret_key)
-    throttle.succeeded(_address(request))
+    await throttle.succeeded(_address(request))
     await service.create_account(db, body.password, body.timezone, now)
     _set_cookie(request, response, await service.start_sign_in(db, now))
 
 
 @router.post("/sign-in", status_code=204)
 async def sign_in(body: Password, request: Request, response: Response, db: Db) -> None:
-    request.app.state.throttle.attempt(_address(request))
+    await request.app.state.throttle.attempt(_address(request))
     await service.check_password(await service.get_account(db), body.password)
-    request.app.state.throttle.succeeded(_address(request))
+    await request.app.state.throttle.succeeded(_address(request))
     _set_cookie(request, response, await service.start_sign_in(db, request.app.state.clock()))
 
 
@@ -130,7 +129,7 @@ async def update(body: Preferences, account: CurrentAccount) -> Preferences:
 async def change_password(
     body: PasswordChange, request: Request, account: CurrentAccount, current: CurrentSignIn, db: Db
 ) -> None:
-    request.app.state.throttle.attempt(_address(request))
+    await request.app.state.throttle.attempt(_address(request))
     await service.check_password(account, body.current)
-    request.app.state.throttle.succeeded(_address(request))
+    await request.app.state.throttle.succeeded(_address(request))
     await service.change_password(db, account, body.new, keep=current)

@@ -36,6 +36,10 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
     settings = settings or get_settings()
     engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
+    # Separate, because it's used while a request already holds a connection from the other one.
+    throttle_engine = create_async_engine(
+        settings.database_url, pool_pre_ping=True, pool_size=2, max_overflow=3
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -44,12 +48,13 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
                 log.info("Setup code: %s", setup_code(settings.secret_key))
         yield
         await engine.dispose()
+        await throttle_engine.dispose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.clock = clock
     app.state.sessions = sessions
-    app.state.throttle = Throttle(clock)
+    app.state.throttle = Throttle(async_sessionmaker(throttle_engine), clock)
     add_error_handlers(app)
 
     @app.get("/api/health")

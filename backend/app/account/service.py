@@ -6,10 +6,11 @@ import secrets
 import unicodedata
 import zoneinfo
 from datetime import datetime, timedelta
+from functools import cache
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -45,25 +46,31 @@ def check_setup_code(typed: str, secret_key: str) -> None:
 # Passwords
 
 
-def _normal(password: str) -> bytes:
+def _normal(password: str) -> str:
     # Phones and computers can encode the same letter differently.
-    return unicodedata.normalize("NFC", password).encode("utf-8", "surrogatepass")
+    return unicodedata.normalize("NFC", password)
+
+
+def _bytes(password: str) -> bytes:
+    return password.encode("utf-8", "surrogatepass")
 
 
 async def hash_password(password: str) -> str:
+    password = _normal(password)
     if len(password) < SHORTEST_PASSWORD:
         raise AppError(422, "weak_password", f"Use at least {SHORTEST_PASSWORD} characters.")
     if len(password) > LONGEST_PASSWORD:
         raise AppError(422, "weak_password", f"Use at most {LONGEST_PASSWORD:,} characters.")
-    return await asyncio.to_thread(_hasher.hash, _normal(password))
+    return await asyncio.to_thread(_hasher.hash, _bytes(password))
 
 
 async def check_password(account: Account | None, password: str) -> None:
     wrong = AppError(401, "wrong_password", "That password isn't right.")
+    password = _normal(password)
     if account is None or len(password) > LONGEST_PASSWORD:
         raise wrong
     try:
-        await asyncio.to_thread(_hasher.verify, account.password_hash, _normal(password))
+        await asyncio.to_thread(_hasher.verify, account.password_hash, _bytes(password))
     except VerifyMismatchError:
         raise wrong from None
 
@@ -71,8 +78,13 @@ async def check_password(account: Account | None, password: str) -> None:
 # Account
 
 
+@cache
+def _timezones() -> set[str]:
+    return zoneinfo.available_timezones()
+
+
 def check_timezone(timezone: str) -> None:
-    if timezone not in zoneinfo.available_timezones():
+    if timezone not in _timezones():
         raise AppError(422, "unknown_timezone", "That time zone isn't known.")
 
 
@@ -123,6 +135,13 @@ async def find_sign_in(db: AsyncSession, token: str | None, now: datetime) -> Si
     if sign_in is None or sign_in.last_used_at <= now - SIGN_IN_LASTS:
         return None
     return sign_in
+
+
+async def renew_sign_in(db: AsyncSession, token: str, now: datetime) -> bool:
+    """Starts the 90 days again. False if it has just been ended on another device."""
+    renew = update(SignIn).where(SignIn.token_hash == _hash_token(token)).values(last_used_at=now)
+    result = await db.execute(renew.execution_options(synchronize_session=False))
+    return result.rowcount == 1
 
 
 async def end_sign_in(db: AsyncSession, token: str) -> None:
