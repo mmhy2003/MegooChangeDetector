@@ -7,7 +7,8 @@ from sqlalchemy import select
 
 from app.alerts.models import Alert
 from app.changes.models import Change
-from app.cloudflare.solver import IDENTITY
+from app.cloudflare.models import Clearance
+from app.cloudflare.solver import IDENTITY, NotSolved
 from app.jobs import queue
 from app.logins.automatic import Automatic
 from app.logins.job import Tries
@@ -161,3 +162,55 @@ async def test_another_page_than_the_test_page(behind, gate):  # noqa: F811
     await gate.shows('<p id="delivery-date">2 May</p>')
     assert (await s.check())["problem"]["code"] == "cloudflare_blocked"
     assert await s.rows(Change) == []
+
+
+async def test_opening_the_login_browser_does_not_block_the_sites_watches(behind, opened, gate, doors):  # noqa: F811
+    """A page without scripts is of no use for signing in, but it's fine for watching."""
+    s = await behind(mode="same_browser_only")
+    assert (await s.check())["problem"] is None
+    screen = await opened(f"{gate.start}/cookie/login", doors=doors)
+
+    async def over():
+        return (screen.last("passing") or {}).get("busy") is False
+
+    async with asyncio.timeout(40):
+        while not await over():
+            await asyncio.sleep(0.1)
+    async with s.sessions() as db:
+        (known,) = await db.scalars(select(Clearance))
+    assert (known.way, known.failures) == ("page", 0)
+    assert (await s.check())["problem"] is None
+
+
+async def test_a_check_that_the_user_passes_by_hand(opened, person, gate, doors, sessions, chrome):  # noqa: F811
+    """FlareSolverr can't, but the user can. Then the watches can use that too."""
+    await gate.shows("<p>14 January</p>")
+    await gate.mode("by_hand")
+    screen = await opened(f"{gate.start}/cookie/login", doors=doors)
+    await screen.page.get_by_text("I'm a person").wait_for(timeout=40_000)
+    await screen.tap("button")
+    await screen.page.locator("[name=username]").wait_for(timeout=10_000)
+    await screen.fill_in(person)
+    await screen.at(f"/gate/{gate.name}/cookie/orders")
+    assert (await screen.save())["t"] == "saved"
+    async with doors.open(await chrome.browser(), gate.url) as page:
+        assert page.url == gate.url
+
+
+async def test_pauses_grow_step_by_step(behind, gate, solver, monkeypatch):  # noqa: F811
+    """Also when both the page and the test page are refused."""
+    s = await behind(mode="same_browser_only")
+    await gate.shows('<p id="delivery-date">1 May</p>')
+    await s.client.patch(f"/api/watches/{s.watches[0]}", json={"url": gate.url})
+    asked = solver.solve
+
+    async def only_the_first(url, cookies=()):
+        if url != gate.url:
+            raise NotSolved("blocked")
+        return await asked(url, cookies)
+
+    monkeypatch.setattr(solver, "solve", only_the_first)
+    await s.check()
+    async with s.sessions() as db:
+        (known,) = await db.scalars(select(Clearance))
+    assert known.failures == 1

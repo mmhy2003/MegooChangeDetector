@@ -17,7 +17,7 @@ from playwright.async_api import Error as PlaywrightError
 @dataclass(frozen=True)
 class Identity:
     user_agent: str
-    brands: tuple[tuple[str, str], ...]  # name and version
+    brands: tuple[tuple[str, str], ...]  # name and full version
 
 
 # Of contexts that say something else than the browser itself.
@@ -51,8 +51,12 @@ async def new_context(
 
 
 def _headers(identity: Identity) -> dict[str, str]:
-    brands = ", ".join(f'"{name}";v="{version}"' for name, version in identity.brands)
+    brands = ", ".join(f'"{name}";v="{_major(version)}"' for name, version in identity.brands)
     return {"user-agent": identity.user_agent, "sec-ch-ua": brands}
+
+
+def _major(version: str) -> str:
+    return version.split(".")[0]
 
 
 async def new_tab(context: BrowserContext) -> Page:
@@ -73,14 +77,19 @@ async def take_over(context: BrowserContext, identity: Identity, secure: bool) -
         await _apply(page, identity)
 
 
+def has_taken_over(context: BrowserContext) -> bool:
+    """Whether it says something else than the browser itself."""
+    return context in _identities
+
+
 async def _quietly_apply(page: Page, identity: Identity) -> None:
     with suppress(PlaywrightError):  # it's closed already
         await _apply(page, identity)
 
 
 async def _apply(page: Page, identity: Identity) -> None:
-    brands = [{"brand": name, "version": version} for name, version in identity.brands]
-    full = [{**brand, "version": f"{brand['version']}.0.0.0"} for brand in brands]
+    full = [{"brand": name, "version": version} for name, version in identity.brands]
+    brands = [{"brand": name, "version": _major(version)} for name, version in identity.brands]
     devtools = await page.context.new_cdp_session(page)
     await devtools.send(
         "Emulation.setUserAgentOverride",

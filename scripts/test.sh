@@ -15,7 +15,7 @@ run_solver() {
     { echo "FAILED: compose.yaml and compose.test.yaml have different versions of FlareSolverr"; return 1; }
   group solver -f compose.test.yaml up -d --build --wait browser testsite db flaresolverr &&
     group solver -f compose.test.yaml run --rm --build -T --no-deps solver-tests || return 1
-  if group solver -f compose.test.yaml logs flaresolverr | grep -qF -e secret- -e demo- -e cf_clearance; then
+  if group solver -f compose.test.yaml logs flaresolverr | grep -F -e secret- -e demo- -e cf_clearance > /dev/null; then
     echo "FAILED: a cookie is in FlareSolverr's log"; return 1
   fi
 }
@@ -23,9 +23,11 @@ run_frontend() { group frontend -f compose.test.yaml run --rm --build -T fronten
 run_testsite() { group testsite -f compose.test.yaml run --rm --build -T testsite-tests; }
 run_setup() { scripts/test-setup.sh; }
 
+# No grep -q on logs: it stops reading at the first find, and with pipefail that counts as finding nothing.
+
 # The setup screen sends people to `make logs`, which shows the last 100 lines.
 setup_code_is_easy_to_find() {
-  group e2e "$@" logs --tail 100 api | grep -q "Setup code: " && return
+  group e2e "$@" logs --tail 100 api | grep "Setup code: " > /dev/null && return
   echo "FAILED: the setup code is no longer in the last 100 lines of the log"; return 1
 }
 
@@ -53,7 +55,7 @@ run_e2e_logins() { e2e_tests e2e_logins logins && logs_have_no_secrets e2e_login
 # "correct horse" is also the password of the test site, and "demo-…" are its users and cookies.
 logs_have_no_secrets() {
   group "$1" "${E2E[@]}" logs api checker browser frontend caddy db |
-    grep -qF -e only-for-tests -e "correct horse" -e "correct%20horse" -e demo- || return 0
+    grep -F -e only-for-tests -e "correct horse" -e "correct%20horse" -e demo- > /dev/null || return 0
   echo "FAILED: a password, session or key is in the logs"; return 1
 }
 

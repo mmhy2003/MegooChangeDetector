@@ -16,6 +16,7 @@ def upgrade() -> None:
         sa.Column("host", sa.String(), nullable=False),
         sa.Column("way", sa.String(), nullable=True),
         sa.Column("cookies", sa.LargeBinary(), nullable=True),
+        sa.Column("own", sa.Boolean(), nullable=False),
         sa.Column("solved_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("only_page_until", sa.DateTime(timezone=True), nullable=True),
         sa.Column("failures", sa.Integer(), nullable=False),

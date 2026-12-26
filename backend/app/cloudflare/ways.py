@@ -17,11 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.clock import Clock
 from app.cloudflare.models import Clearance
-from app.cloudflare.solver import IDENTITY, LONGEST, TITLE, WAIT, NotSolved, Solver, make_solver
+from app.cloudflare.solver import IDENTITY, LONGEST, TITLE, WAIT, NotSolved, Solver, cookies_from, make_solver
 from app.pages.identity import take_over
 from app.pages.loading import LIMIT, PageError, Pass, go, open_page
 from app.vault import VaultError, seal, unseal
 
+CLEARANCE = ("cf_clearance", "__cf_bm")
 TRY_COOKIES_AGAIN_AFTER = timedelta(days=7)
 LONGEST_PAUSE = 24  # hours
 EXTRA_TIME = WAIT + LONGEST  # seconds that a visit gets when it needs FlareSolverr
@@ -31,16 +32,20 @@ MoreTime = Callable[[float], None]
 
 def is_cloudflares(cookie: str) -> bool:
     """These belong to the clearance and not to a session, and they change all the time."""
-    return cookie in ("cf_clearance", "__cf_bm", "_cfuvid") or cookie.startswith("cf_chl_")
+    return cookie in (*CLEARANCE, "_cfuvid") or cookie.startswith("cf_chl_")
 
 
 @dataclass(frozen=True)
 class _Known:
     way: str | None = None
     cookies: list[dict] | None = None
+    own: bool = False
     solved_at: datetime | None = None
     only_page_until: datetime | None = None
     leave_alone_until: datetime | None = None
+
+    def __repr__(self) -> str:
+        return "_Known(…)"
 
 
 class Doors:
@@ -76,10 +81,12 @@ class Doors:
         quickly: bool = False,
         more_time: MoreTime = lambda _: None,
         cookies: Callable[[], list[dict]] = list,
+        needs_scripts: bool = False,
     ) -> Entered:
         """Calls `enter` with one pass after the other, until the site lets it in.
 
         `enter` raises PageError("cloudflare") if it doesn't. `cookies` are those that FlareSolverr needs.
+        `needs_scripts`: FlareSolverr's page is of no use, such as for signing in.
         """
         host = urlsplit(url).netloc
         known = await self._known(host)
@@ -105,21 +112,28 @@ class Doors:
                         raise
             if newer and newer.leave_alone_until and self._clock() < newer.leave_alone_until:
                 raise PageError("cloudflare_blocked")
+            only_page = bool(newer and newer.only_page_until and self._clock() < newer.only_page_until)
+            if only_page and needs_scripts:
+                raise PageError("cloudflare_blocked")  # as is known already
             solved = await self.ask(url, cookies())
-            if not (newer and newer.only_page_until and self._clock() < newer.only_page_until):
+            if not only_page:
                 clearance = replace(solved, html=None)
                 try:
                     entered = await enter(clearance)
                 except PageError as error:
-                    if error.code != "cloudflare":
+                    if error.code not in ("cloudflare", "browser_stopped"):
                         await self._remember(host, "cookies", clearance.cookies)  # it did let us in
+                    if error.code != "cloudflare":
                         raise
-                except Exception:
+                except Exception:  # such as being signed out, which only the site itself can say
                     await self._remember(host, "cookies", clearance.cookies)
                     raise
                 else:
                     await self._remember(host, "cookies", clearance.cookies)
                     return entered
+            if needs_scripts:
+                # Nothing is wrong with the site's way for watches, so this doesn't count against it.
+                raise PageError("cloudflare_blocked")
             try:
                 entered = await enter(solved)
             except PageError as error:
@@ -129,6 +143,13 @@ class Doors:
             await self._remember(host, "page", None)
             return entered
 
+    async def passed_by_hand(self, url: str, cookies: list[dict]) -> None:
+        """The user was in our browser when the site let it in, so its clearance works there."""
+        found = [cookie for cookie in cookies if cookie["name"] in CLEARANCE]
+        host = urlsplit(url)
+        if any(c["name"] == "cf_clearance" for c in found) and cookies_from(found, url, found):
+            await self._remember(host.netloc, "cookies", cookies_from(found, url, found), own=True)
+
     async def open_in(
         self, page: Page, url: str, *, more_time: MoreTime = lambda _: None, cookies: list[dict] | None = None
     ) -> None:
@@ -136,13 +157,13 @@ class Doors:
 
         async def enter(with_: Pass | None) -> None:
             if with_:
-                if with_.html is not None:
-                    raise PageError("cloudflare_blocked")  # nobody can sign in on a page without scripts
                 await page.context.add_cookies([*with_.cookies, *with_.fresh])
-                await take_over(page.context, with_.identity, secure=url.startswith("https:"))
+                if with_.identity:
+                    await take_over(page.context, with_.identity, secure=url.startswith("https:"))
             await go(page, url, LIMIT)
 
-        await self.through(url, enter, more_time=more_time, cookies=lambda: cookies or [])
+        given = cookies or []
+        await self.through(url, enter, more_time=more_time, cookies=lambda: given, needs_scripts=True)
 
     async def ask(self, url: str, cookies: list[dict]) -> Pass:
         """What FlareSolverr gets there. Raises PageError if it's of no use."""
@@ -158,11 +179,9 @@ class Doors:
         if solved is None or f"<title>{TITLE}</title>" in solved.html:
             await self._blocked(host)
             raise PageError("cloudflare_blocked")
-        ours, others = [], []
-        for cookie in solved.cookies:
-            (ours if cookie["name"] in ("cf_clearance", "__cf_bm") else others).append(cookie)
-        fresh = [cookie for cookie in others if not is_cloudflares(cookie["name"])]
-        return Pass(IDENTITY, ours, solved.html, solved.url, fresh)
+        ours = [cookie for cookie in solved.cookies if cookie["name"] in CLEARANCE]
+        others = [cookie for cookie in solved.cookies if not is_cloudflares(cookie["name"])]
+        return Pass(IDENTITY, ours, solved.html, solved.url, cookies_from(others, url, cookies))
 
     # What is known about a site
 
@@ -177,19 +196,21 @@ class Doors:
                 cookies = json.loads(unseal(row.cookies))
             except VaultError:
                 pass  # ENCRYPTION_KEY has changed. Then it's asked again
-        return _Known(row.way, cookies, row.solved_at, row.only_page_until, row.leave_alone_until)
+        return _Known(row.way, cookies, row.own, row.solved_at, row.only_page_until, row.leave_alone_until)
 
-    async def _remember(self, host: str, way: str, cookies: list[dict] | None) -> None:
+    async def _remember(self, host: str, way: str, cookies: list[dict] | None, own: bool = False) -> None:
         async with self._sessions.begin() as db:
             row = await _row(db, host)
             row.way, row.solved_at, row.failures, row.leave_alone_until = way, self._clock(), 0, None
-            row.cookies = seal(json.dumps(cookies)) if cookies else None
+            row.cookies, row.own = seal(json.dumps(cookies)) if cookies else None, own
             if way == "page" and not (row.only_page_until and self._clock() < row.only_page_until):
                 row.only_page_until = self._clock() + TRY_COOKIES_AGAIN_AFTER
 
     async def _blocked(self, host: str) -> None:
         async with self._sessions.begin() as db:
             row = await _row(db, host)
+            if row.leave_alone_until and self._clock() < row.leave_alone_until:
+                return  # the same visit has said so already
             row.failures += 1
             pause = min(2 ** (row.failures - 1), LONGEST_PAUSE)
             row.leave_alone_until = self._clock() + timedelta(hours=pause)
@@ -202,13 +223,15 @@ class Doors:
 async def _row(db: AsyncSession, host: str) -> Clearance:
     row = await db.get(Clearance, host, with_for_update=True)
     if row is None:
-        row = Clearance(host=host, failures=0)
+        row = Clearance(host=host, failures=0, own=False)
         db.add(row)
     return row
 
 
 def _pass(known: _Known | None) -> Pass | None:
-    return Pass(IDENTITY, known.cookies) if known and known.cookies else None
+    if known is None or not known.cookies:
+        return None
+    return Pass(None if known.own else IDENTITY, known.cookies)
 
 
 def make_doors(sessions: async_sessionmaker[AsyncSession], clock: Clock) -> Doors:

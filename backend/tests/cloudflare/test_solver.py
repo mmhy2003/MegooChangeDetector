@@ -6,7 +6,7 @@ import logging
 
 import pytest
 
-from app.cloudflare.solver import NotSolved, Solver, cookies_for, make_solver
+from app.cloudflare.solver import NotSolved, Solver, cookies_for, cookies_from, make_solver
 from app.config import get_settings
 from tests.alerts.pretend import PretendService
 
@@ -158,7 +158,9 @@ def test_sends_only_the_cookies_of_this_site():
     sent = {c["name"]: c for c in cookies_for(cookies, "https://www.shop.com/orders")}
     assert set(sent) == {"mine", "sub"}
     assert sent["mine"]["domain"] == ".shop.com"
-    assert "domain" not in sent["sub"]  # then it's for this host only
+    # Always with the domain. FlareSolverr sets them on whatever page it has landed on, which can be another
+    # site's sign-in page, and without a domain they'd go there.
+    assert sent["sub"]["domain"] == "www.shop.com"
     assert sent["sub"]["httpOnly"] is True
 
 
@@ -169,3 +171,58 @@ async def test_nothing_secret_is_logged(solver, flaresolverr, caplog):
     with pytest.raises(NotSolved) as caught:
         await solver.solve("https://x.com/my-order")
     assert "secret" not in caplog.text + repr(caught.value)
+
+
+def cookie(name, domain, value="v"):
+    return {"name": name, "value": value, "domain": domain, "path": "/"}
+
+
+def test_takes_back_only_the_cookies_of_this_site():
+    """And one that was for this host only still is, although FlareSolverr's browser adds a dot."""
+    before = [cookie("host", "shop.com"), cookie("wide", ".shop.com")]
+    after = [
+        cookie("host", ".shop.com", "new"),
+        cookie("wide", ".shop.com", "new"),
+        cookie("sid", "sign-in.example"),
+        cookie("lookalike", "notshop.com"),
+        cookie("added", "shop.com"),
+    ]
+    back = {c["name"]: c["domain"] for c in cookies_from(after, "https://shop.com/orders", before)}
+    assert back == {"host": "shop.com", "wide": ".shop.com", "added": "shop.com"}
+
+
+async def test_landing_on_another_site_is_a_no(solver, flaresolverr):
+    """Its browser refuses to set the cookies there."""
+    flaresolverr.answers.append(error("Message: invalid cookie domain"))
+    with pytest.raises(NotSolved) as caught:
+        await solver.solve("https://x.com/", [cookie("sid", "x.com")])
+    assert caught.value.reason == "blocked"
+
+
+async def test_after_hanging_it_gets_a_rest(solver, flaresolverr, monkeypatch):
+    """Or every check of a challenged site would keep others waiting for a minute and a half."""
+    now, asked = [1000.0], []
+    monkeypatch.setattr("app.cloudflare.solver.time.monotonic", lambda: now[0])
+    ask = solver._post
+
+    async def hangs(request):
+        asked.append(request)
+        raise TimeoutError
+
+    monkeypatch.setattr(solver, "_post", hangs)
+    for _ in range(3):
+        with pytest.raises(NotSolved) as caught:
+            await solver.solve("https://x.com/")
+        assert caught.value.reason == "failed"
+    assert len(asked) == 1
+    now[0] += 301
+    monkeypatch.setattr(solver, "_post", ask)
+    flaresolverr.answers.append(OK)
+    await solver.solve("https://x.com/")
+
+
+def test_nothing_secret_when_printed():
+    from app.cloudflare.solver import IDENTITY
+    from app.pages.loading import Pass
+
+    assert "secret" not in repr(Pass(IDENTITY, [cookie("a", "x.com", "secret")], "secret", "secret"))

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from testsite import pages
 
-Mode = Literal["off", "passes", "same_browser_only", "never"]
+Mode = Literal["off", "passes", "same_browser_only", "by_hand", "never"]
 INSIDE = ("page", "cookie", "renewing", "local", "session", "two-step", "api", "whoami")
 
 
@@ -52,7 +52,8 @@ def add_challenge(app: FastAPI) -> None:
         if path == "solve":
             here.solved += 1
             response = Response(status_code=204)
-            if here.mode != "never":
+            by_hand = "by_hand" in request.query_params
+            if here.mode != "never" and (here.mode != "by_hand" or by_hand):
                 token = secrets.token_urlsafe(16)
                 here.clearances[token] = _who(request, here.mode)
                 response.set_cookie("cf_clearance", token, httponly=True)

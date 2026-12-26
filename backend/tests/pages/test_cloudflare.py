@@ -319,3 +319,33 @@ async def test_a_problem_after_the_challenge_is_the_sites_own(w, site, chrome):
         async with w.doors.open(await chrome.browser(), w.gate.url):
             pass
     assert caught.value.code == "site_error"
+
+
+async def test_text_for_browsers_without_scripts_is_no_change(w):
+    """FlareSolverr's page is shown with scripts off, and the browser would then show that as well."""
+    page = PAGE.format("14 January") + "<noscript>Please turn on JavaScript</noscript>"
+    await w.gate.shows(page)
+    await w.gate.mode("off")
+    await w.add(areas=[{"name": "All", "selector": None}])
+    for mode in ("off", "same_browser_only", "off", "same_browser_only"):
+        await w.gate.mode(mode)
+        assert (await w.check())["problem"] is None
+    assert await w.rows(Change) == []
+
+
+async def test_a_watch_that_should_load_quickly_gets_through_as_well(w):
+    await w.shows("14 January", "passes")
+    await w.add(loading="quick")
+    watch = await w.check(2)
+    assert (text(watch), watch["problem"]) == ("14 January", None)
+
+
+async def test_a_stopped_browser_says_nothing_about_the_site(w, chrome, doors):
+    await w.shows("14 January", "passes")
+
+    async def enter(with_):
+        raise PageError("browser_stopped" if with_ else "cloudflare")
+
+    with pytest.raises(PageError):
+        await doors.through(w.gate.url, enter)
+    assert await w.rows(Clearance) == []

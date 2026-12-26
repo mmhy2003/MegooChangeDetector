@@ -86,3 +86,11 @@ def test_sets_a_cookie_of_its_own_with_every_answer(client):
     solve(client)
     first = client.get("/gate/x/page/x", headers=A).cookies["__cf_bm"]
     assert client.get("/gate/x/page/x", headers=A).cookies["__cf_bm"] != first
+
+
+def test_by_hand(client):
+    mode(client, "by_hand")
+    solve(client)
+    assert challenged(client)
+    client.post("/gate/x/solve?by_hand", headers=A)
+    assert not challenged(client)

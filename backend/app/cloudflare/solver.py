@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -15,13 +16,14 @@ from app.pages.identity import Identity
 # What the browser of the version in compose.yaml says about itself. tests/solver asks it.
 IDENTITY = Identity(
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
-    (("Not?A_Brand", "24"), ("Chromium", "152")),
+    (("Not?A_Brand", "24.0.0.0"), ("Chromium", "152.0.7977.82")),
 )
 TITLE = "Just a moment..."  # of Cloudflare's page
 
 LONGEST = 60  # seconds for one page
 WAIT = 60  # seconds in line
 CONNECT_WITHIN = 3
+REST = 300  # seconds that it isn't asked after it has hung
 
 
 State = Literal["off", "ready", "not_answering"]
@@ -49,6 +51,7 @@ class Solver:
     def __init__(self, address: str, on: bool = True):
         self._address = address
         self.on = on
+        self._rests_until = 0.0
         self._line = asyncio.Lock()  # each request starts a browser, which takes a lot of memory
 
     async def state(self) -> State:
@@ -64,6 +67,8 @@ class Solver:
         """`cookies` the way `cookies_for` gives them. Raises NotSolved."""
         if not self.on:
             raise NotSolved("off")
+        if time.monotonic() < self._rests_until:
+            raise NotSolved("failed")
         try:
             async with asyncio.timeout(WAIT):
                 await self._line.acquire()
@@ -78,7 +83,9 @@ class Solver:
             self._line.release()
         message = str(answer.get("message"))  # not for a log: it can contain the address
         if answer.get("status") != "ok":
-            said_no = "Timeout after" in message or "Cloudflare has blocked" in message
+            # "invalid cookie domain": it has landed on another site, which mustn't get the cookies.
+            no = ("Timeout after", "Cloudflare has blocked", "invalid cookie domain")
+            said_no = any(words in message for words in no)
             raise NotSolved("blocked" if said_no else "failed")
         try:
             found = answer["solution"]
@@ -93,14 +100,21 @@ class Solver:
         if cookies:
             request["cookies"] = list(cookies)
         try:
-            async with (
-                self._http(LONGEST + 30) as http,
-                http.post(f"{self._address}/v1", json=request) as response,
-            ):
-                answer = json.loads(await response.read())
-        except (aiohttp.ClientError, TimeoutError, OSError, ValueError):
+            answer = json.loads(await self._post(request))
+        except TimeoutError:
+            # Without a rest, every check of a challenged site would keep others waiting.
+            self._rests_until = time.monotonic() + REST
+            raise NotSolved("failed") from None
+        except (aiohttp.ClientError, OSError, ValueError):
             raise NotSolved("failed") from None
         return answer if isinstance(answer, dict) else {}
+
+    async def _post(self, request: dict) -> bytes:
+        async with (
+            self._http(LONGEST + 30) as http,
+            http.post(f"{self._address}/v1", json=request) as response,
+        ):
+            return await response.read()
 
     def _http(self, seconds: float) -> aiohttp.ClientSession:
         limit = aiohttp.ClientTimeout(total=seconds, sock_connect=CONNECT_WITHIN)
@@ -110,17 +124,31 @@ class Solver:
 def cookies_for(cookies: Iterable[dict], url: str) -> list[dict]:
     """Of a session's cookies, those that a browser would send to this address. The others stay here."""
     host = urlsplit(url).hostname or ""
-    found = []
-    for cookie in cookies:
-        everywhere = cookie["domain"].startswith(".")
-        if host != cookie["domain"].lstrip(".") and not (everywhere and host.endswith(cookie["domain"])):
-            continue
-        sent = {"name": cookie["name"], "value": cookie["value"], "path": cookie.get("path", "/")}
-        sent |= {name: cookie[name] for name in ("httpOnly", "secure") if name in cookie}
-        if everywhere:
-            sent["domain"] = cookie["domain"]  # without it, it's for this host only
-        found.append(sent)
-    return found
+    # Always with their domain. FlareSolverr sets them on whatever page it has landed on, and that can be
+    # the sign-in page of another site.
+    names = ("name", "value", "domain", "path", "httpOnly", "secure")
+    return [
+        {name: cookie[name] for name in names if name in cookie}
+        for cookie in cookies
+        if _belongs(cookie["domain"], host)
+    ]
+
+
+def cookies_from(cookies: Iterable[dict], url: str, before: Iterable[dict]) -> list[dict]:
+    """Of FlareSolverr's cookies, those of this site. `before` are the ones that it was given."""
+    host = urlsplit(url).hostname or ""
+    # Its browser makes a cookie for one host into one for all hosts below it.
+    ours = {(cookie["name"], cookie["domain"].lstrip(".")): cookie["domain"] for cookie in before}
+    return [
+        cookie | {"domain": ours.get((cookie["name"], cookie["domain"].lstrip(".")), cookie["domain"])}
+        for cookie in cookies
+        if _belongs(cookie["domain"], host)
+    ]
+
+
+def _belongs(domain: str, host: str) -> bool:
+    everywhere = domain.startswith(".")
+    return host == domain.lstrip(".") or (everywhere and host.endswith(domain))
 
 
 def _for_playwright(cookie: dict) -> dict:

@@ -15,7 +15,7 @@ from app.cloudflare.solver import cookies_for
 from app.cloudflare.ways import Doors
 from app.logins.sessions import EMPTY, Session, SessionTooLarge, capture, new_page, open_context, with_cookies
 from app.logins.signed_in import Marks, Seen, compare, lines_of, look
-from app.pages.identity import new_tab
+from app.pages.identity import has_taken_over, new_tab
 from app.pages.loading import LIMIT, PageError, Pass, explain_error, open_page
 
 log = logging.getLogger("checker")
@@ -219,6 +219,8 @@ class LoginBrowser:
     async def _find_test_page(self, page: Page) -> Result:
         """Makes sure that the session works in a new browser, and learns what its test page looks like."""
         session, live = await capture(self._context, self._session), await lines_of(page)
+        if not has_taken_over(self._context):
+            await self._doors.passed_by_hand(page.url, await self._context.cookies(page.url))
         reason = None
         for url in dict.fromkeys(filter(None, (self._test_url, page.url))):
             is_live = url == page.url

@@ -156,6 +156,8 @@ async def _visit_once(browser, login: Access, url: str, read, matters, with_: Pa
             await go(page, url, LIMIT)
             found = await _unless_sent_away(page, login, url, read(page))
         except PageError as error:
+            if error.code == "cloudflare":
+                raise  # says nothing about the login
             found, sent_away = error, _sent_away(page, login, url)
             session = await capture(context, login.session)
             if error.detail not in MAYBE_SIGNED_OUT and not sent_away:

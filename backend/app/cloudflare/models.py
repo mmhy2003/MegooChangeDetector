@@ -15,6 +15,7 @@ class Clearance(Base):
     # cookies: FlareSolverr's, in our own browser. page: only what FlareSolverr's browser got.
     way: Mapped[str | None]
     cookies: Mapped[bytes | None]  # sealed, see vault.py
+    own: Mapped[bool] = mapped_column(default=False)  # the user passed the check, in our browser
     solved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Our own browser was refused with these cookies. Until then it isn't tried again.
     only_page_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

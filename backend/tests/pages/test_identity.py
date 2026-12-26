@@ -12,8 +12,12 @@ from app.pages.identity import Identity, new_context, new_tab
 WHOAMI = "https://testsite:8443/whoami"  # over plain http, browsers say less
 OLDER = Identity(
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
-    (("Not?A_Brand", "24"), ("Chromium", "152")),
+    (("Not?A_Brand", "24.0.0.0"), ("Chromium", "152.0.7977.82")),
 )
+
+
+def short(brands):
+    return [(name, version.split(".")[0]) for name, version in brands]
 
 
 async def everything(page):
@@ -27,7 +31,10 @@ async def everything(page):
         for where in ("script", "worker"):
             await frame.locator(f"#{where}", has_text="agent").wait_for(state="attached")
             said = json.loads(await frame.text_content(f"#{where}"))
-            found.append((f"{at} {where}", said["agent"], sorted(map(tuple, said["brands"]))))
+            # Ours is empty: that's what Chromium does with --user-agent.
+            brands = said["full"] or said["brands"]
+            assert sorted(short(brands)) == sorted(map(tuple, said["brands"])), where
+            found.append((f"{at} {where}", said["agent"], sorted(map(tuple, brands))))
     return found
 
 
@@ -57,21 +64,24 @@ async def test_our_own_is_the_same_everywhere(said, chrome):
     assert len(found) == 12  # the page, its two frames and a pop-up, each in three places
     for where, agent, brands in found:
         assert f" Chrome/{major}.0.0.0 " in agent, where
-        assert ("Chromium", major) in brands, where
+        assert ("Chromium", major) in short(brands), where
         assert "Headless" not in f"{agent}{brands}", where
-    assert len({(agent, tuple(brands)) for _, agent, brands in found}) == 1
+    assert len({(agent, tuple(short(brands))) for _, agent, brands in found}) == 1
 
 
 async def test_another_one_is_complete(said):
     for where, agent, brands in await said(OLDER):
-        assert (agent, brands) == (OLDER.user_agent, sorted(OLDER.brands)), where
+        expected = (
+            short(OLDER.brands) if "headers" in where else OLDER.brands
+        )  # headers only say the major one
+        assert (agent, brands) == (OLDER.user_agent, sorted(expected)), where
 
 
 async def test_what_a_pop_up_sends_is_right_from_the_start(said):
     for where, agent, brands in await said(OLDER, popups=True):
         assert agent == OLDER.user_agent, where
         if "headers" in where:
-            assert brands == sorted(OLDER.brands), where
+            assert brands == sorted(short(OLDER.brands)), where
 
 
 def test_every_context_gets_its_identity():

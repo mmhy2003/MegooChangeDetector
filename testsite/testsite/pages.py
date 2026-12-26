@@ -161,6 +161,7 @@ setTimeout(async () => {
 def gate(name: str) -> str:
     """The title is how FlareSolverr recognises it."""
     return _page("Just a moment...", f"""<p>Checking your browser</p>
+<button onclick="fetch('/gate/{escape(name)}/solve?by_hand', {{method: 'POST'}}).then(() => location.reload())">I'm a person</button>
 <script>
 setTimeout(async () => {{
   if (navigator.webdriver) return;
@@ -240,12 +241,14 @@ def whoami(headers: dict, with_frame: bool) -> str:
 <pre id="script"></pre><pre id="worker"></pre>{frame}
 <button onclick="window.open('/whoami?inside=popup')">Open</button>
 <script>
-const say = () => JSON.stringify({{
+const say = async () => JSON.stringify({{
   agent: navigator.userAgent,
   brands: navigator.userAgentData?.brands.map(({{brand, version}}) => [brand, version]),
+  full: (await navigator.userAgentData?.getHighEntropyValues(['fullVersionList']))
+    ?.fullVersionList.map(({{brand, version}}) => [brand, version]),
 }});
-document.getElementById('script').textContent = say();
-const code = `const say = ${{say}}; postMessage(say())`;
+say().then((said) => {{ document.getElementById('script').textContent = said; }});
+const code = `const say = ${{say}}; say().then((said) => postMessage(said))`;
 const worker = new Worker(URL.createObjectURL(new Blob([code])));
 worker.onmessage = ({{data}}) => {{ document.getElementById('worker').textContent = data; }};
 </script>""")

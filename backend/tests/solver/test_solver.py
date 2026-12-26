@@ -39,7 +39,7 @@ async def test_our_claim_is_what_its_browser_says(solver):
         for id in ("headers", "script")
     }
     assert said["headers"]["user-agent"] == said["script"]["agent"] == IDENTITY.user_agent
-    assert [tuple(brand) for brand in said["script"]["brands"]] == list(IDENTITY.brands)
+    assert [tuple(brand) for brand in said["script"]["full"]] == list(IDENTITY.brands)
 
 
 async def test_what_never_opens(solver, gate, monkeypatch):

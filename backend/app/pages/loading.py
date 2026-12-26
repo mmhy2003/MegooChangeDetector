@@ -28,24 +28,29 @@ class PageError(Exception):
 class Pass:
     """What gets us through Cloudflare's check, see cloudflare/ways.py."""
 
-    identity: Identity  # the clearance only works together with it
+    identity: Identity | None  # the clearance only works together with it. None: our own
     cookies: list[dict]
     html: str | None = None  # the page itself, if the site only gives it to FlareSolverr's browser
     address: str | None = None  # where that ended
     # Of the site itself. It may have renewed the session while FlareSolverr was there.
     fresh: list[dict] = field(default_factory=list)
 
+    def __repr__(self) -> str:
+        return "Pass(…)"
+
     async def use(self, page: Page, url: str) -> str:
         """Prepares the page, and gives back which address to open."""
         await page.context.add_cookies(self.cookies)
         if self.html is None:
             return url
+        # Our browser has scripts switched off, and would show what is meant for browsers without them.
+        html = re.sub(r"<noscript\b.*?</noscript>", "", self.html, flags=re.DOTALL | re.IGNORECASE)
 
         async def give(route: Route) -> None:
             request = route.request
             if request.is_navigation_request() and request.frame.parent_frame is None:
                 # Every time: a check that misses something loads the page once more.
-                await route.fulfill(content_type="text/html; charset=utf-8", body=self.html)
+                await route.fulfill(content_type="text/html; charset=utf-8", body=html)
             else:
                 await route.fallback()  # styles, pictures and frames
 

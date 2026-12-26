@@ -166,7 +166,9 @@ class Checks:
         try:
             snapshot = await self._visit(watch, quickly, more_time)
         except PageError as error:
-            if not (quickly and watch.automatic and error.code in ("refused", "cloudflare")):
+            # Only a browser gets through Cloudflare's check, whatever the user has chosen.
+            helps = error.code == "cloudflare" or (watch.automatic and error.code == "refused")
+            if not (quickly and helps):
                 raise
             quickly = False
             snapshot = await self._visit(watch, quickly, more_time)
