@@ -2,7 +2,7 @@
 
 Watches web pages for you, including pages behind a login, and tells you when something you care about changes. It's installed on your own computer or server, for one person.
 
-> **Being built.** You can install it and create your account, but it can't watch pages yet. See the [plan](docs/PRD.md).
+> **Being built.** It watches public pages and shows every change with the text and a picture from before and after. Alerts on your phone, pages behind a login and filtering with AI come next. See the [plan](docs/PRD.md).
 
 ## Install
 
@@ -16,6 +16,14 @@ make up
 ```
 
 `make up` prints the address and a setup code. Open the address, enter the code and choose a password.
+
+## Watch a page
+
+1. Choose **Add a watch**, enter the address and load the page.
+2. Tap on what you care about, such as a price or a date. **Larger** and **Smaller** adjust it, and **Find text** helps on a small screen.
+3. Choose **Start watching**. It checks every hour, unless you choose otherwise under **More options**.
+
+Changes appear on the home screen by themselves.
 
 ## Where it runs
 
@@ -50,6 +58,7 @@ Keep a copy of `SECRET_KEY` from `.env` somewhere safe.
 | `backend/` | FastAPI and the database |
 | `frontend/` | Next.js |
 | `e2e/` | Tests of the whole app in a real browser |
+| `browser/` | The browser that opens the pages, kept away from everything else |
 | `testsite/` | A pretend website with sign-ins, for tests |
 | `spikes/` | Throwaway experiments |
 | `docs/` | Requirements, designs, plans and findings |

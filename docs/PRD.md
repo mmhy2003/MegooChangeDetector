@@ -148,13 +148,13 @@ Schedule, tags, alert channels and AI options sit in a closed "More options" sec
 
 **Loading the page**
 
-- **Quick fetch** requests the page without a browser. **Browser** loads it in Chromium. The default is **Automatic**: at setup the app tries both and uses quick fetch only if it finds the same area values **(proposed)**.
+- **Quick fetch** loads only the page's HTML, without scripts, styles or images **(proposed)**. **Browser** loads the page completely. Both use Chromium, so they can't disagree about how the text reads. The default is **Automatic**: at setup the app tries both and uses quick fetch only if it finds the same area values **(proposed)**.
 - A watch with a login always uses the browser.
 - If a quick fetch stops finding an area or meets a Cloudflare challenge, the check is repeated in the browser **(proposed)**.
 
 **Deciding what happened.** Steps 1 to 3 are about the whole page, and the first match ends the check. Steps 4 to 6 are done for each area separately, so a missing area never hides a change in another one **(proposed)**.
 
-1. The page didn't load → problem: **Page error**.
+1. The page didn't load → problem: **Page error**. The app says which: the site doesn't answer, is too slow, refuses, has a problem of its own, the page is gone, or the address isn't a web page **(proposed)**.
 2. Cloudflare is blocking it → try FlareSolverr (4.5). Still blocked → problem: **Blocked by Cloudflare**.
 3. The login is signed out → follow the login's setting (4.2).
 4. An area is missing, or is empty when it had content before → reload once and look again.
@@ -232,7 +232,7 @@ Filtering and summary share one request **(proposed)**.
 ### 4.8 Managing watches
 
 - The Watches tab shows each watch's current value, when it last changed and any problem.
-- Search by name, address or tag. Filter by tag and state.
+- Search by name, address or tag. Filter by tag and state. These appear once there are more than 5 watches **(proposed)**.
 - Pause, resume, edit, duplicate and delete.
 - Select several to pause, resume, tag, check now or delete.
 - Deleting a login shows which watches use it, and pauses them **(proposed)**.
@@ -436,5 +436,6 @@ Before those checks, the product owner names two or three real sites, ideally on
 - Python and JavaScript libraries beyond those named here.
 - How live updates and the login browser's picture are sent.
 - How areas are located again after small page changes, within the rules in 4.4.
+- Whether and how to watch what's inside embedded frames (iframes) and web components (shadow DOM). Version 1 can't so far.
 - Exact AI prompts, and how long pages are shortened to fit a model.
 - Pinned versions of everything.
