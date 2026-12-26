@@ -2,7 +2,7 @@
 import { globSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
-const pages = globSync("src/app/(app)/**/page.tsx");
+const pages = globSync(["src/app/(app)/**/page.tsx", "src/app/(login-browser)/**/page.tsx"]);
 
 test("there are pages to check", () => expect(pages.length).toBeGreaterThanOrEqual(4));
 

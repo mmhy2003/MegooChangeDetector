@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { AlertNotices } from "@/app/(app)/(changes)/alert-notices";
 import { ChangesPane } from "@/app/(app)/(changes)/changes-pane";
+import { SignInLink } from "@/components/login-state";
 import { ProblemPanel } from "@/components/problem-panel";
 import { Button } from "@/components/ui/button";
 import { getTimezone, requireSignedIn, serverApi } from "@/lib/server-api";
@@ -24,13 +25,19 @@ export default async function ChangesLayout({ children }: LayoutProps<"/">) {
       attention={
         <>
           {channels && <AlertNotices channels={channels} />}
-          {attention?.map(({ watch, problem }) => (
-        <ProblemPanel key={watch.id} problem={problem} about={watch.name} timezone={timezone}>
-          <Button asChild variant="destructive">
-            <Link href={`/watches/${watch.id}`}>See the watch</Link>
-          </Button>
-        </ProblemPanel>
-          ))}
+          {attention?.map(({ login, watch, problem }) =>
+            login ? (
+              <ProblemPanel key={login.id} problem={problem} about={login.name} timezone={timezone}>
+                <SignInLink login={login.id} back="/" />
+              </ProblemPanel>
+            ) : (
+              <ProblemPanel key={watch!.id} problem={problem} about={watch!.name} timezone={timezone}>
+                <Button asChild variant="destructive">
+                  <Link href={`/watches/${watch!.id}`}>See the watch</Link>
+                </Button>
+              </ProblemPanel>
+            ),
+          )}
         </>
       }
     >

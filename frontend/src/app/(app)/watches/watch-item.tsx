@@ -10,10 +10,13 @@ const RECENT = 24 * 60 * 60 * 1000;
 const recentChange = ({ last_change: change }: Watch, now: Date) =>
   change && now.getTime() - Date.parse(change.found_at) < RECENT ? change : null;
 
+const waits = ({ login, paused }: Watch) => login !== null && login.state !== "ready" && !paused;
+
 /** What's going on with a watch, in one line. */
 function happening(watch: Watch, timezone: string, now: Date): string {
   if (watch.problem) return watch.problem.title;
   if (watch.paused) return "Paused";
+  if (waits(watch)) return `Waits for you to sign in to ${watch.login!.name}`;
   if (watch.checking) return watch.last_checked_at ? "Checking now…" : "Reading it for the first time…";
   const recent = recentChange(watch, now);
   if (recent) return `Changed ${when(recent.found_at, timezone, now)}, was ${recent.before || "empty"}`;
@@ -38,7 +41,7 @@ export function WatchItem({ watch, timezone }: { watch: Watch; timezone: string 
         <span className="truncate text-base font-semibold" dir="auto">
         {text === null ? "…" : text === "" ? <span className="text-muted-foreground">Empty</span> : isNew ? <Mark>{text}</Mark> : text}
         </span>
-        <span className={cn("line-clamp-2 text-sm wrap-anywhere", watch.problem ? "font-medium text-attention" : "text-muted-foreground")}>
+        <span className={cn("line-clamp-2 text-sm wrap-anywhere", watch.problem || waits(watch) ? "font-medium text-attention" : "text-muted-foreground")}>
           {happening(watch, timezone, now)}
         </span>
       </Link>

@@ -11,12 +11,14 @@ export function usePreview() {
   const [id, setId] = useState<string>();
   const [preview, setPreview] = useState<Preview>();
   const [error, setError] = useState<string>();
+  const [needsLogin, setNeedsLogin] = useState(false);
   const loading = id !== undefined;
 
-  const load = useCallback(async (url: string) => {
+  const load = useCallback(async (url: string, login: string | null = null) => {
     setError(undefined);
+    setNeedsLogin(false);
     try {
-      setId((await api<{ id: string }>("/api/previews", { method: "POST", body: { url } })).id);
+      setId((await api<{ id: string }>("/api/previews", { method: "POST", body: { url, login_id: login } })).id);
     } catch (problem) {
       setError(problem instanceof ApiError ? problem.message : "Something went wrong. Try again.");
     }
@@ -30,6 +32,7 @@ export function usePreview() {
       if (over || !answer || answer.state === "working") return;
       over = true;
       setId(undefined);
+      setNeedsLogin(answer.needs_login);
       if (answer.state === "ready") setPreview(answer);
       else setError(`${answer.problem?.title}. ${answer.problem?.advice}`);
     };
@@ -42,5 +45,5 @@ export function usePreview() {
     };
   }, [id]);
 
-  return { preview, loading, error, load };
+  return { preview, loading, error, needsLogin, load };
 }

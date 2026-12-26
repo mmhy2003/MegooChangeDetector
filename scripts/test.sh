@@ -34,10 +34,13 @@ run_e2e_watching() { e2e_tests e2e_watching watching; }
 run_e2e_watches() { e2e_tests e2e_watches watches; }
 run_e2e_changes() { e2e_tests e2e_changes changes; }
 run_e2e_alerts() { e2e_tests e2e_alerts alerts; }
+run_e2e_logins() { e2e_tests e2e_logins logins && logs_have_no_secrets e2e_logins; }
 
+# "correct horse" is also the password of the test site, and "demo-…" are its users and cookies.
 logs_have_no_secrets() {
-  group e2e "$@" logs | grep -qF -e only-for-tests -e "correct horse battery" || return 0
-  echo "FAILED: a password or key is in the logs"; return 1
+  group "$1" "${E2E[@]}" logs api checker browser frontend caddy db |
+    grep -qF -e only-for-tests -e "correct horse" -e "correct%20horse" -e demo- || return 0
+  echo "FAILED: a password, session or key is in the logs"; return 1
 }
 
 run_e2e() {
@@ -55,7 +58,7 @@ run_e2e() {
       if (mounted.length) { console.log("FAILED: updates would not reach files mounted into:", mounted); process.exit(1); }' || return 1
   e2e_tests e2e account &&
     setup_code_is_easy_to_find "${E2E[@]}" &&
-    logs_have_no_secrets "${E2E[@]}" &&
+    logs_have_no_secrets e2e &&
     group e2e "${E2E[@]}" stop api &&
     group e2e "${E2E[@]}" run --rm -T --no-deps -e GROUP=api-down e2e
 }
@@ -68,7 +71,7 @@ clean_up() {
   esac
 }
 
-groups=("$@"); [ $# -gt 0 ] || groups=(backend pages frontend testsite setup e2e e2e_watching e2e_watches e2e_changes e2e_alerts)
+groups=("$@"); [ $# -gt 0 ] || groups=(backend pages frontend testsite setup e2e e2e_watching e2e_watches e2e_changes e2e_alerts e2e_logins)
 logs=$(mktemp -d)
 pids=()
 for name in "${groups[@]}"; do

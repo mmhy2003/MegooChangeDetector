@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { Field, Form, FormError, ProblemMessage, useSend } from "@/components/form";
+import { LoginChoice } from "@/components/login-choice";
 import { Picker, type Picked } from "@/components/picker/picker";
 import { usePreview } from "@/components/picker/use-preview";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SELECT } from "@/components/ui/select";
 import { api } from "@/lib/api";
-import type { Area, Loading, Watch } from "@/lib/types";
+import type { Area, Loading, Login, Watch } from "@/lib/types";
 
 const UNITS = { minutes: 1, hours: 60, days: 60 * 24 };
 type Unit = keyof typeof UNITS;
@@ -44,12 +45,13 @@ function interval(minutes: number): [number, Unit] {
 }
 
 /** Creates a watch, or edits the one it's given. `pickAgain` is an area that can't be found any more. */
-export function WatchForm({ watch, pickAgain }: { watch?: Watch; pickAgain?: Area }) {
+export function WatchForm({ logins, watch, pickAgain }: { logins: Login[]; watch?: Watch; pickAgain?: Area }) {
   const router = useRouter();
   const page = usePreview();
   const urlId = useId();
   const [url, setUrl] = useState(watch?.url ?? "");
   const [name, setName] = useState(watch?.name ?? "");
+  const [login, setLogin] = useState(watch?.login?.id ?? null);
   const [areas, setAreas] = useState<EditedArea[]>(() => (watch?.areas ?? []).map((area) => ({ ...area, key: area.id })));
   const [unsaved, setUnsaved] = useState(false);
   const [replace, setReplace] = useState(pickAgain?.id);
@@ -66,7 +68,9 @@ export function WatchForm({ watch, pickAgain }: { watch?: Watch; pickAgain?: Are
       active_from: values.from || null,
       active_to: values.until || null,
       active_days: days.length === 7 ? [] : days,
-      loading: values.loading,
+      login_id: login,
+      // The field isn't there with a login, which always needs the browser.
+      ...(values.loading && { loading: values.loading }),
       push: fromChoice(values.push),
       telegram: fromChoice(values.telegram),
     };
@@ -81,7 +85,7 @@ export function WatchForm({ watch, pickAgain }: { watch?: Watch; pickAgain?: Are
 
   const { load } = page;
   useEffect(() => {
-    if (pickAgain && watch) void load(watch.url);
+    if (pickAgain && watch) void load(watch.url, watch.login?.id);
   }, [pickAgain, watch, load]);
 
   function add({ selector, text, name }: Picked, exact = selector !== null) {
@@ -109,7 +113,7 @@ export function WatchForm({ watch, pickAgain }: { watch?: Watch; pickAgain?: Are
         className="grid gap-1.5"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!page.loading) void page.load(url);
+          if (!page.loading) void page.load(url, login);
         }}
       >
         <Label htmlFor={urlId}>Page</Label>
@@ -135,6 +139,18 @@ export function WatchForm({ watch, pickAgain }: { watch?: Watch; pickAgain?: Are
         </p>
         <FormError>{page.error}</FormError>
       </form>
+      <LoginChoice
+        logins={logins}
+        value={login}
+        url={url}
+        suggested={page.needsLogin}
+        onChange={(chosen) => {
+          setUnsaved(true);
+          setLogin(chosen);
+          // Someone else sees something else.
+          if (url && (page.preview || page.error)) void page.load(url, chosen);
+        }}
+      />
 
       {replace && !page.preview && <PickAgainHint name={pickAgain!.name} />}
       {page.preview && (
@@ -196,7 +212,7 @@ export function WatchForm({ watch, pickAgain }: { watch?: Watch; pickAgain?: Are
               <Choice label="Telegram" name="telegram" defaultValue={toChoice(watch?.telegram)} options={AS_IN_SETTINGS} />
             </div>
             <Field label="Tags" name="tags" defaultValue={watch?.tags.join(", ")} hint="Separated by commas." autoComplete="off" />
-            <Choice label="How to load the page" name="loading" defaultValue={watch?.loading ?? "automatic"} options={LOADING} />
+            {!login && <Choice label="How to load the page" name="loading" defaultValue={watch?.loading ?? "automatic"} options={LOADING} />}
             <SelectorField onAdd={(selector) => add({ selector, text: "", name: null }, false)} />
           </div>
         </details>

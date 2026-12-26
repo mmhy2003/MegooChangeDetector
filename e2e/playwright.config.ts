@@ -30,6 +30,7 @@ const GROUPS: Record<string, Project[]> = {
   watches: [flows(/watches\.spec\.ts/)],
   changes: [flows(/changes\.spec\.ts/)],
   alerts: [flows(/alerts\.spec\.ts/)],
+  logins: [flows(/logins\.spec\.ts/)],
   "api-down": [{ name: "api-down", testMatch: "api-down.spec.ts" }],
 };
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { WatchActions } from "@/app/(app)/watches/[id]/watch-actions";
+import { SignInLink } from "@/components/login-state";
 import { PageHeader } from "@/components/page-header";
 import { ProblemPanel } from "@/components/problem-panel";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,15 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
           </ProblemPanel>
         )}
 
+        {watch.login && watch.login.state !== "ready" && (
+          <div className="grid gap-1 rounded-xl bg-attention-surface p-3 text-attention-surface-foreground">
+            <p className="font-semibold wrap-anywhere">Waits for you to sign in to {watch.login.name}</p>
+            <div className="mt-2 grid sm:justify-items-start">
+              <SignInLink login={watch.login.id} back={`/watches/${watch.id}`} />
+            </div>
+          </div>
+        )}
+
         <dl className="grid gap-2">
           {watch.areas.map((area) => (
             <AreaText key={area.id} area={area} />
@@ -52,6 +62,15 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
           {watch.shortened && <p>Only the first 200,000 characters are compared.</p>}
           <p>{checkedText(watch, timezone)}</p>
           <p>Checks {everyText(watch)}.</p>
+          {watch.login && (
+            <p className="wrap-anywhere">
+              Signs in with{" "}
+              <Link href={`/logins/${watch.login.id}`} className="underline underline-offset-4">
+                {watch.login.name}
+              </Link>
+              .
+            </p>
+          )}
           {watch.tags.length > 0 && <p className="wrap-anywhere">Tags: {watch.tags.join(", ")}</p>}
         </div>
 
@@ -101,6 +120,7 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
 function checkedText(watch: Watch, timezone: string): string {
   if (watch.paused) return "This watch is paused.";
   if (watch.checking) return "Checking now…";
+  if (watch.login && watch.login.state !== "ready") return "It goes on when you've signed in.";
   if (!watch.last_checked_at) return "It will be checked in a moment.";
   const checked = `Checked ${when(watch.last_checked_at, timezone)}.`;
   return watch.next_check_at ? `${checked} Next check ${when(watch.next_check_at, timezone)}.` : checked;

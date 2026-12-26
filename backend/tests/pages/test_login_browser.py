@@ -7,7 +7,7 @@ from io import BytesIO
 import aiohttp
 import pytest
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.jobs import queue
@@ -342,3 +342,17 @@ async def test_saving_starts_the_waiting_watches(opened, person, sessions, signe
 async def test_an_address_that_does_not_load(opened):
     screen = await opened("http://nobody.invalid/login")
     assert (await screen.wait_for("problem"))["title"] == "The site doesn't answer"
+
+
+async def test_closes_when_its_job_is_gone(opened, sessions):
+    """Nobody else can sign in as long as it's open."""
+    screen = await opened(f"{SITE}/cookie/login", look_every=0.2)
+    async with sessions.begin() as db:
+        await db.execute(delete(Job))
+    await asyncio.wait_for(screen.task, 10)
+
+
+async def test_deleting_the_login_closes_it(opened, signed_in):
+    screen = await opened(f"{SITE}/cookie/login")
+    assert (await signed_in.delete(f"/api/logins/{screen.login['id']}")).status_code == 204
+    await asyncio.wait_for(screen.task, 10)

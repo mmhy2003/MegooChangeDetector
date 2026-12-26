@@ -34,7 +34,7 @@ export function WatchActions({ watch }: { watch: Watch }) {
 
   return (
     <>
-      <Button disabled={busy || watch.paused || watch.checking} onClick={() => post("check")}>
+      <Button disabled={busy || watch.paused || watch.checking || (watch.login !== null && watch.login.state !== "ready")} onClick={() => post("check")}>
         <RefreshCw aria-hidden="true" />
         Check now
       </Button>

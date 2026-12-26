@@ -45,7 +45,8 @@ async function checkKeyboard(page: Page) {
   // Of a group of radio buttons, Tab only reaches the chosen one.
   const expected = await page.locator(CONTROLS).evaluateAll((controls) => {
     const reachable = controls.filter(
-      (c) => c.checkVisibility() && !(c as HTMLInputElement).disabled && !(c.matches("[type=radio]") && !(c as HTMLInputElement).checked),
+      // tabindex="-1" is for what is reached another way, such as with Enter.
+      (c) => c.checkVisibility() && !(c as HTMLInputElement).disabled && !c.matches("[tabindex='-1']") && !(c.matches("[type=radio]") && !(c as HTMLInputElement).checked),
     );
     reachable.forEach((c, i) => c.setAttribute("data-tab-check", String(i)));
     return reachable.length;

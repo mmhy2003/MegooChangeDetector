@@ -52,8 +52,9 @@ async def change(id: UUID, body: LoginChange, db: Db) -> LoginOut:
 
 
 @router.delete("/logins/{id}", status_code=204)
-async def delete(id: UUID, db: Db) -> None:
+async def delete(id: UUID, request: Request, db: Db) -> None:
     await service.delete(db, id)
+    await request.app.state.bridge.close(id)
 
 
 # Sign in for me

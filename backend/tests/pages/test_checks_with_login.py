@@ -223,10 +223,11 @@ async def test_an_expired_session_is_noticed_soon(setup, kind):
     assert time.monotonic() - start < 25
 
 
-async def test_one_hiccup_does_not_sign_out(setup):
+@pytest.mark.parametrize("times", [1, 2])  # only the page, or the test page as well
+async def test_one_hiccup_does_not_sign_out(setup, times):
     s = await setup()
     await s.check()
-    await s.person.change(forget_times=1)
+    await s.person.change(forget_times=times)
     watch = await s.check()
     assert (await s.state(), watch["problem"], watch["areas"][0]["text"]) == ("ready", None, "14 January")
 

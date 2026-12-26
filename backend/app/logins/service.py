@@ -69,6 +69,8 @@ async def delete(db: AsyncSession, id: UUID) -> None:
         watch.version += 1
     await db.flush()
     login = await get(db, id, lock=True)
+    for kind in ("sign_in", "try_sign_in"):
+        await queue.remove(db, kind, login.id)
     await db.delete(login)
     await tell(db, "login", id)
 

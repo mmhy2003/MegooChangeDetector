@@ -7,6 +7,7 @@ from contextlib import suppress
 from uuid import UUID
 
 import aiohttp
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.checks.problems import explain
@@ -36,17 +37,19 @@ class SignIns:
         clock: Clock,
         api_address: str,
         idle: float = IDLE,
+        look_every: float = 5,
     ):
         self._sessions = sessions
         self._chrome = chrome
         self._clock = clock
         self._api = api_address
         self._idle = idle
+        self._look_every = look_every
         self.open: LoginBrowser | None = None
 
     async def run(self, job: Job) -> None:
         try:
-            await self._run(job.subject)
+            await self._run(job)
         except (aiohttp.ClientError, OSError) as error:
             log.warning("The login browser lost the API (%s)", type(error).__name__)
         finally:
@@ -54,7 +57,8 @@ class SignIns:
             async with self._sessions.begin() as db:
                 await queue.finish(db, job)
 
-    async def _run(self, id: UUID) -> None:
+    async def _run(self, job: Job) -> None:
+        id: UUID = job.subject
         async with self._sessions() as db:
             login = await service.get(db, id, session=True)
         headers = {"Authorization": f"Bearer {door_key(id)}"}
@@ -89,13 +93,24 @@ class SignIns:
             try:
                 reading = asyncio.create_task(self._read(socket, self.open))
                 over = asyncio.create_task(self.open.over.wait())
-                await asyncio.wait({reading, over}, return_when=asyncio.FIRST_COMPLETED)
-                for task in (reading, over):
+                gone = asyncio.create_task(self._until_gone(job))
+                tasks = {reading, over, gone}
+                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for task in tasks:
                     task.cancel()
-                await asyncio.gather(reading, over, return_exceptions=True)
+                await asyncio.gather(*tasks, return_exceptions=True)
             finally:
                 await self.open.close()
                 self.open = None
+
+    async def _until_gone(self, job: Job) -> None:
+        """Nobody else can sign in while this one is open, so it ends when nobody wants it any more."""
+        while True:
+            await asyncio.sleep(self._look_every)
+            with suppress(SQLAlchemyError, OSError):  # the database is away for a moment
+                async with self._sessions.begin() as db:
+                    if not await queue.keep(db, job, self._clock()):
+                        return
 
     async def _read(self, socket: aiohttp.ClientWebSocketResponse, browser: LoginBrowser) -> None:
         async for message in socket:

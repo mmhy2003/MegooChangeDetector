@@ -25,6 +25,7 @@ export type Watch = {
   active_to: string | null;
   active_days: number[];
   loading: Loading;
+  login: LoginName | null;
   areas: Area[];
   last_checked_at: string | null;
   next_check_at: string | null;
@@ -48,6 +49,7 @@ export type Preview = {
   url: string;
   state: "working" | "ready" | "failed";
   problem: Problem | null;
+  needs_login: boolean; // it was opened without a login, and seems to need one
   title: string;
   picture_id: string | null;
   width: number;
@@ -68,7 +70,8 @@ export type ChangeListed = {
 
 export type ChangeList = { changes: ChangeListed[]; older: string | null; unread: number };
 
-export type Attention = { watch: { id: string; name: string }; problem: Problem };
+/** One of the two needs the user. */
+export type Attention = { login: LoginName | null; watch: { id: string; name: string } | null; problem: Problem };
 
 export type Part = { kind: "same" | "removed" | "added" | "skipped"; text: string };
 
@@ -99,4 +102,15 @@ export type TelegramState = {
   bot: string | null;
   link: string | null; // while waiting
   who: string | null; // while asking
+};
+
+export type LoginName = { id: string; name: string; state: "new" | "ready" | "signed_out" };
+
+export type Login = LoginName & {
+  sign_in_url: string;
+  signed_out_since: string | null;
+  automatic: "off" | "trying" | "on"; // Sign in for me
+  automatic_message: string | null; // why it didn't work the last time
+  username: string | null;
+  watches: { id: string; name: string }[];
 };
