@@ -40,6 +40,8 @@ async def guard(request: Request, response: Response, db: Db) -> None:
 
 def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) -> FastAPI:
     settings = settings or get_settings()
+    if len(settings.secret_key) < 32:
+        raise RuntimeError("SECRET_KEY is missing or too short. Run make setup.")
     engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     # Separate, because it's used while a request already holds a connection from the other one.

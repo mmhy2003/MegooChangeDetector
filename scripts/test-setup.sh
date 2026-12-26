@@ -12,7 +12,7 @@ value() { sed -n "s/^$1=//p" .env; }
 
 "$repo/scripts/setup.sh" "$folder" > /dev/null
 [ "$(stat -c %a .env)" = 600 ] || fail ".env can be read by others"
-for secret in SECRET_KEY POSTGRES_PASSWORD BROWSER_KEY; do
+for secret in SECRET_KEY POSTGRES_PASSWORD BROWSER_KEY ENCRYPTION_KEY; do
   [ "$(value $secret | wc -c)" -gt 32 ] || fail "$secret is missing or short"
 done
 [ "$(value SECRET_KEY)" != "$(value POSTGRES_PASSWORD)" ] || fail "both secrets are the same"
@@ -27,7 +27,7 @@ printf 'SITE_ADDRESS=example.com\nPOSTGRES_PASSWORD=mine\nSECRET_KEY=' > .env  #
 [ "$(value POSTGRES_PASSWORD)" = mine ] || fail "it changed a password that was already there"
 [ "$(value SECRET_KEY | wc -c)" -gt 32 ] || fail "it didn't fill in the empty key"
 [ "$(grep -c '^SECRET_KEY=' .env)" = 1 ] || fail "SECRET_KEY is there twice"
-[ "$(value BROWSER_KEY | wc -c)" -gt 32 ] || fail "it didn't add a secret that's new in this version"
+[ "$(value ENCRYPTION_KEY | wc -c)" -gt 32 ] || fail "it didn't add a secret that's new in this version"
 [ "$(ls -A | wc -l)" = 3 ] || fail "it left files behind: $(ls -A | xargs)"
 
 "$repo/scripts/setup.sh" "$folder" | grep -qF "$(value SECRET_KEY)" && fail "it prints secrets"

@@ -67,8 +67,9 @@ class Events:
             if screen.qsize() >= MOST_WAITING:
                 while not screen.empty():
                     screen.get_nowait()
-                message = EVERYTHING
-            screen.put_nowait(message)
+                screen.put_nowait(EVERYTHING)
+            else:
+                screen.put_nowait(message)
 
     async def stream(self, request: Request) -> AsyncIterator[str]:
         screen: asyncio.Queue[str] = asyncio.Queue()
@@ -79,8 +80,9 @@ class Events:
             while True:
                 try:
                     async with asyncio.timeout(max(0, check_at - time.monotonic())):
-                        yield f"data: {await screen.get()}\n\n"
-                        continue
+                        message = await screen.get()
+                    yield f"data: {message}\n\n"
+                    continue
                 except TimeoutError:
                     pass
                 if not await _is_signed_in(request):

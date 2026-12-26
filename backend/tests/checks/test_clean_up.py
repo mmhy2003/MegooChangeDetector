@@ -76,6 +76,17 @@ async def test_clean_up(db, clock, clean_up, signed_in, tmp_path):
     assert (await db.scalar(select(Job).where(Job.kind == "clean_up"))).run_at == clock() + timedelta(days=1)
 
 
+async def test_clean_up_ignores_what_is_not_a_picture(clean_up, tmp_path):
+    folder, note, lost = tmp_path / "lost+found", tmp_path / "notes.txt", tmp_path / f"{uuid4()}.jpg"
+    folder.mkdir()
+    for file in (note, lost):
+        file.write_bytes(b"x")
+    for thing in (folder, note, lost):
+        os.utime(thing, (0, 0))
+    await clean_up()
+    assert sorted(tmp_path.iterdir()) == [folder, note]
+
+
 async def test_fresh_files_without_a_row_are_left_alone(clean_up, tmp_path, db):
     # A check may have written it a moment ago and not saved its change yet.
     fresh = tmp_path / f"{uuid4()}.jpg"

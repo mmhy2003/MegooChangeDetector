@@ -1,4 +1,5 @@
 from datetime import timedelta
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import delete, select, update
@@ -43,12 +44,15 @@ class CleanUp:
         async with self.sessions() as db:
             known = set(await db.scalars(select(Picture.id)))
         for file in store.old_files(FRESH):
-            if _id(file.stem) not in known:
+            if (id := _id(file)) and id not in known:
                 file.unlink(missing_ok=True)
 
 
-def _id(name: str) -> UUID | None:
+def _id(file: Path) -> UUID | None:
+    """Of the picture in this file. None if it's something else, which isn't ours to remove."""
+    if file.suffix != ".jpg" or not file.is_file():
+        return None
     try:
-        return UUID(name)
+        return UUID(file.stem)
     except ValueError:
         return None

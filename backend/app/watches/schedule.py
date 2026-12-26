@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
@@ -31,8 +31,20 @@ def next_check(now: datetime, schedule: Schedule, timezone: str) -> datetime:
         day = today + timedelta(days=days)
         start, _ = _period(day, schedule)
         if _is_active(day, schedule) and start > local:
-            return start.replace(tzinfo=zone).astimezone(now.tzinfo)
+            return _moment(start, zone).astimezone(now.tzinfo)
     raise AssertionError("every schedule has an active day within a week")
+
+
+def _moment(local: datetime, zone: ZoneInfo) -> datetime:
+    """When the clock on the wall shows this. If it never does, because the clocks go forward, right after."""
+    moment = local.replace(tzinfo=zone).astimezone(UTC)
+    if moment.astimezone(zone).replace(tzinfo=None) == local:
+        return moment
+    moment = local.replace(tzinfo=zone, fold=1).astimezone(UTC)  # before the clocks change
+    before = moment.astimezone(zone).utcoffset()
+    while moment.astimezone(zone).utcoffset() == before:
+        moment += timedelta(minutes=1)
+    return moment
 
 
 def _is_active(day: date, schedule: Schedule) -> bool:

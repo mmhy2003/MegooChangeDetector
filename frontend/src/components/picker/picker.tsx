@@ -171,7 +171,8 @@ function PagePicture({ preview, picked, watched, onTap }: { preview: Preview; pi
           className="relative cursor-crosshair"
           style={{ width: preview.width * scale, height: preview.height * scale }}
           onClick={tap}
-          data-elements={JSON.stringify(preview.elements.map(({ text, box }) => ({ text, box })))}
+          // So that tests know where to tap.
+          data-elements={"megooTesting" in window ? JSON.stringify(preview.elements.map(({ text, box }) => ({ text, box }))) : undefined}
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- it's private, and has its right size already */}
           <img src={`/api/pictures/${preview.picture_id}`} alt="The page" className="size-full select-none" draggable={false} />

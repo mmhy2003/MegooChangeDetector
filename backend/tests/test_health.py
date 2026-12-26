@@ -39,3 +39,8 @@ async def test_invalid_input_uses_the_error_format(app, client):
 
 def test_migrations_match_the_models(alembic_config):
     command.check(alembic_config)
+
+
+def test_migrations_can_be_undone(alembic_config):
+    command.downgrade(alembic_config, "base")
+    command.upgrade(alembic_config, "head")

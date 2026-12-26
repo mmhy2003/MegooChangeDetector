@@ -26,6 +26,7 @@ export const order = (date: string, status = "Confirmed") => `<title>Order 4821<
   <div id="order"><p>Delivery date: <b>${date}</b></p><p><span>Status</span> <b>${status}</b></p></div>`;
 
 export async function signUp(page: Page) {
+  await page.addInitScript("window.megooTesting = true"); // see picker.tsx
   await reset();
   const data = { code: setupCode(), password: "correct horse battery", timezone: "Europe/Paris" };
   expect((await page.request.post("/api/account/setup", { data })).status()).toBe(201);

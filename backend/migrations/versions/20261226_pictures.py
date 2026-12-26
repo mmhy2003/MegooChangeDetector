@@ -22,7 +22,9 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.add_column("watch", sa.Column("picture_id", sa.Uuid(), nullable=True))
-    op.create_foreign_key(None, "watch", "picture", ["picture_id"], ["id"], ondelete="SET NULL")
+    op.create_foreign_key(
+        "watch_picture_id_fkey", "watch", "picture", ["picture_id"], ["id"], ondelete="SET NULL"
+    )
     # ### end Alembic commands ###
 
 
@@ -31,7 +33,7 @@ def downgrade() -> None:
     # WARNING: constraint name is None; this directive will fail as
     # rendered.  Add a name, or use a naming convention; see
     # https://alembic.sqlalchemy.org/en/latest/naming.html
-    op.drop_constraint(None, "watch", type_="foreignkey")
+    op.drop_constraint("watch_picture_id_fkey", "watch", type_="foreignkey")
     op.drop_column("watch", "picture_id")
     op.drop_table("picture")
     # ### end Alembic commands ###

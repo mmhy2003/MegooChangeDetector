@@ -88,6 +88,17 @@ async def test_every_open_screen_hears_it(app, signed_in, db):
         await until(lambda: data(one) and data(two))
 
 
+def test_a_full_screen_does_not_affect_the_others():
+    hub = events.Events("postgresql+asyncpg://unused")
+    full, empty = asyncio.Queue(), asyncio.Queue()
+    hub._screens = [full, empty]  # in this order
+    for _ in range(events.MOST_WAITING):
+        full.put_nowait("old")
+    hub._pass_on("news")
+    assert (full.qsize(), full.get_nowait()) == (1, events.EVERYTHING)
+    assert (empty.qsize(), empty.get_nowait()) == (1, "news")
+
+
 async def test_events_need_sign_in(client):
     assert (await client.get("/api/events")).status_code == 401
 

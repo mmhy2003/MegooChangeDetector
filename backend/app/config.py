@@ -9,7 +9,8 @@ class Settings(BaseSettings):
     """Read from the environment. `make setup` creates the values."""
 
     database_url: str
-    secret_key: str = Field(min_length=32, repr=False)
+    secret_key: str = Field(default="", repr=False)  # only the API needs it
+    encryption_key: str = Field(default="", repr=False)  # see vault.py
     browser_url: str = Field(default="", repr=False)  # contains the browser's key. Only the checker has it
     pictures_folder: Path = Path("/data/pictures")
 

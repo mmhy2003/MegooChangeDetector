@@ -19,6 +19,7 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://megoo:test@db/megoo
       SECRET_KEY: only-for-tests-0123456789-0123456789
+      ENCRYPTION_KEY: only-for-tests-abcdefghij-abcdefghij
     volumes: ["./backend:/app:ro"]
     depends_on:
       db: {condition: service_healthy}
@@ -59,6 +60,7 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://megoo:test@db/megoo
       SECRET_KEY: only-for-tests-0123456789-0123456789
+      ENCRYPTION_KEY: only-for-tests-abcdefghij-abcdefghij
       BROWSER_URL: ws://browser:3000/only-for-tests-9876543210
     volumes: ["./backend:/app:ro"]
     networks: [default, pages]

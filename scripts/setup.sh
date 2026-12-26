@@ -12,7 +12,7 @@ chmod 600 .env
 
 random() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 
-for secret in POSTGRES_PASSWORD SECRET_KEY BROWSER_KEY; do
+for secret in POSTGRES_PASSWORD SECRET_KEY BROWSER_KEY ENCRYPTION_KEY; do
   grep -qE "^$secret=.+" .env && continue
   others=$(grep -v "^$secret=" .env || true)
   # Written next to it and then moved, so that .env is never half written.

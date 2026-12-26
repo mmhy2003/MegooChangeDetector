@@ -47,7 +47,7 @@ The settings are in `.env`. Run `make up` again after changing them.
 | Stop, keeping your data | `make down` |
 | See what it's doing | `make logs` |
 
-Keep a copy of `SECRET_KEY` from `.env` somewhere safe.
+Keep a copy of `ENCRYPTION_KEY` from `.env` somewhere safe.
 
 ## Work on it
 
