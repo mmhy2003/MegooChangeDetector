@@ -8,13 +8,15 @@ cd "$(dirname "$0")"
 
 # file:which tests
 saves="works_in_a_new_browser"
+clearance="cookie or clearance_moves or work_together or unreachable"
 flows="sign_in or dropdown or saving or popup or left_alone"
 declare -A groups=(
   [sessions]="test_sessions.py:$saves"
   [expiry]="test_sessions.py:not ($saves)"
   [viewer]="test_viewer.py:$flows"
   [viewer2]="test_viewer.py:not ($flows)"
-  [flaresolverr]="test_flaresolverr.py:"
+  [flaresolverr]="test_flaresolverr.py:$clearance"
+  [flaresolverr2]="test_flaresolverr.py:not ($clearance)"
 )
 compose() { docker compose --progress quiet -p "megoo-m1-$1" "${@:2}"; }
 
@@ -23,7 +25,7 @@ if [ "${1:-}" = down ]; then
   wait; exit
 fi
 
-names=("$@"); [ $# -gt 0 ] || names=(sessions expiry viewer viewer2 flaresolverr)
+names=("$@"); [ $# -gt 0 ] || names=(sessions expiry viewer viewer2 flaresolverr flaresolverr2)
 docker compose --progress quiet build testsite spike || exit 1
 logs=$(mktemp -d)
 pids=()

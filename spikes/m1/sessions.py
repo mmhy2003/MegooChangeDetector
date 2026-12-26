@@ -93,7 +93,7 @@ async def check(
     browser: Browser,
     saved: SavedSession,
     url: str,
-    login_url: str,
+    login_url: str | None,
     signed_in_text: str,
     timeout_ms: int = 15_000,
 ) -> CheckResult:
@@ -107,7 +107,7 @@ async def check(
         await context.close()
 
 
-async def _visit(page, url: str, login_url: str, signed_in_text: str, timeout_ms: int) -> PageState:
+async def _visit(page, url: str, login_url: str | None, signed_in_text: str, timeout_ms: int) -> PageState:
     deadline = time.monotonic() + timeout_ms / 1000
     try:
         response = await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
@@ -126,7 +126,7 @@ async def _visit(page, url: str, login_url: str, signed_in_text: str, timeout_ms
                 return PageState.SIGNED_IN
             if (
                 status in (401, 403)
-                or page.url.startswith(login_url)
+                or (login_url and page.url.startswith(login_url))
                 or await page.locator("input[type=password]").first.is_visible()
             ):
                 return PageState.SIGNED_OUT
