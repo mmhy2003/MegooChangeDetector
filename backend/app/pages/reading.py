@@ -13,6 +13,7 @@ LONGEST_TEXT = 200_000  # characters
 READY_WITHIN = 15  # seconds
 QUIET_WITHIN = 10
 STEADY_FOR = 1
+STEADY_FOR_WHEN_INCOMPLETE = 4  # something is missing or empty, so give it more time to appear
 AROUND = 200  # pixels above and below the areas in a picture
 TALLEST_PICTURE = 4000
 
@@ -75,7 +76,7 @@ async def _when_ready(page: Page, selectors: list[str | None]) -> list[dict | No
     found, steady_since = await _look(page, selectors), time.monotonic()
     while time.monotonic() - start < READY_WITHIN:
         complete = all(part is not None and part["text"].strip() for part in found)
-        if complete and time.monotonic() - steady_since >= STEADY_FOR:
+        if time.monotonic() - steady_since >= (STEADY_FOR if complete else STEADY_FOR_WHEN_INCOMPLETE):
             break
         await page.wait_for_timeout(250)
         before, found = found, await _look(page, selectors)

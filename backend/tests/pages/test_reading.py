@@ -62,6 +62,12 @@ async def test_waits_for_the_finished_text(load, site):
     assert texts(await load(html, "#a")) == ["14 January"]
 
 
+async def test_does_not_wait_long_for_what_is_not_there(load):
+    start = time.monotonic()
+    assert texts(await load(PRICE, "#a", "#on-hold")) == ["Price\n10 EUR", None]
+    assert time.monotonic() - start < 9
+
+
 async def test_a_clock_on_the_page_does_not_block_reading(load):
     html = """<p id="a">0</p><script>
       setInterval(() => document.getElementById('a').textContent = performance.now(), 100)</script>"""
