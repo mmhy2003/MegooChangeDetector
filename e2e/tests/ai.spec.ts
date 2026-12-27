@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 
 import { checkScreen } from "./screens.ts";
-import { addWatch, check, signUp, tapOn, WatchedPage } from "./testsite.ts";
+import { addWatch, check, chooser, done, pick, signUp, WatchedPage } from "./testsite.ts";
 import { SIZES } from "../sizes.ts";
 
 const SITE = "http://testsite:8000";
@@ -50,7 +50,7 @@ const PRICE = { name: "Price", selector: "#price" };
 async function describe(page: Page, site: WatchedPage, wish: string) {
   await page.goto("/watches/new");
   await page.getByLabel("Page", { exact: true }).fill(site.url);
-  await page.getByLabel("Tell me when").fill(wish);
+  await page.getByLabel("What matters to you").fill(wish);
   await page.getByRole("button", { name: "Load page" }).click();
 }
 
@@ -75,15 +75,15 @@ test("describing it in words finds the area and starts a watch", async ({ page }
   await expect(areas(page)).toHaveCount(1);
   await expect(areas(page).getByLabel("Name")).toHaveValue("Price");
   await expect(areas(page)).toContainText("$620");
-  await expect(page.getByRole("img", { name: "The page" })).toHaveCount(0); // folded
+  await expect(chooser(page)).toHaveCount(0);
   await everySize(page);
-  await page.getByText("Pick the area myself").click();
-  await tapOn(page, "Free delivery");
-  await page.getByRole("button", { name: "Watch this" }).click();
+  await page.getByRole("button", { name: "Choose myself" }).click();
+  await pick(page, "Free delivery");
+  await done(page);
   await expect(areas(page)).toHaveCount(2);
   await page.getByRole("button", { name: "Start watching" }).click();
   await expect(page).toHaveURL(/\/watches\/[0-9a-f-]{36}$/);
-  await expect(page.getByText("Tells you when: the price falls below 500")).toBeVisible();
+  await expect(page.getByText("What matters to you: the price falls below 500")).toBeVisible();
 });
 
 test("something that isn't there yet shows as empty, and alerts when it appears", async ({ page }) => {
@@ -109,12 +109,13 @@ test("AI finds nothing, or fails, and picking by hand still works", async ({ pag
   await ai.does({ picks: [] });
   await describe(page, site, "the dollar falls");
   await expect(page.getByText("AI didn't find that on the page. Pick it yourself.")).toBeVisible({ timeout: 60_000 });
-  await tapOn(page, "$620");
-  await page.getByRole("button", { name: "Watch this" }).click();
+  await pick(page, "$620");
+  await done(page);
   await expect(areas(page)).toHaveCount(1);
   await ai.does({ status: 401 });
   await page.getByRole("button", { name: "Find it" }).click();
   await expect(page.getByText("testsite:8000 doesn't accept the key. Enter it again. Pick it yourself.")).toBeVisible({ timeout: 40_000 });
+  await done(page);
   await expect(areas(page)).toHaveCount(1); // what was picked stays
   await everySize(page);
   await page.getByRole("button", { name: "Start watching" }).click();
@@ -229,7 +230,7 @@ test("without a model, everything is as before", async ({ page }) => {
   const site = new WatchedPage();
   await site.shows(shop("$620"));
   await page.goto("/watches/new");
-  await expect(page.getByLabel("Tell me when")).toHaveCount(0);
+  await expect(page.getByLabel("What matters to you")).toHaveCount(0);
   await expect(page.getByText("Want to describe in words what matters?")).toBeVisible();
   await checkScreen(page);
   await page.getByLabel("Page", { exact: true }).fill(site.url);

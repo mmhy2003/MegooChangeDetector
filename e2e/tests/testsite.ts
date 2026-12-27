@@ -32,12 +32,37 @@ export async function signUp(page: Page) {
   expect((await page.request.post("/api/account/setup", { data })).status()).toBe(201);
 }
 
-/** Taps on a text in the picture of the page. */
+/** The screen for choosing what to watch. */
+export const chooser = (page: Page) => page.getByRole("dialog", { name: "Choose what to watch" });
+
+/** What the form says is being watched. */
+export const parts = (page: Page) => page.getByRole("list", { name: "What you're watching" }).getByRole("listitem");
+
+/** Loads a page for a new watch, and waits for the chooser. */
+export async function openChooser(page: Page, url: string) {
+  await page.goto("/watches/new");
+  await page.getByLabel("Page", { exact: true }).fill(url);
+  await page.getByRole("button", { name: "Load page" }).click();
+  await expect(chooser(page)).toBeVisible({ timeout: 40_000 });
+}
+
+/** Chooses a part, with the first choice for it. */
+export async function pick(page: Page, text: string) {
+  await tapOn(page, text);
+  await chooser(page).getByRole("button", { name: "Add", exact: true }).click();
+}
+
+export async function done(page: Page) {
+  await chooser(page).getByRole("button", { name: "Done" }).click();
+  await expect(chooser(page)).toHaveCount(0);
+}
+
+/** Taps on a text in the picture of the page, or on something with this description. */
 export async function tapOn(page: Page, text: string) {
   const picture = page.getByRole("img", { name: "The page" });
   const box = await picture.evaluate((image, wanted) => {
     const elements = JSON.parse(image.closest<HTMLElement>("[data-elements]")!.dataset.elements!);
-    return elements.findLast((e: { text: string }) => e.text === wanted).box;
+    return elements.findLast((e: { text: string; label: string }) => (e.text || e.label) === wanted).box;
   }, text);
   const scale = (await picture.boundingBox())!.width / 1280;
   await picture.click({ position: { x: (box[0] + box[2] / 2) * scale, y: (box[1] + box[3] / 2) * scale } });

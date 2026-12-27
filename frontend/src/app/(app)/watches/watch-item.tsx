@@ -40,7 +40,7 @@ export function WatchItem({ watch, timezone, now, selection }: Props) {
   const nameId = useId();
   // The area that changed says more than the first one.
   const change = recentChange(watch, now);
-  const text = change ? change.after : watch.areas[0].text;
+  const text = change ? change.after : watch.areas[0].now;
   const isNew = change?.read === false;
   const content = (
     <>

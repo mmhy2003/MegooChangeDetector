@@ -35,7 +35,7 @@ function useAsking(id: string | undefined, isDone: (preview: Preview) => boolean
 }
 
 /** Has a page opened by the checker, so that parts of it can be picked, by hand or by AI. */
-export function usePreview(onSuggestion: (suggestion: Suggestion) => void) {
+export function usePreview(onSuggestion: (suggestion: Suggestion) => void, onReady: (preview: Preview) => void) {
   const [id, setId] = useState<string>();
   const [preview, setPreview] = useState<Preview>();
   const [error, setError] = useState<string>();
@@ -81,6 +81,7 @@ export function usePreview(onSuggestion: (suggestion: Suggestion) => void) {
       }
       setPreview(answer);
       if (wanted.current) void suggest(answer.id, wanted.current);
+      onReady(answer);
     },
   );
   useAsking(

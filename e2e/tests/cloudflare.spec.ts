@@ -40,9 +40,10 @@ for (const [mode, by] of [["passes", false], ["same_browser_only", true]] as con
     await page.getByLabel("Page", { exact: true }).fill(url);
     await page.getByRole("button", { name: "Load page" }).click();
     await expect(page.getByRole("img", { name: "The page" })).toBeVisible({ timeout: 90_000 });
-    await page.getByLabel("Find text").fill("14 January");
+    await page.getByLabel("Find on the page").fill("14 January");
     await page.getByRole("button", { name: /14 January/ }).first().click();
-    await page.getByRole("button", { name: /^Watch this/ }).click();
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("button", { name: "Done" }).click();
     await page.getByRole("button", { name: "Start watching" }).click();
     await expect(page).toHaveURL(/\/watches\/[0-9a-f-]{36}$/);
     await expect(page.getByText("14 January")).toBeVisible({ timeout: 90_000 });

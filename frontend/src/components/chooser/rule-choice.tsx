@@ -1,0 +1,92 @@
+import { useId, type Ref } from "react";
+
+import { FormError } from "@/components/form";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SELECT } from "@/components/ui/select";
+import { needs, wordsFor, type Kind } from "@/lib/rules";
+import type { Rule, RuleCode } from "@/lib/types";
+
+type Props = {
+  choices: RuleCode[];
+  kind: Kind | null;
+  value: Rule;
+  onChange: (value: Rule) => void;
+};
+
+/** When to tell about a part, with everything to choose from in sight. */
+export function RuleRadios({ choices, kind, value, onChange, problem, wantedRef }: Props & { problem?: string; wantedRef: Ref<HTMLInputElement> }) {
+  const name = useId();
+  return (
+    <fieldset className="grid min-w-0">
+      <legend className="mb-1 font-semibold">Tell me when</legend>
+      {choices.map((code) => (
+        <div key={code} className="grid">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm">
+            <input
+              type="radio"
+              name={name}
+              checked={value.rule === code}
+              onChange={() => onChange({ ...value, rule: code })}
+              className="size-5 shrink-0 accent-primary outline-offset-2 focus-visible:outline-2"
+            />
+            {wordsFor(code, kind)}
+          </label>
+          {value.rule === code && needs(code) && (
+            <div className="grid gap-1.5 pb-2 pl-7.5">
+              <Wanted value={value} onChange={onChange} problem={problem} ref={wantedRef} />
+            </div>
+          )}
+        </div>
+      ))}
+    </fieldset>
+  );
+}
+
+/** The same in little space, for a form. */
+export function RuleSelect({ choices, kind, value, onChange, form }: Props & { form: string }) {
+  const id = useId();
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid gap-1.5">
+        <Label htmlFor={id}>Tell me when</Label>
+        <select id={id} form={form} className={SELECT} value={value.rule} onChange={(event) => onChange({ ...value, rule: event.target.value as RuleCode })}>
+          {choices.map((code) => (
+            <option key={code} value={code}>
+              {wordsFor(code, kind)}
+            </option>
+          ))}
+        </select>
+      </div>
+      {needs(value.rule) && (
+        <div className="grid gap-1.5">
+          <Wanted value={value} onChange={onChange} form={form} required />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The word or the number that a rule is about. */
+function Wanted({ value, onChange, problem, ...props }: { value: Rule; onChange: Props["onChange"]; problem?: string } & Omit<React.ComponentProps<"input">, "value" | "onChange">) {
+  const id = useId();
+  const isNumber = needs(value.rule) === "number";
+  return (
+    <>
+      <Label htmlFor={id}>{isNumber ? "Number" : "Word"}</Label>
+      <Input
+        // One of the browser's own for numbers, because each language has its way to write decimals.
+        key={isNumber ? "number" : "word"}
+        id={id}
+        {...(isNumber ? { type: "number", inputMode: "decimal", step: "any" } : { type: "text", dir: "auto", maxLength: 100 })}
+        value={value.wanted ?? ""}
+        onChange={(event) => onChange({ ...value, wanted: event.target.value })}
+        autoComplete="off"
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? `${id}-problem` : undefined}
+        {...props}
+      />
+      <FormError id={`${id}-problem`}>{problem}</FormError>
+    </>
+  );
+}

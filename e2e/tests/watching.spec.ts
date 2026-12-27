@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { checkScreen, watchForErrors } from "./screens.ts";
-import { order, signUp, tapOn, WatchedPage } from "./testsite.ts";
+import { chooser, done, order, parts as areas, pick, signUp, tapOn, WatchedPage } from "./testsite.ts";
 import { SIZES } from "../sizes.ts";
 
 test.beforeEach(({ page }) => signUp(page));
@@ -15,7 +15,6 @@ async function load(page: Page, url: string) {
 }
 
 const picture = (page: Page) => page.getByRole("img", { name: "The page" });
-const areas = (page: Page) => page.getByRole("list", { name: "What you're watching" }).getByRole("listitem");
 
 test("watch part of a page by tapping it", async ({ page }) => {
   const site = new WatchedPage();
@@ -25,7 +24,8 @@ test("watch part of a page by tapping it", async ({ page }) => {
   await expect(picture(page)).toBeVisible({ timeout: 30_000 });
   await tapOn(page, "14 January");
   await expect(page.getByText("Selected: 14 January")).toBeVisible();
-  await page.getByRole("button", { name: "Watch this" }).click();
+  await chooser(page).getByRole("button", { name: "Add", exact: true }).click();
+  await done(page);
   await expect(areas(page)).toHaveCount(1);
   await expect(areas(page).getByLabel("Name")).toHaveValue("Delivery date");
   await expect(areas(page)).toContainText("14 January");
@@ -46,13 +46,14 @@ test("watch part of a page with the keyboard only", async ({ page }) => {
   await page.keyboard.type(site.url);
   await page.keyboard.press("Enter");
   await expect(picture(page)).toBeVisible({ timeout: 30_000 });
-  await page.getByLabel("Find text on the page").focus();
+  await page.getByLabel("Find on the page").focus();
   await page.keyboard.type("january");
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "14 January" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "14 January", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByText("Selected: 14 January")).toBeVisible();
-  await page.getByRole("button", { name: "Watch this" }).press("Enter");
+  await chooser(page).getByRole("button", { name: "Add", exact: true }).press("Enter");
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Start watching" }).press("Enter");
   await expect(page).toHaveURL(/\/watches\/[0-9a-f-]{36}$/);
 });
@@ -94,13 +95,15 @@ test("folding keeps the selection", async ({ page }) => {
   await page.setViewportSize(SIZES["720"]);
   await load(page, site.url);
   await expect(picture(page)).toBeVisible({ timeout: 30_000 });
-  await tapOn(page, "14 January");
-  await page.getByRole("button", { name: "Watch this" }).click();
+  await pick(page, "14 January");
+  await done(page);
   await areas(page).getByLabel("Name").fill("When it comes");
+  await page.getByRole("button", { name: "Choose parts" }).click();
   await tapOn(page, "Status");
   await page.setViewportSize(SIZES["280"]);
-  await expect(page.getByLabel("Page", { exact: true })).toHaveValue(site.url);
   await expect(page.getByText("Selected: Status")).toBeVisible();
+  await done(page);
+  await expect(page.getByLabel("Page", { exact: true })).toHaveValue(site.url);
   await expect(areas(page).getByLabel("Name")).toHaveValue("When it comes");
 });
 
@@ -110,6 +113,8 @@ test("watch the whole page, with other settings", async ({ page }) => {
   await load(page, site.url);
   await expect(picture(page)).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Whole page" }).click();
+  await chooser(page).getByRole("button", { name: "Add", exact: true }).click();
+  await done(page);
   await expect(areas(page).getByLabel("Name")).toHaveValue("Whole page");
   await page.getByText("More options").click();
   await page.getByLabel("Name of the watch").fill("My order");
@@ -147,10 +152,10 @@ test("experts can type a selector", async ({ page }) => {
 
 test("a page longer than the picture says so", async ({ page }) => {
   const site = new WatchedPage();
-  await site.shows(`<div style="height:6000px">top</div><p>bottom</p>`);
+  await site.shows(`<div style="height:11000px">top</div><p>bottom</p>`);
   await load(page, site.url);
   await expect(page.getByText("This page is longer than shown.")).toBeVisible({ timeout: 30_000 });
-  await page.getByLabel("Find text on the page").fill("bottom");
+  await page.getByLabel("Find on the page").fill("bottom");
   await page.getByRole("button", { name: "bottom" }).click();
   await expect(page.getByText("Selected: bottom")).toBeVisible();
 });
@@ -168,9 +173,8 @@ test("the new watch screen is right at every size", async ({ page }) => {
   await page.getByLabel("Page", { exact: true }).fill(site.url);
   await page.getByRole("button", { name: "Load page" }).click();
   await expect(picture(page)).toBeVisible({ timeout: 30_000 });
-  await tapOn(page, "14 January");
-  await page.getByRole("button", { name: "Watch this" }).click();
-  await tapOn(page, "Status");
+  await pick(page, "14 January");
+  await done(page);
   await page.getByText("More options").click();
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });

@@ -75,6 +75,7 @@ export function likely(elements: PageElement[]): number[] {
   for (const [i, { kind, number, tag, box }] of elements.entries()) {
     const isPicture = kind === "picture" && box[2] >= SMALLEST_LIKELY && box[3] >= SMALLEST_LIKELY;
     if (!isPicture && !number && kind !== "list" && !/^h[1-3]$/.test(tag)) continue;
+    if (kind !== "list" && number && elements.some((e, j) => e.number?.value === number.value && !looksLike(e, elements[i]) && around(elements, j).includes(i))) continue;
     const outer = around(elements, i);
     // The outermost of those that look the same. And nothing that's inside of another one of its kind.
     if (outer.some((o) => isMinor(o) || (result.includes(o) && looksLike(elements[o], elements[i]))) || isMinor(i)) continue;

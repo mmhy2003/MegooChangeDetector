@@ -101,6 +101,8 @@ const SHOP = [
 
 test("likely parts are numbers, pictures, headings and lists, without menus and doubles", () => {
   expect(likely(SHOP)).toEqual([3, 4, 7, 9]);
+  const price = [element("Price: €49", [0, 0, 200, 50], null, { number: NUMBER }), element("€49", [80, 0, 100, 50], 0, { number: NUMBER })];
+  expect(likely(price)).toEqual([1]); // not the words around it as well
   const many = Array.from({ length: 50 }, (_, i) => element(`${i}`, [0, i * 20, 50, 20], null, { number: NUMBER }));
   expect(likely(many)).toHaveLength(30);
 });
