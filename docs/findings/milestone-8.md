@@ -8,6 +8,7 @@
 |---|---|
 | One action for many watches, two at the same time in opposite orders, and while watches are being checked | One after the other, never half of each, and no deadlock |
 | Backup and restore with a real installation | Everything is back: rows, pictures, and secrets that can be opened |
+| A backup while pictures come and go | Works |
 | Restoring a damaged file, one that isn't a backup, one from a newer version, one with a path or a link that leads elsewhere | Refused. Nothing changes, and the app goes on |
 | Stopping a restore while it restores the database, while it restores pictures, and at the swap | The old data, or in the last case the restored one. The app runs again each time |
 | Restoring with another `ENCRYPTION_KEY` | It says so first. Afterwards the app runs, and only the stored secrets are lost |
@@ -29,6 +30,7 @@
 
 ## Learned
 
+- The review broke backups and restores on purpose, and found three faults. A backup failed when a check replaced a picture at the same time. Ctrl+C at the moment of the swap reaches `docker` although the script ignores it, so the script now asks the database what has happened. And a restore that was cut off could damage a picture of the current data. All three are fixed and tested.
 - A column in CSS grows with its longest word by default. That one rule was behind most screens that scrolled sideways. Now columns stay within their place, and long words break.
 - The list of watches asked the server ahead for every watch in sight. That made opening one take almost twice as long.
 - `docker compose` creates networks in parallel, and gives up at the first that it can't create. What it was still creating stays.
