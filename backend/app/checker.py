@@ -31,6 +31,7 @@ from app.jobs.models import Job
 from app.logins.job import SignIns, Tries
 from app.pages.browser import Chrome
 from app.pages.preview import Previews
+from app.pages.ready import Ready
 
 log = logging.getLogger("checker")
 
@@ -41,6 +42,7 @@ LANES = {
     queue.ALERTS: (4, 0),
     queue.QUESTIONS: (4, 60),
     queue.SIGN_INS: (1, 0),
+    queue.READY: (1, 0),
 }
 ALIVE = Path("/tmp/alive")  # noqa: S108  (the health check looks at its age)
 
@@ -175,6 +177,7 @@ async def main() -> None:
             {
                 "check": Checks(sessions, chrome, clock, channels, doors).run,
                 "preview": Previews(sessions, chrome, clock, doors).run,
+                "ready": Ready(sessions, chrome, clock, doors).run,
                 "clean_up": CleanUp(sessions, clock).run,
                 "try_model": Trials(sessions, asker, clock).run,
                 "judge": Judging(sessions, asker, clock, channels).run,

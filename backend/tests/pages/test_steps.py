@@ -178,12 +178,16 @@ async def test_a_popup_that_comes_late_and_covers_the_next_step(record, replay, 
     assert "all of it" in text and "10% off" not in text
 
 
-async def test_what_is_not_there_costs_5_seconds_at_most(record, replay, site):
+async def test_what_is_not_there_costs_5_seconds_at_most(record, opened, site):
     steps = [await record(popup(site, words), words) for words in ("One", "Two", "Three")]
-    start = time.monotonic()
-    prepared, _ = await replay("<p>x</p>", *[step.model_copy(update={"needed": False}) for step in steps])
+    await site.shows("<p>x</p>")
+    prepared = Prepared()
+    async with opened() as page:
+        await page.wait_for_load_state("load")
+        start = time.monotonic()
+        await prepare(page, [step.model_copy(update={"needed": False}) for step in steps], prepared)
+        assert 4 < time.monotonic() - start < 8
     assert prepared.used == set()
-    assert 4 < time.monotonic() - start < 9
 
 
 async def test_a_needed_step_that_fails_names_its_words(record, replay, site):

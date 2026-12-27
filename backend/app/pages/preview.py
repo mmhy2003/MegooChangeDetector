@@ -35,6 +35,7 @@ class Look:
     """What the user gets to see of a page."""
 
     title: str
+    text: str  # all of it
     picture: bytes
     size: tuple[int, int]
     shortened: bool  # the page is longer than its picture
@@ -168,6 +169,7 @@ async def look_at(page: Page, steps: Sequence[Step]) -> Look:
     picture, size = await photograph(page, TALLEST)
     return Look(
         title=snapshot.title,
+        text=snapshot.readings[0].text or "",
         picture=picture,
         size=size,
         shortened=await page.evaluate("document.documentElement.scrollHeight") > size[1],

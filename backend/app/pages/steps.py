@@ -7,6 +7,7 @@ import re
 import time
 import unicodedata
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -122,8 +123,11 @@ async def _hide(page: Page, steps: Sequence[Step], prepared: Prepared) -> None:
 # Tapping
 
 
-async def tap(page: Page, step: Tap, wait: float) -> bool:
-    """False if it isn't there, or something is in front of it. `wait` is in seconds."""
+async def tap(page: Page, step: Tap, wait: float, windows: list[str] | None = None) -> bool:
+    """False if it isn't there, or something is in front of it. `wait` is in seconds.
+
+    New windows are closed. Their addresses go into `windows`.
+    """
     end = time.monotonic() + wait
     while True:
         element = None
@@ -133,7 +137,7 @@ async def tap(page: Page, step: Tap, wait: float) -> bool:
                 x, y = step.place or (None, None)
                 place = {"position": {"x": x, "y": y}} if step.place else {}
                 await element.click(timeout=TAPPED_WITHIN * 1000, **place)
-                await _calm(page)
+                await _calm(page, windows)
                 return True
         except PlaywrightTimeout:
             pass  # something is in front of it, or it keeps moving
@@ -146,11 +150,15 @@ async def tap(page: Page, step: Tap, wait: float) -> bool:
         await page.wait_for_timeout(A_MOMENT)
 
 
-async def _calm(page: Page) -> None:
-    """Waits for what the tap has set off. New windows are of no use."""
+async def _calm(page: Page, windows: list[str] | None) -> None:
+    """Waits for what the tap has set off."""
     await page.wait_for_timeout(300)
     for other in page.context.pages:
         if other is not page:
+            if windows is not None:
+                with suppress(PlaywrightTimeout):
+                    await other.wait_for_url(lambda url: url != "about:blank", timeout=CALM_WITHIN * 1000)
+                windows.append(other.url)
             await other.close()
     try:
         await page.wait_for_load_state("networkidle", timeout=CALM_WITHIN * 1000)
