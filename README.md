@@ -2,7 +2,9 @@
 
 Watches web pages for you, including pages behind a login, and tells you when something you care about changes. It's installed on your own computer or server, for one person.
 
-> **Being built.** It watches public pages, shows every change with the text and a picture from before and after, and alerts you on your phone or in Telegram. It can also watch pages behind a login. For sites behind Cloudflare it can ask FlareSolverr for help, and AI can find, filter and sum up changes. Neither has been tried for real yet. Bulk actions and backups come next. See the [plan](docs/PRD.md).
+It shows every change with the text and a picture from before and after, and alerts you on your phone or in Telegram. AI can find what matters to you, leave out the rest, and sum up what changed.
+
+> **Version 1 is complete, but nobody has used it for real yet.** Everything is tested automatically against pretend sites and services. Real logins, phones, AI models and sites behind Cloudflare are still to be tried. [This list](docs/checklist.md) says how, and what matters most.
 
 ## Install
 
@@ -23,7 +25,7 @@ make up
 2. Tap on what you care about, such as a price or a date. **Larger** and **Smaller** adjust it, and **Find text** helps on a small screen.
 3. Choose **Start watching**. It checks every hour, unless you choose otherwise under **More options**.
 
-Changes appear on the home screen by themselves.
+Changes appear on the home screen by themselves. To pause, tag, check or delete many watches at once, choose **Select** above the list.
 
 ## Watch pages behind a login
 
@@ -96,8 +98,24 @@ The settings are in `.env`. Run `make up` again after changing them.
 | Forgotten password | `make reset-password` |
 | Stop, keeping your data | `make down` |
 | See what it's doing | `make logs` |
+| Save everything, or bring it back | `make backup`, `make restore file=…` |
 
-Keep a copy of `ENCRYPTION_KEY` from `.env` somewhere safe.
+## Back up
+
+`make backup` saves everything to one file in `backups/`, while the app goes on: watches, history, pictures, logins and settings. `make restore file=backups/megoo-….tar` brings it back.
+
+- **Keep a copy of `ENCRYPTION_KEY` from `.env` somewhere else.** It isn't in the backup. Without it, you'd have to sign in to your logins again, and enter the keys of AI models and the Telegram token again.
+- **Copy the file to another computer.** It holds the texts and pictures of your pages, also of private ones, so only you should be able to read it.
+- **Restoring replaces everything.** It first backs up what's there, and until the last moment nothing is changed. Afterwards, every device has to sign in again, with the password from the time of the backup.
+- Old backups stay until you delete them. This removes those that are older than 30 days: `find backups -name "*.tar" -mtime +30 -delete`
+
+To do it every night, add a line like this with `crontab -e`:
+
+```
+15 3 * * * cd /home/you/MegooChangeDetector && make backup > /dev/null
+```
+
+**To move to another server:** install the app there as above, up to `make setup`. Copy `ENCRYPTION_KEY` from the old `.env` into the new one, copy the backup, and run `make restore file=…` and then `make up`. Stop the old one with `make down`, or both check your pages. If the address has changed, enter the new one under **Settings**, at **Alerts**, and turn app alerts on again on each device.
 
 ## Work on it
 

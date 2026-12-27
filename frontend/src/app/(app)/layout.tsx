@@ -1,4 +1,5 @@
 import { AppNav } from "@/components/app-nav";
+import { FocusHeading } from "@/components/focus-heading";
 import { KeepAlerts } from "@/components/keep-alerts";
 import { KeepSignedIn } from "@/components/keep-signed-in";
 import { LiveUpdates } from "@/components/live-updates";
@@ -18,6 +19,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <KeepSignedIn />
       <KeepAlerts />
       <LiveUpdates />
+      <FocusHeading />
       <main
         id="content"
         tabIndex={-1}

@@ -116,6 +116,19 @@ class WatchChange(_Settings):
     ai_model_id: UUID | None = None
 
 
+class ManyIn(BaseModel):
+    """One action for many watches."""
+
+    ids: Annotated[list[UUID], Field(min_length=1, max_length=500)]
+    action: Literal["pause", "resume", "check", "delete", "add_tag", "remove_tag"]
+    tag: Tag | None = None
+
+
+class ManyOut(BaseModel):
+    done: int
+    left_out: list[str]  # which, and why, in sentences
+
+
 class LoginName(BaseModel):
     id: UUID
     name: str

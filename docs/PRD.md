@@ -239,7 +239,7 @@ Filtering and summary share one request **(proposed)**.
 - The Watches tab shows each watch's current value, when it last changed and any problem.
 - Search by name, address or tag. Filter by tag and state. These appear once there are more than 5 watches **(proposed)**.
 - Pause, resume, edit, duplicate and delete.
-- Select several to pause, resume, tag, check now or delete.
+- Select several to pause, resume, tag, check now or delete. What is left out, such as a paused watch for "check now", is said **(proposed)**. A tag can be taken away the same way **(proposed)**.
 - Deleting a login shows which watches use it, and pauses them **(proposed)**.
 
 ### 4.9 Alerts
@@ -295,6 +295,8 @@ The [screen designs](design/screens.html) set the direction. Build with shadcn c
 - Touch targets are at least 44 px.
 - Light and dark modes follow the device, and can be set by hand.
 - Text contrast meets WCAG AA. Everything works by keyboard, and reduced-motion settings are respected.
+- With text twice as large, nothing is lost on a phone, and nothing scrolls sideways. The same goes for a folded phone held sideways **(proposed)**.
+- The title of a tab says what's open, such as the name of the watch **(proposed)**.
 - Lists update without reloading the page.
 - Empty screens say what to do first.
 
@@ -322,6 +324,7 @@ Yellow works like a highlighter: it marks what changed. The one exception is the
 - The browser and FlareSolverr run on a network that can't reach the database. Checks can't open the app's own internal services, including through a redirect. Pages on the user's home network are allowed **(proposed)**.
 - Only Caddy is reachable from outside.
 - Backups contain encrypted data but not the key. `make backup` reminds the user to store the key separately. Without it, logins, model keys and the Telegram token must be entered again.
+- A restore that fails changes nothing. Before it starts, what's there is backed up. Afterwards everybody has to sign in again, or a device that was signed out after the backup would be back **(proposed)**.
 
 The user is responsible for respecting the terms of the sites they watch. The setup screen says so once **(proposed)**.
 
@@ -409,7 +412,7 @@ The repo includes a small **test site (proposed)** with a sign-in page, sessions
 9. Killing the browser or checker during a check leaves the app usable, and the check is retried.
 10. Every screen works at 280, 344, 390, 720 and 1280 px without sideways scrolling.
 
-Checked by hand before release:
+Checked by hand before release, see [the checklist](checklist.md):
 
 - Signing in to a real site through the login browser on a phone.
 - Push on Android, iPhone and desktop, and Telegram.
@@ -431,7 +434,7 @@ Checked by hand before release:
 
 ### What milestone 1 must show **(proposed)**
 
-**Outcome:** the tests on our own test site passed. The product owner chose to skip the real phone and real sites, also at the start of milestones 5 and 6. So the rows about sessions, the login browser and Cloudflare are all still open. Milestone 7 was built without a real AI model, for the same reason. See the findings of [milestone 1](findings/milestone-1.md), [milestone 5](findings/milestone-5.md), [milestone 6](findings/milestone-6.md) and [milestone 7](findings/milestone-7.md).
+**Outcome:** the tests on our own test site passed. The product owner chose to skip the real phone and real sites, also at the start of milestones 5 and 6. So the rows about sessions, the login browser and Cloudflare are all still open. Milestone 7 was built without a real AI model, for the same reason. See the findings of [milestone 1](findings/milestone-1.md), [milestone 5](findings/milestone-5.md), [milestone 6](findings/milestone-6.md), [milestone 7](findings/milestone-7.md) and [milestone 8](findings/milestone-8.md).
 
 Before those checks, the product owner names two or three real sites, ideally one with a login and one behind Cloudflare. **These haven't been chosen yet.** Tests run from a home address and from a rented server where possible.
 

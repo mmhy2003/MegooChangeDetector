@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup up down logs dev test lint migrate migration reset-password proxy-address try-ai
+.PHONY: help setup up down logs dev test lint migrate migration reset-password proxy-address try-ai backup restore
 
 DEV := docker compose -f compose.yaml -f compose.dev.yaml
 CHECK := docker compose --progress quiet -p megoo-lint -f compose.test.yaml run --rm --build --no-deps -T
@@ -38,6 +38,12 @@ migrate: ## Apply database migrations (this also happens on start)
 migration: ## Create a migration from changed models: make migration name="add tags"
 	@test -n "$(name)" || { echo 'Give it a name: make migration name="add tags"'; exit 1; }
 	$(DEV) run --rm --build -u $$(id -u):$$(id -g) api sh -c 'alembic upgrade head && alembic revision --autogenerate -m "$$0"' "$(name)"
+
+backup: ## Save the database and the pictures to a file in backups/
+	@scripts/backup.sh
+
+restore: ## Bring a backup back: make restore file=backups/megoo-….tar
+	@yes="$(yes)" scripts/restore.sh "$(file)"
 
 try-ai: ## Ask your default AI model 26 examples, and see how good it is. Costs a few cents if it's hosted
 	docker compose exec checker python -m app.ai.examples

@@ -59,11 +59,10 @@ class Trials:
             except AiFailed:
                 pass  # the asker has written down why
         async with self.sessions.begin() as db:
-            if not await queue.finish(db, job):
+            # First the model and then the job, as when the user changes it. Or both could wait for ever.
+            model = await db.get(AiModel, model.id, with_for_update=True, populate_existing=True)
+            if not await queue.finish(db, job) or model is None:
                 return  # it was changed meanwhile, and is tried again
-            model = await db.get(AiModel, model.id, with_for_update=True)
-            if model is None:
-                return
             model.trying = False
             model.works = model.works or works
             model.note = note if works else model.note
@@ -211,11 +210,9 @@ class Finding:
         if model is not None and job.tries <= MOST_TRIES:
             found = await self._find(preview, model, lambda db: queue.is_ours(db, job))
         async with self.sessions.begin() as db:
-            if not await queue.finish(db, job):
-                return  # the user has asked for something else
             preview = await db.get(Preview, preview.id, with_for_update=True, populate_existing=True)
-            if preview is None:
-                return
+            if not await queue.finish(db, job) or preview is None:
+                return  # the user has asked for something else
             preview.suggesting = "failed" if found is None else "ready"
             preview.suggested = [asdict(area) for area in found or []]
             if found is None:

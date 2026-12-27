@@ -29,7 +29,8 @@ async def alert_about_change(
     """`change` with its texts."""
     after = {text.area_id: text.after for text in change.texts}
     for area in watch.areas:
-        area.told = after.get(area.id, area.told)
+        if area.text is not None:  # or else it was edited meanwhile, and shows something else now
+            area.told = after.get(area.id, area.told)
     alert = Alert(kind="change", change_id=change.id, body=change.sentence, path=f"/changes/{change.id}")
     alert.watch_id, alert.title, alert.created_at = watch.id, watch.name, now
     db.add(alert)

@@ -85,7 +85,7 @@ async def test_a_question_that_waited_too_long_is_given_up(add_model, slow_asker
     await until(lambda: slow_asker.asked)
     with pytest.raises(AiFailed) as error:
         await slow_asker.ask(model, QUESTION, wait=0.05)
-    assert error.value.code == "too_slow"
+    assert error.value.code == "busy"
     slow_asker.go_on.set()
     await first
     assert await slow_asker.ask(model, QUESTION, wait=0.05)  # the line isn't blocked

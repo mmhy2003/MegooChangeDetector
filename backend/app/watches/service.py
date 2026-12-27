@@ -121,7 +121,7 @@ async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime)
     return watch
 
 
-async def check_now(db: AsyncSession, id: UUID, now: datetime) -> Watch:
+async def check_now(db: AsyncSession, id: UUID, now: datetime, *, urgent: bool = True) -> Watch:
     watch = await get(db, id, lock=True)
     if watch.paused:
         raise AppError(409, "paused", "This watch is paused. Resume it to check it.")
@@ -130,7 +130,7 @@ async def check_now(db: AsyncSession, id: UUID, now: datetime) -> Watch:
         raise AppError(409, "sign_in_first", f"Sign in to {login.name} first.")
     job = (await jobs(db, [watch])).get(watch.id)
     if job is None or job.taken_until is None or job.taken_until <= now:  # or else it's being checked already
-        await schedule(db, watch, now, urgent=True)
+        await schedule(db, watch, now, urgent=urgent)
     return watch
 
 

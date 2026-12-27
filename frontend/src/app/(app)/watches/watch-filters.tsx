@@ -24,7 +24,7 @@ export function WatchFilters({ tags }: { tags: string[] }) {
   }
 
   return (
-    <search className="grid gap-2 sm:grid-cols-[1fr_12rem_12rem]">
+    <search className="grid gap-2 @min-[36rem]:grid-cols-[1fr_12rem_12rem]">
       <div className="grid gap-1.5">
         <Label htmlFor={`${id}-search`}>Search</Label>
         <Input
@@ -40,7 +40,7 @@ export function WatchFilters({ tags }: { tags: string[] }) {
           }}
         />
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:contents">
+      <div className="grid grid-cols-2 gap-2 @min-[36rem]:contents">
         <div className="grid min-w-0 gap-1.5">
           <Label htmlFor={`${id}-tag`}>Tag</Label>
           <select id={`${id}-tag`} className={SELECT} value={params.get("tag") ?? ""} onChange={(event) => apply("tag", event.target.value)}>

@@ -9,10 +9,12 @@ import { PageHeader } from "@/components/page-header";
 import { ProblemPanel } from "@/components/problem-panel";
 import { Button } from "@/components/ui/button";
 import { everyText, when } from "@/lib/dates";
-import { getTimezone, requireSignedIn, serverApi } from "@/lib/server-api";
+import { getTimezone, requireSignedIn, serverApi, serverApiOnce, titleOf } from "@/lib/server-api";
 import type { AiModel, Area, ChangeList, Watch } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Watch" };
+export async function generateMetadata({ params }: PageProps<"/watches/[id]">): Promise<Metadata> {
+  return titleOf<Watch>(`/api/watches/${encodeURIComponent((await params).id)}`, ({ name }) => name, "Watch");
+}
 
 const LONG = 600; // characters
 
@@ -21,7 +23,7 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
   const id = encodeURIComponent((await params).id);
   const [timezone, watch, history, models] = await Promise.all([
     getTimezone(),
-    serverApi<Watch>(`/api/watches/${id}`),
+    serverApiOnce<Watch>(`/api/watches/${id}`),
     serverApi<ChangeList>(`/api/changes?watch=${id}`),
     serverApi<AiModel[]>("/api/ai/models"),
   ]);
@@ -160,7 +162,7 @@ function AreaText({ area }: { area: Area }) {
   const isLong = text !== null && text.length > LONG;
   return (
     <div className="min-w-0 rounded-lg border bg-card p-3">
-      <dt className="text-sm wrap-anywhere text-muted-foreground">{name}</dt>
+      <dt className="text-sm wrap-anywhere text-muted-foreground" dir="auto">{name}</dt>
       <dd className="wrap-anywhere whitespace-pre-line" dir="auto">
         {text === null ? (
           "Reading it for the first time…"
