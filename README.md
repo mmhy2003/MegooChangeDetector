@@ -112,7 +112,7 @@ The settings are in `.env`. Run `make up` again after changing them.
 To do it every night, add a line like this with `crontab -e`:
 
 ```
-15 3 * * * cd /home/you/MegooChangeDetector && make backup >> backups/log 2>&1
+15 3 * * * cd /home/you/MegooChangeDetector && mkdir -p backups && make backup >> backups/log 2>&1
 ```
 
 **To move to another server:** install the app there as above, up to `make setup`. Copy `ENCRYPTION_KEY` from the old `.env` into the new one, copy the backup, and run `make restore file=…` and then `make up`. Stop the old one with `make down`, or both check your pages.

@@ -30,7 +30,7 @@ other_key=""
 case $code in 0) ;; 4) other_key=yes ;; *) exit 1 ;; esac
 
 value() { sed -n "s/.*\"$1\": \"\{0,1\}\([^\",}]*\).*/\1/p" <<< "$about"; }
-echo "The backup is from $(value made_at), with $(value watches) watches and $(value changes) changes."
+echo "The backup is from $(value made_at). Watches: $(value watches). Changes: $(value changes)."
 echo "It replaces everything that's in Megoo now."
 if [ "${yes:-}" != 1 ]; then
   read -r -p "Go on? Type yes: " answer || true
