@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -12,10 +13,19 @@ from pydantic import BaseModel
 OLLAMA_HAS = ["qwen3.5:4b", "gemma4:e4b"]
 
 
+class Pick(BaseModel):
+    """A part of a page to choose: the first in the list with this text."""
+
+    contains: str
+    name: str
+    may_disappear: bool = False
+
+
 class Step(BaseModel):
     """What happens at one request."""
 
     answer: dict[str, Any] = {}
+    picks: list[Pick] | None = None  # instead of the answer
     text: str | None = None  # instead of the answer
     status: int = 200
     delay: float = 0
@@ -23,7 +33,8 @@ class Step(BaseModel):
 
 class AiControl(BaseModel):
     key: str  # of the requests this is for. With Ollama, which has no keys, the name of the model
-    steps: list[Step] = []  # one after another, and the last one again and again
+    # One after another, and the last one again and again. Without any, it passes the app's trial of a model.
+    steps: list[Step] = []
     refuses_structure: bool = False
     show_hangs: bool = False  # Ollama's /api/show
 
@@ -48,7 +59,11 @@ def add_ai(app: FastAPI) -> None:
         await asyncio.sleep(step.delay)
         if step.status != 200:
             return _error(step.status, key, f"You said: {json.dumps(body)}")  # some repeat everything
-        return json.dumps(step.answer) if step.text is None else step.text
+        if step.picks is not None:
+            return json.dumps({"areas": _pick(step.picks, _words_of(body))})
+        if step.text is None:
+            return json.dumps(step.answer if model.steps else _pass_the_trial(_words_of(body)))
+        return step.text
 
     @app.post("/ai/v1/chat/completions")
     async def openai(request: Request):
@@ -122,6 +137,30 @@ def add_ai(app: FastAPI) -> None:
     def asked(key: str) -> list[dict]:
         found = app.state.store.ai.get(key)
         return found.asked if found else []
+
+
+def _words_of(body: Any) -> str:
+    """Everything that was said, whatever kind of request it is."""
+    if isinstance(body, dict):
+        return "\n".join(_words_of(value) for value in body.values())
+    if isinstance(body, list):
+        return "\n".join(_words_of(value) for value in body)
+    return body if isinstance(body, str) else ""
+
+
+def _pick(picks: list[Pick], text: str) -> list[dict]:
+    found = []
+    for pick in picks:
+        line = next((line for line in text.split("\n") if pick.contains in line and re.match(r" *\[\d+\]", line)), None)
+        if line:
+            number = int(re.search(r"\[(\d+)\]", line)[1])
+            found.append({"part": number, "name": pick.name, "may_disappear": pick.may_disappear})
+    return found
+
+
+def _pass_the_trial(text: str) -> dict:
+    matters = "no" if "Updated at 10:06" in text else "yes"
+    return {"reason": "A trial", "matters": matters, "summary": "", "highlight": ""}
 
 
 def _error(status: int, key: str, message: str) -> JSONResponse:

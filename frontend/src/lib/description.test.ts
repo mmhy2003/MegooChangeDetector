@@ -12,3 +12,9 @@ test.each([
 ])("the new part of %s", (description, expected) => {
   expect(newPart(description)).toEqual(expected);
 });
+
+test("AI says itself what's new", () => {
+  expect(newPart("Moved from 14 Jan to 2 Feb", "2 Feb")).toEqual(["Moved from 14 Jan to ", "2 Feb", ""]);
+  expect(newPart("From 5 to 5", "5")).toEqual(["From 5 to ", "5", ""]);
+  expect(newPart("Something else", "2 Feb")).toEqual(["Something else", "", ""]);
+});

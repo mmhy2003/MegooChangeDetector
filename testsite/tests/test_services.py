@@ -1,4 +1,5 @@
 import base64
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -74,3 +75,13 @@ def test_ollama_only_has_the_models_it_was_given(client):
     asked = [client.post("/ollama/api/chat", json={"model": name}) for name in ("small", "large")]
     assert asked[0].json()["message"]["content"] == "hm"
     assert asked[1].status_code == 404
+
+
+def test_ai_points_at_a_part_of_a_page(client):
+    picks = [{"contains": "$129", "name": "Price"}, {"contains": "nowhere", "name": "x"}]
+    client.post("/control/ai", json={"key": "p", "steps": [{"picks": picks}]})
+    messages = [{"role": "user", "content": "It costs $129\n[1] main\n  [2] p: $129"}]
+    body = {"model": "m", "messages": messages}
+    answer = client.post("/ai/v1/chat/completions", json=body, headers={"Authorization": "Bearer p"}).json()
+    found = json.loads(answer["choices"][0]["message"]["content"])
+    assert found == {"areas": [{"part": 2, "name": "Price", "may_disappear": False}]}

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 type Props = {
-  title: string;
+  title: ReactNode;
   back?: string; // the page above this one
   backOnlyOnPhones?: boolean; // on wider screens, it's shown next to this one
   level?: 1 | 2;

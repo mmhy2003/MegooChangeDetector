@@ -32,6 +32,7 @@ const GROUPS: Record<string, Project[]> = {
   cloudflare: [flows(/cloudflare\.spec\.ts/)],
   changes: [flows(/changes\.spec\.ts/)],
   alerts: [flows(/alerts\.spec\.ts/)],
+  ai: [flows(/\/ai\.spec\.ts/)],
   logins: [flows(/logins\.spec\.ts/)],
   "api-down": [{ name: "api-down", testMatch: "api-down.spec.ts" }],
 };
