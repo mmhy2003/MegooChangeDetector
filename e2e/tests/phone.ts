@@ -86,6 +86,9 @@ export async function deliver(page: Page, data: string) {
   await devtools.send("ServiceWorker.enable");
   await devtools.send("ServiceWorker.deliverPushMessage", { origin: "http://localhost", registrationId: await registered, data });
   await devtools.detach();
+  // Whoever asks Chrome for the notifications in the moment in which one is being shown makes it disappear.
+  // The app never asks, but these tests do.
+  await page.waitForTimeout(300);
 }
 
 export const notifications = (page: Page) =>
