@@ -2,9 +2,28 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "@/lib/api";
 import { listenForNews } from "@/lib/news";
-import type { Preview, Suggestion } from "@/lib/types";
+import type { Preview, Step, Suggestion } from "@/lib/types";
 
 const ASK_EVERY = 3000; // in case the news doesn't arrive
+const ASK_OPEN_EVERY = 15_000; // the same, while nothing is being done
+
+/** What the user does on a page that stays open. As Action in backend/app/pages/routes.py. */
+export type Action =
+  | { do: "tap"; x: number; y: number }
+  | { do: "hide"; selector: string }
+  | { do: "scroll" }
+  | { do: "remove"; index: number }
+  | { do: "answer"; yes: boolean };
+
+/** The page while it stays open, so that the user can get it ready. */
+export type LivePage = {
+  busy: boolean;
+  error?: string;
+  open: () => void;
+  close: () => void;
+  act: (action: Action) => void;
+  setNeeded: (index: number, needed: boolean) => void;
+};
 
 /** What AI is asked to find. `find` is an area that isn't on the page any more. */
 export type Wanted = { wish: string; find?: { name: string; text: string }; ai_model_id: string | null };
@@ -57,13 +76,13 @@ export function usePreview(onSuggestion: (suggestion: Suggestion) => void, onRea
   );
 
   /** With `what`, AI looks for it as soon as the page is there. */
-  const load = useCallback(async (url: string, login: string | null = null, what?: Wanted) => {
+  const load = useCallback(async (url: string, login: string | null = null, steps: Step[] = [], what?: Wanted) => {
     setError(undefined);
     setNeedsLogin(false);
     setSearching(undefined);
     wanted.current = what;
     try {
-      setId((await api<{ id: string }>("/api/previews", { method: "POST", body: { url, login_id: login } })).id);
+      setId((await api<{ id: string }>("/api/previews", { method: "POST", body: { url, login_id: login, steps } })).id);
     } catch (problem) {
       setError(messageOf(problem));
     }
@@ -93,5 +112,59 @@ export function usePreview(onSuggestion: (suggestion: Suggestion) => void, onRea
     },
   );
 
-  return { preview, loading: id !== undefined, error, needsLogin, load, suggest, searching: searching !== undefined };
+  const live = useLivePage(preview, setPreview);
+  return { preview, loading: id !== undefined, error, needsLogin, load, suggest, searching: searching !== undefined, live };
+}
+
+function useLivePage(preview: Preview | undefined, setPreview: (preview: Preview) => void): LivePage {
+  const [asking, setAsking] = useState(false); // sent, and not in what we've got yet
+  const [error, setError] = useState<string>();
+  const id = preview?.id;
+  const isOpen = preview !== undefined && preview.live !== null;
+  const busy = asking || preview?.busy === true || preview?.live === "opening";
+
+  const newest = useRef(0); // of all questions, only the answer to the newest one counts
+  const refresh = useCallback(async () => {
+    if (!id) return;
+    const mine = ++newest.current;
+    const answer = await api<Preview>(`/api/previews/${id}`).catch(() => undefined);
+    if (!answer || mine !== newest.current) return;
+    setPreview(answer);
+    setAsking(false);
+  }, [id, setPreview]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const stop = listenForNews((news) => (news.id === id || news.kind === "everything") && void refresh());
+    const timer = setInterval(refresh, busy ? ASK_EVERY : ASK_OPEN_EVERY);
+    return () => {
+      stop();
+      clearInterval(timer);
+    };
+  }, [id, isOpen, busy, refresh]);
+
+  const send = useCallback(
+    async (path: string, method: "POST" | "PATCH", body?: object) => {
+      newest.current++; // what's on its way is from before
+      setAsking(true);
+      setError(undefined);
+      try {
+        await api(`/api/previews/${id}${path}`, { method, body });
+      } catch (problem) {
+        setError(messageOf(problem));
+      }
+      await refresh();
+    },
+    [id, refresh],
+  );
+  return {
+    busy,
+    error,
+    open: useCallback(() => void send("/live", "POST"), [send]),
+    close: useCallback(() => {
+      if (id && isOpen) void api(`/api/previews/${id}/live`, { method: "DELETE" }).then(refresh, () => {});
+    }, [id, isOpen, refresh]),
+    act: useCallback((action: Action) => void send("/actions", "POST", action), [send]),
+    setNeeded: useCallback((index: number, needed: boolean) => void send(`/steps/${index}`, "PATCH", { needed }), [send]),
+  };
 }

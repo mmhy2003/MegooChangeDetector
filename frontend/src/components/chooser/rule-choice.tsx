@@ -16,7 +16,7 @@ type Props = {
 
 /** When to tell about a part, with everything to choose from in sight. */
 export function RuleRadios({ choices, kind, value, onChange, problem, wantedRef, onEnter }: Props & { problem?: string; wantedRef: Ref<HTMLInputElement>; onEnter: () => void }) {
-  const name = useId();
+  const name = `rule${useId()}`;
   return (
     <fieldset className="grid min-w-0">
       <legend className="mb-1 font-semibold">Tell me when</legend>

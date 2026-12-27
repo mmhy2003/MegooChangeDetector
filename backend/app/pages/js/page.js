@@ -321,7 +321,8 @@
     return element.textContent.length <= half;
   }
 
-  const halfOfThePage = () => (document.body.innerText.length || Infinity) / 2;
+  // A popup can well say more than a page that is mostly pictures.
+  const halfOfThePage = () => Math.max(200, document.body.innerText.length / 2);
 
   function isInFront(element, half = halfOfThePage()) {
     for (let e = element; e && e !== document.body && e !== document.documentElement; e = above(e)) if (isLifted(e, half)) return true;

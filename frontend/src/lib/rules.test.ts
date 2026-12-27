@@ -11,6 +11,7 @@ const element = (text: string, more: Partial<PageElement> = {}): PageElement => 
   parent: null,
   kind: "text",
   label: "",
+  front: false,
   number: null,
   ...more,
 });
@@ -28,6 +29,7 @@ test("each kind of part offers its choices, in order", () => {
   expect(offered(null)).toEqual(list);
   expect(offered(element("", { kind: "picture" }))).toEqual(["it disappears or comes back"]);
   expect(offered(element("", { kind: "empty" }))).toEqual(["something appears in it"]);
+  expect(offered(element("", { kind: "frame" }))).toEqual(["it disappears or comes back"]);
   expect(choicesFor(null)).toHaveLength(10);
 });
 

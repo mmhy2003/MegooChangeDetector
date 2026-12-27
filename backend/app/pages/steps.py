@@ -150,6 +150,10 @@ async def tap(page: Page, step: Tap, wait: float, windows: list[str] | None = No
         await page.wait_for_timeout(A_MOMENT)
 
 
+async def is_there(page: Page, step: Tap) -> bool:
+    return await _find(page, step) is not None
+
+
 async def _calm(page: Page, windows: list[str] | None) -> None:
     """Waits for what the tap has set off."""
     await page.wait_for_timeout(300)

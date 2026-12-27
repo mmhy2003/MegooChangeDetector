@@ -282,13 +282,22 @@ async def test_a_session_that_cannot_be_read_asks_to_sign_in(setup):
 async def test_checks_with_one_login_run_one_at_a_time(setup, tmp_path):
     s = await setup("session-renewing", watches=6)
     busy, most, done = 0, 0, 0
+    look = s.checks._look_with_login
 
-    async def work(job):
-        nonlocal busy, most, done
+    async def visit(*args):  # not the whole job: once it's saved, the next one may begin
+        nonlocal busy, most
         busy += 1
         most = max(most, busy)
+        try:
+            return await look(*args)
+        finally:
+            busy -= 1
+
+    s.checks._look_with_login = visit
+
+    async def work(job):
+        nonlocal done
         await s.checks.run(job)
-        busy -= 1
         done += 1
 
     two = [Checker(s.sessions, s.clock, {"check": work}, tmp_path / str(i), 0.02) for i in range(2)]

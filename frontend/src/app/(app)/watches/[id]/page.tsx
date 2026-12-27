@@ -7,6 +7,7 @@ import { WatchActions } from "@/app/(app)/watches/[id]/watch-actions";
 import { SignInLink } from "@/components/login-state";
 import { PageHeader } from "@/components/page-header";
 import { ProblemPanel } from "@/components/problem-panel";
+import { Steps } from "@/components/steps";
 import { Button } from "@/components/ui/button";
 import { everyText, when } from "@/lib/dates";
 import { getTimezone, requireSignedIn, serverApi, serverApiOnce, titleOf } from "@/lib/server-api";
@@ -54,6 +55,11 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
                 </Button>
               </div>
             ))}
+            {watch.problem.code === "step_failed" && (
+              <Button asChild variant="destructive" className="mt-2">
+                <Link href={`/watches/${watch.id}/edit?ready`}>Get it ready again</Link>
+              </Button>
+            )}
             {watch.problem.code === "cloudflare_blocked" && watch.login && (
               <>
                 <p className="mb-2 text-sm">Passing the check yourself while signing in can help.</p>
@@ -79,6 +85,13 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
             <AreaText key={area.id} area={area} />
           ))}
         </dl>
+
+        {watch.steps.length > 0 && (
+          <section className="grid gap-2">
+            <h2 className="font-semibold">Before every check</h2>
+            <Steps steps={watch.steps} used={watch.steps.map((_, i) => (watch.steps_used[i] ? when(watch.steps_used[i], timezone) : null))} />
+          </section>
+        )}
 
         <div className="grid gap-1 text-sm text-muted-foreground">
           {watch.wish && (

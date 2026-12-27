@@ -33,7 +33,7 @@ from app.pages.models import Preview
 from app.pages.preview import Look, look_after, look_at
 from app.pages.script import call
 from app.pages.step import Hide, Scroll, Step, Tap
-from app.pages.steps import Hit, NoTap, at, is_risky, scroll_to_the_end, steps_from, tap
+from app.pages.steps import Hit, NoTap, at, is_risky, is_there, scroll_to_the_end, steps_from, tap
 
 log = logging.getLogger("checker")
 
@@ -254,7 +254,7 @@ class Ready:
         if urldefrag(page.url)[0] != urldefrag(before)[0]:
             question = _question("other_page", hit, url=page.url, window=False)
             return replace(same, look=after, question=question)
-        if _seen(after) == _seen(look):
+        if _seen(after) == _seen(look) and await is_there(page, hit.step):
             return replace(same, look=after, note=NOTHING_HAPPENED)
         return replace(same, steps=[*visit.steps, _as_step(hit, look, after)], look=after)
 
@@ -307,7 +307,9 @@ def _question(about: str, hit: Hit, **more) -> dict:
 
 
 def _seen(look: Look) -> list:
-    return [look.title, look.text, *((e.text, e.box, e.kind, e.label) for e in look.elements)]
+    """What's inside of web components and frames is only among the things to tap."""
+    elements = [(e.text, e.box, e.kind, e.label) for e in look.elements]
+    return [look.title, look.text, elements, look.tappable, look.covered]
 
 
 def _as_step(hit: Hit, before: Look, after: Look) -> Tap:

@@ -1,8 +1,8 @@
-import { ChevronDown, ChevronUp } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import type { Watched } from "@/components/chooser/chooser";
 import { RuleRadios } from "@/components/chooser/rule-choice";
+import { Sheet } from "@/components/chooser/sheet";
 import { FormError } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,156 +42,141 @@ export function Panel(props: Props) {
   const { preview, selected, rule, onRule, watched, again, folded, onFold } = props;
   const [problem, setProblem] = useState<string>();
   const wanted = useRef<HTMLInputElement>(null);
-  const bodyId = useId();
-  const body = useRef<HTMLDivElement>(null);
-
   // What was chosen in a list further down is described at the top, where the choices are. And after adding or
   // removing something, the button for it is gone.
-  const goesUp = useRef(false);
-  useEffect(() => {
-    if (!goesUp.current) return;
-    goesUp.current = false;
-    body.current!.scrollTop = 0;
-    const next = ["input[type=radio]:checked", "[data-save]", "[data-start]"];
-    next.map((selector) => body.current!.querySelector<HTMLElement>(selector)).find(Boolean)?.focus();
-  });
+  const [goesUp, setGoesUp] = useState(0);
+  const up = () => setGoesUp((n) => n + 1);
 
   function save() {
     const lacks = again ? null : missing(rule);
     setProblem(lacks ?? undefined);
     if (lacks) wanted.current?.focus();
     else {
-      goesUp.current = true;
+      up();
       props.onSave();
     }
   }
 
   return (
-    <section aria-label="What to watch" className="flex max-h-[62dvh] min-h-0 flex-col border-t bg-card beside:max-h-none beside:border-t-0 beside:border-l">
-      <Button type="button" variant="ghost" aria-expanded={!folded} aria-controls={bodyId} onClick={() => onFold(!folded)} className="w-full shrink-0 rounded-none beside:hidden">
-        {folded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
-        {folded ? "Show the choices" : "Show the page"}
-      </Button>
-      <div id={bodyId} ref={body} className={`grid min-h-0 content-start gap-4 overflow-y-auto p-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] beside:p-4 ${folded ? "max-beside:hidden" : ""}`}>
-        <FormError>{props.message}</FormError>
-        {again && <p className="rounded-lg bg-attention-surface px-3 py-2.5 text-sm wrap-anywhere text-attention-surface-foreground">Tap on “{again.name}” to pick it again.</p>}
-        <div className="grid gap-3">
-          <p role="status" className="text-sm font-medium wrap-anywhere empty:hidden">
-            {props.done}
-          </p>
-          <Description selected={selected} />
-          {selected && (
-            <>
-              {(props.onSmaller || props.onLarger) && (
-                <div className="grid grid-cols-2 gap-2">
-                  <Button type="button" variant="outline" disabled={!props.onSmaller} onClick={props.onSmaller}>
-                    Smaller
-                  </Button>
-                  <Button type="button" variant="outline" disabled={!props.onLarger} onClick={props.onLarger}>
-                    Larger
-                  </Button>
-                </div>
-              )}
-              {again ? (
-                <p className="text-sm wrap-anywhere">You&apos;ll hear when {sentence(again, again.kind)}, as before.</p>
-              ) : (
-                <>
-                  {selected.element && <HowItIsRead element={selected.element} rule={rule} onRule={onRule} />}
-                  <RuleRadios
-                    choices={selected.choices}
-                    kind={selected.kind}
-                    value={rule}
-                    onChange={(rule) => {
-                      setProblem(undefined);
-                      onRule(rule);
-                    }}
-                    problem={problem}
-                    wantedRef={wanted}
-                    onEnter={save}
-                  />
-                  <p role="status" className="text-sm text-muted-foreground empty:hidden">
-                    {alreadyTrue(rule, selected.element) && "That's the case already. You'll hear when it happens again."}
-                  </p>
-                </>
-              )}
-              <Button type="button" data-save disabled={props.isDouble && !again} onClick={save}>
-                {again ? "Watch this" : props.isDouble ? "Already watching" : props.saving ? "Save" : "Add"}
-              </Button>
-            </>
-          )}
-        </div>
-        {!again && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              goesUp.current = true;
-              props.onPick("page");
-            }}
-          >
-            Whole page
-          </Button>
-        )}
-        <Find
-          elements={preview.elements}
-          likely={props.likely}
-          picked={props.picked}
-          onPick={(index) => {
-            goesUp.current = true;
-            props.onPick(index);
-          }}
-        />
-        {preview.shortened && <p className="text-sm text-muted-foreground">This page is longer than shown. Use “Find on the page” for the rest.</p>}
-        {preview.text_shortened && (
-          <p className="text-sm text-muted-foreground">This page is very long. If you watch the whole page, only the first 200,000 characters are compared.</p>
-        )}
-        {!again && watched.length > 0 && (
-          <section className="grid gap-1">
-            <h2 className="font-semibold">Watching {watched.length}</h2>
-            <ul aria-label="Already chosen" className="divide-y">
-              {watched.map((area) => (
-                <li key={area.key} className="grid gap-1 py-2">
-                  <p className="text-sm font-medium wrap-anywhere" dir="auto">
-                    {area.name}
-                  </p>
-                  <p className="text-sm wrap-anywhere text-muted-foreground">{sentence(area, area.kind)}</p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      aria-label={`Change ${area.name}`}
-                      onClick={() => {
-                        goesUp.current = true;
-                        props.onChange(area);
-                      }}
-                    >
-                      Change
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      aria-label={`Remove ${area.name}`}
-                      onClick={() => {
-                        goesUp.current = true;
-                        props.onRemove(area.key);
-                      }}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
+    <Sheet label="What to watch" folded={folded} onFold={onFold} goesUp={goesUp}>
+      <FormError>{props.message}</FormError>
+      {again && <p className="rounded-lg bg-attention-surface px-3 py-2.5 text-sm wrap-anywhere text-attention-surface-foreground">Tap on “{again.name}” to pick it again.</p>}
+      <div className="grid gap-3">
+        <p role="status" className="text-sm font-medium wrap-anywhere empty:hidden">
+          {props.done}
+        </p>
+        <Description selected={selected} />
+        {selected && (
+          <>
+            {(props.onSmaller || props.onLarger) && (
+              <div className="grid grid-cols-2 gap-2">
+                <Button type="button" variant="outline" disabled={!props.onSmaller} onClick={props.onSmaller}>
+                  Smaller
+                </Button>
+                <Button type="button" variant="outline" disabled={!props.onLarger} onClick={props.onLarger}>
+                  Larger
+                </Button>
+              </div>
+            )}
+            {again ? (
+              <p className="text-sm wrap-anywhere">You&apos;ll hear when {sentence(again, again.kind)}, as before.</p>
+            ) : (
+              <>
+                {selected.element && <HowItIsRead element={selected.element} rule={rule} onRule={onRule} />}
+                <RuleRadios
+                  choices={selected.choices}
+                  kind={selected.kind}
+                  value={rule}
+                  onChange={(rule) => {
+                    setProblem(undefined);
+                    onRule(rule);
+                  }}
+                  problem={problem}
+                  wantedRef={wanted}
+                  onEnter={save}
+                />
+                <p role="status" className="text-sm text-muted-foreground empty:hidden">
+                  {alreadyTrue(rule, selected.element) && "That's the case already. You'll hear when it happens again."}
+                </p>
+              </>
+            )}
+            <Button type="button" data-save disabled={props.isDouble && !again} onClick={save}>
+              {again ? "Watch this" : props.isDouble ? "Already watching" : props.saving ? "Save" : "Add"}
+            </Button>
+          </>
         )}
       </div>
-    </section>
+      {!again && (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            up();
+            props.onPick("page");
+          }}
+        >
+          Whole page
+        </Button>
+      )}
+      <Find
+        elements={preview.elements}
+        likely={props.likely}
+        picked={props.picked}
+        onPick={(index) => {
+          up();
+          props.onPick(index);
+        }}
+      />
+      {preview.shortened && <p className="text-sm text-muted-foreground">This page is longer than shown. Use “Find on the page” for the rest.</p>}
+      {preview.text_shortened && (
+        <p className="text-sm text-muted-foreground">This page is very long. If you watch the whole page, only the first 200,000 characters are compared.</p>
+      )}
+      {!again && watched.length > 0 && (
+        <section className="grid gap-1">
+          <h2 className="font-semibold">Watching {watched.length}</h2>
+          <ul aria-label="Already chosen" className="divide-y">
+            {watched.map((area) => (
+              <li key={area.key} className="grid gap-1 py-2">
+                <p className="text-sm font-medium wrap-anywhere" dir="auto">
+                  {area.name}
+                </p>
+                <p className="text-sm wrap-anywhere text-muted-foreground">{sentence(area, area.kind)}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-label={`Change ${area.name}`}
+                    onClick={() => {
+                      up();
+                      props.onChange(area);
+                    }}
+                  >
+                    Change
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-label={`Remove ${area.name}`}
+                    onClick={() => {
+                      up();
+                      props.onRemove(area.key);
+                    }}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </Sheet>
   );
 }
 
-const WITHOUT_TEXT = { picture: "A picture without a description", list: "Several pictures", empty: "Nothing in it yet", text: "" };
+const WITHOUT_TEXT = { picture: "A picture without a description", list: "Several pictures", empty: "Nothing in it yet", frame: "A page from somewhere else", text: "" };
 
-const describe = ({ text, label, kind }: PageElement) => text.replaceAll("\n", " ") || label || WITHOUT_TEXT[kind];
+export const describe = ({ text, label, kind }: PageElement) => text.replaceAll("\n", " ") || label || WITHOUT_TEXT[kind];
 
 function Description({ selected }: { selected: Selected | null }) {
   const { kind, element } = selected ?? {};

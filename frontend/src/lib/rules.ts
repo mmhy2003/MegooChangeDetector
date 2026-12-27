@@ -3,7 +3,7 @@ import type { PageElement, Point, Rule, RuleCode } from "@/lib/types";
 
 /** When to tell about a part of a page. What each rule does is in backend/app/checks/rules.py. */
 
-export type Kind = "text" | "number" | "list" | "picture" | "empty" | "page";
+export type Kind = "text" | "number" | "list" | "picture" | "empty" | "frame" | "page";
 
 export const KINDS: Record<Kind, string> = {
   text: "Text",
@@ -11,6 +11,7 @@ export const KINDS: Record<Kind, string> = {
   list: "List",
   picture: "Picture",
   empty: "Empty place",
+  frame: "Embedded page",
   page: "Whole page",
 };
 
@@ -22,6 +23,7 @@ const CHOICES: Record<Kind, RuleCode[]> = {
   page: LIST,
   picture: ["gone"],
   empty: ["appears"],
+  frame: ["gone"], // what's inside isn't ours to read
 };
 const ALL: RuleCode[] = ["changes", "contains", "lacks", "below", "above", "gone", "added", "word", "picture", "appears"];
 

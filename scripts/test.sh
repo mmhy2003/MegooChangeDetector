@@ -51,6 +51,7 @@ e2e_tests() {
 }
 
 run_e2e_watching() { e2e_tests e2e_watching watching; }
+run_e2e_ready() { e2e_tests e2e_ready ready; }
 run_e2e_watches() { e2e_tests e2e_watches watches; }
 run_e2e_changes() { e2e_tests e2e_changes changes; }
 run_e2e_alerts() { e2e_tests e2e_alerts alerts; }
@@ -113,7 +114,7 @@ take_down() {
   esac
 }
 
-groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages checks frontend testsite ai setup backup e2e e2e_watching e2e_watches e2e_changes e2e_alerts e2e_ai e2e_screens e2e_logins e2e_cloudflare)
+groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages checks frontend testsite ai setup backup e2e e2e_watching e2e_ready e2e_watches e2e_changes e2e_alerts e2e_ai e2e_screens e2e_logins e2e_cloudflare)
 logs=$(mktemp -d)
 # Each e2e group needs five networks, and Docker has room for about 30 in all. So two at a time.
 mkfifo "$logs/.slots"; exec 9<> "$logs/.slots"; printf 'xx' >&9

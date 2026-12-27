@@ -125,6 +125,18 @@ async def test_close_a_popup_then_show_more_then_hide(screen, site):
     assert ("All of it" in texts(await again.now()), "Buy shoes" in texts(await again.now())) == (True, False)
 
 
+async def test_a_bar_in_a_web_component(screen, site):
+    """Neither the text of the page nor its list says that it's gone."""
+    bar = '<div style="position:fixed;bottom:0;width:100%;height:90px"><button>Accept</button></div>'
+    script = f"""const bar = document.querySelector('x-bar'), root = bar.attachShadow({{mode: 'open'}});
+      root.innerHTML = '{bar}'; root.querySelector('button').onclick = () => bar.remove()"""
+    await site.shows(f"<main><p>Price</p></main><x-bar></x-bar><script>{script}</script>")
+    screen = await screen().load(site.url)
+    await screen.open()
+    now = await screen.tap("Accept")
+    assert (said(now), now["note"], now["steps"][0]["needed"]) == (["Accept"], None, False)
+
+
 async def test_removing_a_step_does_the_others_again(screen, site):
     await site.shows(f"<main><p>Price</p>{MORE}{ADVERT}</main>{POPUP}")
     screen = await screen().load(site.url)
