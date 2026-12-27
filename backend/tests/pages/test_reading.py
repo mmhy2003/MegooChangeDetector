@@ -283,3 +283,59 @@ async def test_what_was_never_seen_can_not_be_called_gone(opened, site):
         targets = [Target("#x", exact=True, look=True, track=True), Target("#x", look=True, track=True)]
         exact, typed = (await read(page, targets, picture=False, wait=False)).readings
     assert (exact.unsure, typed.unsure) == (True, False)
+
+
+def orders(*rows):
+    return (
+        "<main><h1>Orders</h1><ul>" + "".join(f"<li>{row} <b>open</b></li>" for row in rows) + "</ul></main>"
+    )
+
+
+BIKE, LAMP, SOFA = "Order 1 bike EUR 90", "Order 2 lamp EUR 5", "Order 3 sofa EUR 400"
+
+
+@pytest.mark.parametrize(
+    ("then", "text"),
+    [
+        ((BIKE, LAMP, SOFA), LAMP),
+        ((BIKE, SOFA), "gone"),  # the next one has taken its place
+        ((BIKE,), "gone"),
+        ((LAMP, SOFA), LAMP),  # it has moved up
+        (("Newer chair EUR 60", BIKE, LAMP, SOFA), LAMP),
+        ((BIKE, "Order 2 lamp EUR 4", SOFA), "Order 2 lamp EUR 4"),
+        (("Newer chair EUR 60", BIKE, "Order 2 lamp EUR 4", SOFA), "unsure"),  # moved, and not quite the same
+        (("Newer chair EUR 60", BIKE, SOFA), "gone"),
+        ((BIKE, "Something else entirely", SOFA), "unsure"),
+        (("x", "y", "z"), "unsure"),
+    ],
+)
+@pytest.mark.parametrize("part", ["li", "b"])
+async def test_an_entry_of_a_list_is_followed(opened, site, then, text, part):
+    """Its place says nothing: when one is gone, the next one is there."""
+    await site.shows(orders(BIKE, LAMP, SOFA))
+    async with opened() as page:
+        found = [e for e in await pickable(page) if e.tag == part]
+        target = Target(found[1].selector, exact=True, look=True, track=True)
+        first = (await read(page, [target], picture=False, wait=False)).readings[0]
+    assert first.lost.item["text"] == f"{LAMP} open"
+    await site.shows(orders(*then))
+    async with opened() as page:
+        (reading,) = (
+            await read(page, [replace(target, lost=first.lost)], picture=False, wait=False)
+        ).readings
+    if text in ("gone", "unsure"):
+        assert (reading.text, reading.unsure) == (None, text == "unsure")
+    else:
+        assert reading.text == ("open" if part == "b" else f"{text} open")
+        assert reading.lost.item["text"] == f"{text} open"
+
+
+async def test_the_only_entry_of_a_list_can_change_completely(opened, site):
+    await site.shows("<ul><li>On hold</li></ul>")
+    async with opened() as page:
+        target = Target("ul > li:nth-of-type(1)", exact=True, track=True)
+        lost = (await read(page, [target], picture=False, wait=False)).readings[0].lost
+    await site.shows("<ul><li>Delivered</li></ul>")
+    async with opened() as page:
+        (reading,) = (await read(page, [replace(target, lost=lost)], picture=False, wait=False)).readings
+    assert reading.text == "Delivered"

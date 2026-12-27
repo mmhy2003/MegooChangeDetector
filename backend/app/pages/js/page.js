@@ -120,18 +120,59 @@
     for (let e = element.parentElement; e && e !== document.body && e !== document.documentElement && around.length < 5; e = e.parentElement) {
       around.push(selectorFor(e));
     }
-    const text = squash(textOf(element)).slice(0, LONGEST_REMEMBERED).toWellFormed();
-    return { tag: element.localName, text, pictures: picturesIn(element), around };
+    return { tag: element.localName, text: wordsOf(element), pictures: picturesIn(element), around, item: entryOf(element) };
+  }
+
+  const wordsOf = (element) => squash(textOf(element)).slice(0, LONGEST_REMEMBERED).toWellFormed();
+
+  // Entries of a list move up when one before them is gone, so their place says nothing about them.
+
+  const ENTRIES = "li, tr, dt, dd";
+  const MOST_ENTRIES = 500;
+
+  /** What to know an entry by, and which other ones there are. */
+  function entryOf(element) {
+    const entry = element.closest(ENTRIES);
+    if (!entry) return null;
+    const others = [...entry.parentElement.children].filter((e) => e !== entry && e.localName === entry.localName);
+    return {
+      tag: entry.localName,
+      text: wordsOf(entry),
+      place: element === entry ? null : [...entry.getElementsByTagName(element.localName)].indexOf(element),
+      others: others.slice(0, MOST_ENTRIES).map((e) => hash(wordsOf(e))),
+    };
+  }
+
+  /** Whether half of the words are the same. */
+  function isAlike(one, other) {
+    const [a, b] = [one, other].map((text) => new Set(text.toLowerCase().split(" ")));
+    return [...a].filter((word) => b.has(word)).length >= Math.max(a.size, b.size) / 2;
+  }
+
+  /** The same entry as the last time, wherever it is now. Or "gone", or "unsure". `element` is what's at its place. */
+  function follow(element, { tag, item: { tag: entryTag, text, place, others } }) {
+    const here = element?.closest(entryTag);
+    if (here && wordsOf(here) === text) return element;
+    const all = here ? [...here.parentElement.children].filter((e) => e.localName === entryTag) : [...document.getElementsByTagName(entryTag)];
+    const moved = all.find((e) => wordsOf(e) === text);
+    if (moved) return (place === null ? moved : moved.getElementsByTagName(tag)[place]) ?? "unsure";
+    if (here && others.length === 0) return element;
+    const known = new Set(others);
+    const isNew = (e) => !known.has(hash(wordsOf(e)));
+    if (all.some((e) => e !== here && isNew(e) && isAlike(wordsOf(e), text))) return "unsure"; // moved, and not quite the same
+    if (here && isNew(here)) return isAlike(wordsOf(here), text) ? element : "unsure";
+    return "gone";
   }
 
   /** Whether something that isn't found could still be on the page. */
-  function couldBeSomewhere({ tag, text, pictures, around }) {
+  function couldBeSomewhere({ tag, text, pictures, around, item }) {
     const isIt = (e) => {
       if (!isVisible(e)) return false;
-      if (text) return squash(textOf(e)).slice(0, LONGEST_REMEMBERED).toWellFormed() === text;
+      if (text) return wordsOf(e) === text;
       return pictures.length > 0 && picturesIn(e)[0] === pictures[0];
     };
-    if ([...document.getElementsByTagName(tag)].some(isIt)) return true;
+    // Entries have been looked for already, and the same words can be in each of them.
+    if (!item && [...document.getElementsByTagName(tag)].some(isIt)) return true;
     // If what was around it is gone as well, the page has been rebuilt.
     return around.filter((selector) => matches(selector).length === 1).length < around.length / 2;
   }
@@ -143,8 +184,14 @@
   function read({ targets, longest }) {
     return targets.map(({ selector, exact, look, track, lost }) => {
       const found = matches(selector);
-      const element = exact && found.length !== 1 ? null : (found.find(isVisible) ?? found[0]);
-      if (!element) return { box: null, unsure: exact && track && (found.length > 1 || !lost || couldBeSomewhere(lost)) };
+      let element = exact && found.length !== 1 ? null : (found.find(isVisible) ?? found[0]);
+      let unsure = exact && track && !element && (found.length > 1 || !lost);
+      if (exact && track && !unsure && lost?.item) {
+        const followed = follow(element, lost);
+        unsure = followed === "unsure";
+        element = typeof followed === "string" ? null : followed;
+      }
+      if (!element) return { box: null, unsure: unsure || Boolean(exact && track && couldBeSomewhere(lost)) };
       const text = textOf(element);
       return {
         text: text.slice(0, longest * 2),

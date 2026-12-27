@@ -251,4 +251,25 @@ test("something new in a list is told without what was there before", async ({ p
   await page.goto("/");
   await entry(page, "New in Flats: “Harbour 3”").click();
   await expect(page.getByRole("heading", { name: "New in Flats: “Harbour 3”" })).toBeVisible();
+  await expect(page.getByRole("term").filter({ hasText: "New" })).toBeVisible();
+  await expect(page.getByRole("term").filter({ hasText: "Before" })).toHaveCount(0);
+});
+
+test("a picture that is gone is shown in the pictures of the page", async ({ page }) => {
+  const site = new WatchedPage();
+  const shop = (photo: string) => `<title>Shop</title><main><h1>Shop</h1>${photo}<p>Open</p></main>`;
+  await site.shows(shop('<img src="/picture/shoe" width="200" height="200">'));
+  const id = await addWatch(page, site, { areas: [{ name: "Photo", selector: "img", rule: "gone" }] });
+  await page.goto(`/watches/${id}`);
+  await expect(page.getByRole("definition").filter({ hasText: /^There$/ })).toBeVisible();
+  await site.shows(shop(""));
+  await check(page, id);
+  await page.goto("/");
+  await entry(page, "Photo is gone").click();
+  await expect(page.getByRole("heading", { name: "Photo is gone" })).toBeVisible();
+  await expect(page.getByText("Nothing", { exact: true })).toHaveCount(0);
+  await page.getByText("Before", { exact: true }).click();
+  await expect(page.getByRole("img", { name: "The page before the change" })).toBeVisible();
+  await page.goto("/watches");
+  await expect(page.getByRole("link", { name: /Order 4821.*Photo is gone/s })).toBeVisible();
 });

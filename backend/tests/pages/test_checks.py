@@ -595,3 +595,20 @@ async def test_watches_from_before_there_were_rules_go_on(watch, site, sessions)
     await site.shows(order("2 February"))
     await watch.check()
     assert await watch.changes() == [[("Date", "14 January", "2 February")]]
+
+
+async def test_an_entry_that_is_taken_off_a_list(watch, site, db):
+    await site.shows(inside(flats("Mill Lane 12", "Harbour 3", "Park Road 9")))
+    await watch.start(areas=[area("gone", selector="#x > ul > li:nth-of-type(2)")])
+    await watch.check()
+    await site.shows(inside(flats("New Street 1", "Mill Lane 12", "Harbour 3", "Park Road 9")))
+    now = await watch.check()
+    assert (now.problem, now.areas[0].now) == (None, "There: Harbour 3")
+    await site.shows(inside(flats("New Street 1", "Mill Lane 12", "Park Road 9")))
+    now = await watch.check()
+    assert (now.problem, now.areas[0].now) == (None, "Not there")
+    await watch.check()
+    await site.shows(inside(flats("Harbour 3", "New Street 1", "Mill Lane 12", "Park Road 9")))
+    await watch.check()
+    found = await db.scalars(select(Change.description).order_by(Change.found_at))
+    assert found.all() == ["It is gone", "It is back"]

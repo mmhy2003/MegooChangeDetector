@@ -80,6 +80,7 @@ async def read(id: UUID, db: Db) -> ChangeOut:
             TextOut(
                 area_id=text.area_id,
                 name=text.name,
+                only_new=text.said is not None and not text.before,
                 parts=[PartOut.of(part) for part in difference(text.before, text.after)],
             )
             for text in change.texts

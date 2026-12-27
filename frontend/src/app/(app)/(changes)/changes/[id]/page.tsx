@@ -45,7 +45,7 @@ export default async function ChangePage({ params }: PageProps<"/changes/[id]">)
           )}
         </p>
         {change.texts.map((text, i) => (
-          <Difference key={i} name={text.name} parts={text.parts} />
+          <Difference key={i} name={text.name} parts={text.parts} onlyNew={text.only_new} />
         ))}
         <Decision key={change.id} change={change} />
         <ChangePictures before={change.before_picture} after={change.after_picture} areas={areas} />

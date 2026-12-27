@@ -125,6 +125,7 @@ async def test_one_change(signed_in, add, db, clock, watch):
         {
             "area_id": str(watch.areas[0].id),
             "name": "Date",
+            "only_new": False,
             "parts": [
                 {"kind": "removed", "text": "14 January"},
                 {"kind": "added", "text": "2 February"},
@@ -203,3 +204,12 @@ async def test_the_list_of_watches_knows_the_last_change(signed_in, add, watch, 
         "after": "2 February",
     }
     assert (await signed_in.get(f"/api/watches/{watch.id}")).json()["last_change"] == last
+
+
+@pytest.mark.parametrize(
+    ("before", "said", "only_new"), [("", "New in Flats: “b”", True), ("", None, False), ("a", "x", False)]
+)
+async def test_whether_there_is_something_to_compare_with(signed_in, add, before, said, only_new):
+    change = await add(before, "b", said=said)
+    (text,) = (await signed_in.get(f"/api/changes/{change.id}")).json()["texts"]
+    assert text["only_new"] is only_new

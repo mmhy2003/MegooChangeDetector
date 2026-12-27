@@ -113,7 +113,7 @@ export type Change = ChangeListed & {
   feedback: "not_useful" | "should_have_told" | null;
   can_correct: boolean;
   url: string;
-  texts: { area_id: string | null; name: string; parts: Part[] }[];
+  texts: { area_id: string | null; name: string; only_new: boolean; parts: Part[] }[];
   before_picture: ChangePicture | null;
   after_picture: ChangePicture | null;
 };

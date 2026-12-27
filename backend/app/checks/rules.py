@@ -144,7 +144,7 @@ def _presence(name: str, before: str, known: Known | None, reading: Reading) -> 
 def lost_of(known: Known | None) -> Lost | None:
     """What it was when it was last seen."""
     lost = known and known.get("lost")
-    return lost and Lost(lost["tag"], lost["text"], tuple(lost["pictures"]), tuple(lost["around"]))
+    return lost and Lost(**lost | {name: tuple(lost[name]) for name in ("pictures", "around")})
 
 
 # Lists

@@ -45,6 +45,7 @@ class PartOut(BaseModel):
 class TextOut(BaseModel):
     area_id: UUID | None
     name: str
+    only_new: bool  # there's nothing to compare it with, such as for a new entry of a list
     parts: list[PartOut]
 
 

@@ -33,6 +33,7 @@ class Lost:
     text: str
     pictures: tuple[str, ...]
     around: tuple[str, ...]  # selectors of what was around it
+    item: dict | None = None  # the entry of a list that it's in, see page.js
 
 
 @dataclass(frozen=True)
@@ -129,7 +130,9 @@ def _understand(found: list[dict]) -> tuple[list[Reading], bool]:
         shortened |= part["long"] or len(text) > LONGEST_TEXT
         lost = part["lost"]
         if lost:
-            lost = Lost(lost["tag"], lost["text"], tuple(lost["pictures"]), tuple(lost["around"]))
+            lost = Lost(
+                lost["tag"], lost["text"], tuple(lost["pictures"]), tuple(lost["around"]), lost["item"]
+            )
         pictures = tuple(normal(name) for name in part["pictures"])
         readings.append(
             Reading(text[:LONGEST_TEXT], tuple(part["box"]), part["seen"], pictures, lost=lost or None)
