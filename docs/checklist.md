@@ -71,6 +71,13 @@ Some sites never let the app in. That's expected, and the watch says so.
 - [ ] A page with pictures: they can be seen, also far down, and be selected.
 - [ ] A button or a notice that comes and goes: "it disappears or comes back".
 
+And getting pages ready:
+
+- [ ] A page with a cookie banner, and one with a popup: close them under **Get it ready**. After a few checks, the watch has neither a problem nor a false change.
+- [ ] A page with "Show more", or one that loads more while you scroll. The whole list is there.
+- [ ] An advert or something else that changes all the time: hide it.
+- [ ] A page behind your login: get it ready, and see a day later that you're still signed in.
+
 If the app can't find a part again although it's still there, write down what kind of page it is.
 
 ## 9. Reading and listening

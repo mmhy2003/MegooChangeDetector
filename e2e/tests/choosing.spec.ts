@@ -13,7 +13,7 @@ const shop = (price = "€50.00", more = "") => `<title>Trail shoe</title><body 
   <p id="old">€1.299</p><ul id="colours"><li>Red</li><li>Green</li></ul>
   <div id="slots" style="height:90px">${more}</div><p>Free delivery</p></main>`;
 
-const choices = (page: Page) => chooser(page).getByRole("radio").evaluateAll((radios) => radios.map((radio) => radio.closest("label")!.textContent));
+const choices = (page: Page) => chooser(page).getByRole("group", { name: "Tell me when" }).getByRole("radio").evaluateAll((radios) => radios.map((radio) => radio.closest("label")!.textContent));
 const chosen = (page: Page) => chooser(page).getByRole("list", { name: "Already chosen" }).getByRole("listitem");
 
 async function open(page: Page, html = shop()): Promise<WatchedPage> {

@@ -134,6 +134,8 @@ Schedule, tags, alert channels and AI options sit in a closed "More options" sec
 
 **Tell me when**, for each area: its text changes, it contains or no longer contains a word, its number falls below or rises above a value, it disappears or comes back, something new is added to it, a word or a picture appears in it. The app offers what fits. Details are in the [design](superpowers/specs/2026-12-27-choose-what-to-watch-design.md).
 
+**Getting the page ready** (since milestone 10): the user closes popups, taps, scrolls and hides parts on a page that stays open for them, and the app writes down each step. Details are in the [design](superpowers/specs/2026-12-27-choose-what-to-watch-design.md).
+
 **Areas that come and go:** for something like an "On hold" banner, the area can be marked "may disappear". AI sets this when it fits, and the user can change it **(proposed)**.
 
 **What matters to you**, in the user's own words, is optional. AI uses it for areas where the text changes or something new appears. Left empty, the user hears about all of that.
@@ -152,6 +154,8 @@ Schedule, tags, alert channels and AI options sit in a closed "More options" sec
 - **Quick fetch** loads only the page's HTML, without scripts, styles or images **(proposed)**. **Browser** loads the page completely. Both use Chromium, so they can't disagree about how the text reads. The default is **Automatic**: at setup the app tries both and uses quick fetch only if it finds the same area values **(proposed)**.
 - A watch with a login always uses the browser.
 - If a quick fetch stops finding an area or meets a Cloudflare challenge, the check is repeated in the browser **(proposed)**.
+
+**Getting the page ready.** A watch can have up to 20 steps that are done before its areas are read: tapping, scrolling to the end, and hiding a part. A tap is only done if it's certain that it's the same thing. A step that has to work and doesn't is the problem **Can't tap**, and never a change. A tap that the user was asked about is done at most once in a check.
 
 **Deciding what happened.** Steps 1 to 3 are about the whole page, and the first match ends the check. Steps 4 to 6 are done for each area separately, so a missing area never hides a change in another one **(proposed)**.
 
@@ -416,6 +420,7 @@ The repo includes a small **test site (proposed)** with a sign-in page, sessions
 9. Killing the browser or checker during a check leaves the app usable, and the check is retried.
 10. Every screen works at 280, 344, 390, 720 and 1280 px without sideways scrolling.
 11. Each rule alerts when its condition becomes true and stays quiet at a near miss. Watches from before there were rules go on unchanged.
+12. A popup that comes late, only sometimes, in a frame or in a web component is closed and never causes a change. If something else is in the place of a button, it isn't tapped.
 
 Checked by hand before release, see [the checklist](checklist.md):
 

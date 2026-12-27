@@ -36,6 +36,7 @@ class Look:
 
     title: str
     text: str  # all of it
+    whole: tuple[int, int]  # how much text there was, and how tall it was, before scrolling for the picture
     picture: bytes
     size: tuple[int, int]
     shortened: bool  # the page is longer than its picture
@@ -147,7 +148,7 @@ class Previews:
             preview.needs_login = login is None and result.needs_login
 
 
-async def look_after(page: Page, steps: Sequence[Step]) -> Look:
+async def look_after(page: Page, steps: Sequence[Step], *, scroll: bool = True) -> Look:
     """Gets the page ready and looks at it. If a step fails, the user sees what's there instead."""
     problem = None
     try:
@@ -156,20 +157,22 @@ async def look_after(page: Page, steps: Sequence[Step]) -> Look:
         if error.code != "step_failed":
             raise
         problem = error.detail
-    return replace(await look_at(page, steps), step_problem=problem)
+    return replace(await look_at(page, steps, scroll=scroll), step_problem=problem)
 
 
-async def look_at(page: Page, steps: Sequence[Step]) -> Look:
+async def look_at(page: Page, steps: Sequence[Step], *, scroll: bool = True, wait: bool = True) -> Look:
+    """`scroll`: for a picture with all its images. `wait`: until the page has finished changing."""
     hidden = hide(steps)
-    snapshot = await read(page, [None], picture=False, hide=hidden)
+    snapshot = await read(page, [None], picture=False, wait=wait, hide=hidden)
     needs_login = await page.locator("input[type=password]:visible").count() > 0
     # Before the picture, for which the page is scrolled. What only appears then isn't there in a check.
     found = await find(page, hidden)
-    in_front, things = await covered(page), await tappable(page)
-    picture, size = await photograph(page, TALLEST)
+    in_front, things, whole = await covered(page), await tappable(page), await size_of(page)
+    picture, size = await photograph(page, TALLEST, scroll=scroll)
     return Look(
         title=snapshot.title,
         text=snapshot.readings[0].text or "",
+        whole=whole,
         picture=picture,
         size=size,
         shortened=await page.evaluate("document.documentElement.scrollHeight") > size[1],
@@ -180,3 +183,9 @@ async def look_at(page: Page, steps: Sequence[Step]) -> Look:
         covered=in_front,
         tappable=things,
     )
+
+
+async def size_of(page: Page) -> tuple[int, int]:
+    """How much text there is, and how tall the page is."""
+    what = "[document.body.innerText.length, document.documentElement.scrollHeight]"
+    return tuple(await page.evaluate(what))

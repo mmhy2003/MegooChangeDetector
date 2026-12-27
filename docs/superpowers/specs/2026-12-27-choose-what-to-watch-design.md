@@ -34,6 +34,7 @@ How the user sees and uses the page:
 | | What it's like | Trade-off |
 |---|---|---|
 | **1. Live for getting ready, a picture for choosing** (picked, **my call**) | "Get it ready" shows a live page, built on the login browser. "Choose" takes a picture of that page and a list of everything on it, as the app does today | Choosing is instant, also on a slow phone. Two modes to explain |
+| **Built in milestone 10** | The page stays open, but the screen shows a new picture of the whole page after each action, in 1 to 3 seconds, instead of a moving one | The same zoom and gestures on both sides, and it works on a slow connection. Agreed with the product owner on 28 December 2026 |
 | **2. Live all the time** | One mode, the outline follows the finger | Every outline has to travel to the server and back. A long page can't be seen as a whole |
 | **3. Pictures only** | Each tap loads the page again and shows a new picture | The least to build, but every tap takes seconds, and popups that come and go are hard to catch |
 

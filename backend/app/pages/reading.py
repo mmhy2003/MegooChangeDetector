@@ -173,11 +173,13 @@ def _seen(part: dict) -> tuple | None:
     return part["box"] and (part["text"], part["seen"], part["pictures"])
 
 
-async def photograph(page: Page, tallest: int) -> tuple[bytes, tuple[int, int]]:
-    """A picture of the page from its top, in the layout that it has in a window of the usual size."""
-    # Many images are only loaded when they come into view.
+async def photograph(page: Page, tallest: int, *, scroll: bool = True) -> tuple[bytes, tuple[int, int]]:
+    """A picture of the page from its top, in the layout that it has in a window of the usual size.
+
+    `scroll`: goes through the page first, because many images are only loaded when they come into view.
+    """
     start, y = time.monotonic(), 0
-    while y < min(tallest, await _height(page)) and time.monotonic() - start < LONGEST_SCROLLING:
+    while scroll and y < min(tallest, await _height(page)) and time.monotonic() - start < LONGEST_SCROLLING:
         await page.evaluate("y => scrollTo({ top: y, behavior: 'instant' })", y)
         await page.wait_for_timeout(100)
         y += HEIGHT

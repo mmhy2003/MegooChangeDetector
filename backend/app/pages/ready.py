@@ -30,7 +30,7 @@ from app.logins.visits import Access, SignedOut, access, keep
 from app.pages.browser import Chrome
 from app.pages.loading import LIMIT, PageError, explain_error, go, runs_scripts
 from app.pages.models import Preview
-from app.pages.preview import Look, look_after, look_at
+from app.pages.preview import Look, look_after, look_at, size_of
 from app.pages.script import call
 from app.pages.step import Hide, Scroll, Step, Tap
 from app.pages.steps import Hit, NoTap, at, is_risky, is_there, scroll_to_the_end, steps_from, tap
@@ -41,6 +41,8 @@ IDLE = 300  # seconds without an action
 LOOK_EVERY = 0.3
 OPENED_WITHIN = 180  # with everything that Cloudflare and a login may need
 DONE_WITHIN = 90
+LATE = (2, 5)  # seconds after an action, when the page is looked at once more if it has changed
+GROWN = 200  # characters or pixels that scrolling has added
 MOST_STEPS = 20
 
 NO_TAP = {
@@ -125,7 +127,7 @@ class Ready:
         try:
             async with asyncio.timeout(OPENED_WITHIN) as opening, self._open(browser, visit) as page:
                 self.page = page
-                look = await look_after(page, visit.steps)
+                look = await self._look_first(page, visit)
                 note = None if runs_scripts(page) else NO_SCRIPTS
                 if not await self._save(job, visit, _Done(visit.steps, visit.url, look, note), page):
                     return None
@@ -133,6 +135,17 @@ class Ready:
                 return await self._answer(job, visit, page, look)
         except TimeoutError:
             raise PageError("too_slow") from None
+
+    async def _look_first(self, page: Page, visit: "_Visit") -> Look:
+        """A picture with all images needs scrolling. But if that loads more of the page, the user would see
+        what a check doesn't. Then the page is opened once more, and never scrolled without being asked."""
+        look = await look_after(page, visit.steps)
+        before, now = look.whole, await size_of(page)
+        if now[0] - before[0] <= GROWN and now[1] - before[1] <= GROWN:
+            return look
+        visit.scrolls = False
+        await self._go(page, visit)
+        return await look_after(page, visit.steps, scroll=False)
 
     @asynccontextmanager
     async def _open(self, browser: Browser, visit: "_Visit") -> AsyncIterator[Page]:
@@ -174,7 +187,7 @@ class Ready:
             raise PageError("login_unclear")
 
     async def _answer(self, job: Job, visit: "_Visit", page: Page, look: Look) -> str | None:
-        since = time.monotonic()
+        since, late, size = time.monotonic(), list(LATE), await size_of(page)
         while True:
             await asyncio.sleep(self._look_every)
             async with self._sessions() as db:
@@ -186,6 +199,13 @@ class Ready:
             if row.number == row.answered:
                 if time.monotonic() - since > self._idle:
                     return CLOSED_IDLE
+                if late and time.monotonic() - since > late[0]:
+                    late.pop(0)
+                    with suppress(PlaywrightError):
+                        if (now := await size_of(page)) != size:
+                            steps = steps_from(row.steps)
+                            look, size = await look_at(page, steps, scroll=False, wait=False), now
+                            await self._show(job, look, row.number)
                 continue
             visit.steps, visit.url = steps_from(row.steps), row.url  # what has to be there can have changed
             try:
@@ -194,7 +214,7 @@ class Ready:
                     if visit.login and same_page(page.url, visit.login.sign_in_url):
                         await self._make_sure(page, visit)
                         await self._go(page, visit)
-                        done = replace(done, look=await look_after(page, done.steps))
+                        done = replace(done, look=await look_after(page, done.steps, scroll=visit.scrolls))
             except TimeoutError:
                 done = _Done(visit.steps, visit.url, note=TOO_SLOW)
             except PageError as error:
@@ -208,7 +228,7 @@ class Ready:
             look = done.look or look
             if not await self._save(job, visit, done, page):
                 return None
-            since = time.monotonic()
+            since, late, size = time.monotonic(), list(LATE), await size_of(page)
 
     # Actions
 
@@ -220,7 +240,7 @@ class Ready:
         if kind == "remove":
             left = [step for i, step in enumerate(steps) if i != asked["index"]]
             await self._go(page, visit)
-            return _Done(left, visit.url, await look_after(page, left))
+            return _Done(left, visit.url, await look_after(page, left, scroll=visit.scrolls))
         if len(steps) >= MOST_STEPS:
             return replace(same, note=TOO_MANY)
         if kind == "hide":
@@ -241,7 +261,11 @@ class Ready:
         return await self._tap(visit, page, look, hit)
 
     async def _after(self, steps: list[Step], visit: "_Visit", page: Page) -> _Done:
-        return _Done(steps, visit.url, await look_at(page, steps))
+        return _Done(steps, visit.url, await self._look(page, visit, steps))
+
+    async def _look(self, page: Page, visit: "_Visit", steps: list[Step]) -> Look:
+        """After an action, which has waited for the page already."""
+        return await look_at(page, steps, scroll=visit.scrolls, wait=False)
 
     async def _tap(self, visit: "_Visit", page: Page, look: Look, hit: Hit) -> _Done:
         before, windows = page.url, []
@@ -250,7 +274,7 @@ class Ready:
             return replace(same, note=NO_TAP["unreachable"])
         if windows:
             return replace(same, question=_question("other_page", hit, url=windows[0], window=True))
-        after = await look_at(page, visit.steps)
+        after = await self._look(page, visit, visit.steps)
         if urldefrag(page.url)[0] != urldefrag(before)[0]:
             question = _question("other_page", hit, url=page.url, window=False)
             return replace(same, look=after, question=question)
@@ -274,6 +298,14 @@ class Ready:
         return replace(same, steps=[*visit.steps, hit.step])
 
     # Saving
+
+    async def _show(self, job: Job, look: Look, number: int) -> None:
+        """The same page a little later. Everything else in the row can have changed meanwhile."""
+        async with self._sessions.begin() as db:
+            row = await db.get(Preview, job.subject, with_for_update=True, populate_existing=True)
+            if row and row.number == number and await queue.is_ours(db, job):
+                await look.save(db, row, self._clock())
+                await tell(db, "preview", row.id)
 
     async def _save(self, job: Job, visit: "_Visit", done: _Done, page: Page) -> bool:
         """False if nobody needs it any more."""
@@ -300,6 +332,7 @@ class _Visit:
     def __init__(self, url: str, steps: list[Step], login: Access | None):
         self.url, self.steps, self.login = url, steps, login
         self.session: Session | None = login and login.session
+        self.scrolls = True  # for pictures
 
 
 def _question(about: str, hit: Hit, **more) -> dict:

@@ -1,6 +1,7 @@
 """Getting a page ready: the API as the screen uses it, the job in the checker, and the real browser."""
 
 import asyncio
+import time
 
 import pytest
 from sqlalchemy import select, update
@@ -329,6 +330,60 @@ async def test_a_page_that_never_finishes_loading_after_a_tap(screen, site):
     screen = await screen().load(site.url)
     await screen.open()
     assert said(await screen.tap("Go")) == ["Go"]
+
+
+async def test_a_page_that_is_never_quiet_does_not_slow_down_every_tap(screen, site):
+    """Adverts and counters ask for something all the time."""
+    noise = "<script>setInterval(() => fetch('/count/noise'), 100)</script>"
+    await site.shows(f"<main><p>x</p>{MORE}{ADVERT}</main>{noise}")
+    screen = await screen().load(site.url)
+    await screen.open()
+    start = time.monotonic()
+    await screen.tap("More")
+    await screen.act("hide", selector="div.ad-slot")
+    assert time.monotonic() - start < 14
+
+
+async def test_what_comes_a_little_later_is_shown_too(screen, site):
+    later = "setTimeout(() => document.querySelector('main').append('Late news'), 4500)"
+    await site.shows(f'<main><p id="p">x</p><button onclick="p.textContent = 1; {later}">Go</button></main>')
+    screen = await screen().load(site.url)
+    await screen.open()
+    first = await screen.tap("Go")
+    assert not any("Late news" in text for text in texts(first))
+    assert (await screen.client.patch(f"{screen.at}/steps/0", json={"needed": False})).status_code == 204
+    now = await screen.until(lambda now: any("Late news" in text for text in texts(now)))
+    assert (said(now), now["steps"][0]["needed"], now["live"]) == (["Go"], False, "open")
+
+
+async def test_what_only_scrolling_loads_is_not_there_before_that_step(screen, site):
+    """Taking a picture scrolls as well, but a check doesn't."""
+    more = "if (n < 2) { n++; box.insertAdjacentHTML('beforeend', `<p style=height:900px>part ${n}</p>`) }"
+    script = f"<script>let n = 0; onscroll = () => {{ {more} }}</script>"
+    button = "<button onclick=\"this.outerHTML = '<p>Opened</p>'\">Open</button>"
+    await site.shows(f'<main id="box">{button}<p style="height:1500px">start</p></main>{script}')
+    screen = await screen().load(site.url)
+    assert "part 1" not in texts(await screen.open())
+    now = await screen.tap("Open")
+    assert "Opened" in texts(now) and "part 1" not in texts(now)
+    now = await screen.act("scroll")
+    assert {"part 1", "part 2"} <= set(texts(now))
+
+
+async def test_a_popup_that_loads_the_page_again(screen, site):
+    """Many cookie bars do that. The page is another one afterwards, at the same address."""
+    accept = "document.cookie = 'ok=1'; location.reload()"
+    bar = f'<div class="bar" style="position:fixed;bottom:0"><button onclick="{accept}">Accept</button></div>'
+    script = "<script>if (document.cookie.includes('ok')) document.querySelector('.bar').remove()</script>"
+    await site.shows(f"<main><p>Price</p>{MORE}</main>{bar}{script}")
+    screen = await screen().load(site.url)
+    await screen.open()
+    now = await screen.tap("Accept")
+    assert (said(now), now["question"], now["note"]) == (["Accept"], None, None)
+    now = await screen.tap("More")
+    assert "All of it" in texts(now)
+    again = await screen.load(site.url, steps=now["steps"])
+    assert "All of it" in texts(await again.now())
 
 
 async def test_nothing_that_was_tapped_is_in_a_log(screen, site, caplog):
