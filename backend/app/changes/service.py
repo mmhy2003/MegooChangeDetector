@@ -112,6 +112,7 @@ class Latest(NamedTuple):
     change: Change
     before: str  # the start of the first text that changed
     after: str
+    said: str | None
 
 
 async def latest(db: AsyncSession, watches: Collection[UUID]) -> dict[UUID, Latest]:
@@ -122,6 +123,6 @@ async def latest(db: AsyncSession, watches: Collection[UUID]) -> dict[UUID, Late
         .ext(distinct_on(Change.watch_id))
         .order_by(Change.watch_id, Change.found_at.desc(), Change.id.desc())
     )
-    starts = (func.left(ChangedText.before, START), func.left(ChangedText.after, START))
+    starts = (func.left(ChangedText.before, START), func.left(ChangedText.after, START), ChangedText.said)
     query = select(Change, *starts).join(ChangedText).where(Change.id.in_(last), ChangedText.position == 0)
     return {row[0].watch_id: Latest(*row) for row in await db.execute(query)}

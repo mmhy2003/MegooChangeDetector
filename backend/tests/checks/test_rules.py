@@ -1,0 +1,286 @@
+"""What each rule makes of one reading after another."""
+
+import pytest
+
+from app.checks.rules import Rule, judge, now
+from app.pages.reading import Lost, Reading
+
+MISSING = Reading(None, None, seen=False)
+UNSURE = Reading(None, None, seen=False, unsure=True)
+RULES = {
+    "changes": None,
+    "contains": "sale",
+    "lacks": "sale",
+    "below": "45",
+    "above": "45",
+    "gone": None,
+    "added": None,
+    "word": "sale",
+    "picture": None,
+    "appears": None,
+}
+
+
+def there(text="", *pictures):
+    lost = Lost("p", text, pictures, ())
+    return Reading(text, (0, 0, 10, 10), bool(text or pictures), pictures, lost=lost)
+
+
+def outcomes(code, *readings, wanted=None, point=None, name="Price"):
+    """What is told after each of these readings."""
+    rule, text, known, result = Rule(code, wanted or RULES[code], point), None, None, []
+    for reading in readings:
+        reading = there(reading) if isinstance(reading, str) else reading
+        verdict = judge(rule, name, text, known, reading)
+        result.append(verdict.outcome)
+        text, known = reading.text or "", verdict.known
+    return result
+
+
+def told(code, *readings, **options):
+    """yes or ai with the sentence, no with the reason, or None."""
+
+    def short(outcome):
+        if outcome is None:
+            return None
+        return outcome.decides, outcome.reason or outcome.said or f"{outcome.before} → {outcome.after}"
+
+    return [short(outcome) for outcome in outcomes(code, *readings, **options)]
+
+
+# Numbers
+
+
+def test_below_45():
+    assert told("below", "€50.00", "€44.00", "€43.00", "€46.00", "€44.00") == [
+        None,
+        ("yes", "Price: €50.00 → €44.00, below 45"),
+        ("no", "€43.00 was below 45 already"),
+        ("no", "€46.00 isn't below 45"),
+        ("yes", "Price: €46.00 → €44.00, below 45"),
+    ]
+
+
+def test_above_and_exactly_there():
+    assert told("above", "40", "45", "45.01", "46") == [
+        None,
+        ("no", "45 isn't above 45"),
+        ("yes", "Price: 45 → 45.01, above 45"),
+        ("no", "46 was above 45 already"),
+    ]
+
+
+def test_a_price_that_is_sold_out_for_a_while():
+    assert told("below", "€50", "Sold out", "Sold out!", "€44") == [
+        None,
+        ("yes", "Price has no number any more: “Sold out”"),
+        None,
+        ("yes", "Price: €50 → €44, below 45"),
+    ]
+
+
+def test_a_price_next_to_the_old_one():
+    now_reduced = "€39.00 €49.00"
+    assert told("below", "€49.00", now_reduced, now_reduced) == [
+        None,
+        ("yes", "Price has several numbers now: “€39.00 €49.00”"),
+        None,
+    ]
+
+
+def test_the_same_number_in_other_words():
+    assert told("below", "€49.00", "€49.00 incl. VAT", "49 €") == [None] * 3
+
+
+def test_a_number_that_was_not_there_at_first():
+    assert told("below", "Soon", "€40", "€39") == [
+        None,
+        ("yes", "Price: €40, below 45"),
+        ("no", "€39 was below 45 already"),
+    ]
+    assert told("below", "Soon", "€50") == [None, ("no", "€50 isn't below 45")]
+
+
+def test_a_price_that_is_away_for_a_while():
+    assert told("below", "€50", MISSING, "€50") == [None] * 3  # it may disappear
+    assert told("below", "€50", MISSING, "€44")[2] == ("yes", "Price: €50 → €44, below 45")
+    assert told("below", "€50", "", "€50") == [None, ("yes", "Price is empty now"), None]
+
+
+def test_how_the_page_writes_numbers():
+    assert told("below", "€1.299", "€0.999", wanted="1", point=".")[1][0] == "yes"
+    assert told("below", "€1.299", "€999", wanted="1000", point=",")[1][0] == "yes"
+
+
+def test_a_long_text_around_the_number():
+    ((_, reason),) = told("below", "x" * 100 + " 50", "x" * 100 + " 48")[1:]
+    assert reason == "48 isn't below 45"
+
+
+# Words
+
+
+def test_words_cross():
+    texts = ("x", "Big SALE", "Sale 2", "x", "Sälé")
+    assert told("contains", *texts) == [
+        None,
+        ("yes", "Price: “sale” is there now"),
+        None,
+        None,
+        ("yes", "Price: “sale” is there now"),
+    ]
+    gone = ("yes", "Price: “sale” isn't there any more")
+    assert told("lacks", *texts) == [None, None, None, gone, None]
+
+
+@pytest.mark.parametrize(
+    ("wanted", "text"),
+    [("in stock", "In\nstock"), ("مؤكد", "مُؤَكَّد"), ("50%", "now 50% off")],
+)
+def test_the_same_word_in_another_dress(wanted, text):
+    assert told("contains", "x", text, wanted=wanted)[1][0] == "yes"
+
+
+# Lists
+
+
+def test_new_entries():
+    assert told("added", "a\nb", "c\na\nb", "a\nb", "c\na\nb", "b\na", "b\nd\ne", name="Flats") == [
+        None,
+        ("ai", "New in Flats: “c”"),
+        None,
+        None,
+        None,
+        ("ai", "2 new in Flats: “d”"),
+    ]
+    outcome = outcomes("added", "a", "b\na\nc")[1]
+    assert (outcome.before, outcome.after) == ("", "b\nc")
+
+
+def test_half_a_list():
+    entries = [f"Entry {n}" for n in range(20)]
+    assert told("added", "\n".join(entries), "\n".join(entries[:10]), "", "\n".join(entries)) == [None] * 4
+
+
+def test_the_word_in_each_new_entry():
+    flats = "Flat 1, balcony"
+    texts = (flats, f"Flat 2\n{flats}", f"Flat 3, Balcony\n{flats}")
+    assert told("word", *texts, wanted="balcony", name="Flats") == [
+        None,
+        None,
+        ("yes", "New in Flats: “Flat 3, Balcony”"),
+    ]
+
+
+def test_the_memory_of_a_list_has_an_end():
+    rule = Rule("added", None, None)
+    many = "\n".join(f"Entry {n}" for n in range(6000))
+    known = judge(rule, "List", None, None, there(many)).known
+    assert judge(rule, "List", many, known, there(many)).outcome is None  # all that's there now is kept
+    known = judge(rule, "List", many, known, there("Entry 5999")).known
+    assert len(known["lines"]) == 5000
+    assert judge(rule, "List", "x", known, there("Entry 5998")).outcome is None
+    assert judge(rule, "List", "x", known, there("Entry 0")).outcome.after == "Entry 0"
+
+
+# Pictures
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "sentence"),
+    [
+        ("ab", "abc", "A picture appeared in Shop"),
+        ("ab", "ac", "A picture appeared in Shop"),
+        ("ab", "abcd", "2 pictures appeared in Shop"),
+        ("", "a", "A picture appeared in Shop"),
+        ("ab", "abc"[:2], None),
+        ("ab", "a", None),
+        ("ab", "cd", None),  # the site has given all of them new addresses
+        ("a", "b", None),
+        ("ab", "cde", "3 pictures appeared in Shop"),
+    ],
+)
+def test_pictures(before, after, sentence):
+    for code in ("picture", "appears"):
+        first, then = told(code, there("", *before), there("", *after), name="Shop")
+        assert (first, then) == (None, sentence and ("yes", sentence))
+
+
+def test_a_picture_that_comes_back_counts_again():
+    first, gone, back = told("picture", there("", "a"), there(), there("", "a"))
+    assert (first, gone, back[0]) == (None, None, "yes")
+
+
+def test_an_empty_place():
+    new = ("ai", "New in Slots: “Monday”")
+    assert told("appears", "", "Monday", "", "Monday", "Monday\nTuesday", name="Slots") == [
+        None,
+        new,
+        None,
+        new,
+        ("ai", "New in Slots: “Tuesday”"),
+    ]
+
+
+# There and not there
+
+
+def test_gone_and_back():
+    assert told("gone", "Order", "Order now", MISSING, MISSING, "Order", name="Button") == [
+        None,
+        None,
+        ("yes", "Button is gone"),
+        None,
+        ("yes", "Button is back"),
+    ]
+    picture = there("", "shoe")
+    assert told("gone", picture, there(), picture, name="Photo")[1:] == [
+        ("yes", "Photo is gone"),
+        ("yes", "Photo is back"),
+    ]
+
+
+def test_waiting_for_something_that_was_never_there():
+    assert told("gone", MISSING, "On hold", name="Banner") == [None, ("yes", "Banner is there now")]
+
+
+@pytest.mark.parametrize("code", RULES)
+def test_the_first_reading_is_no_news(code):
+    reading = there("Big sale 44", "a")
+    assert outcomes(code, reading, reading) == [None, None]
+    assert outcomes(code, there(), there()) == [None, None]
+
+
+@pytest.mark.parametrize("code", RULES)
+def test_a_second_look_when_something_is_lost(code):
+    rule, before = Rule(code, RULES[code], None), there("50 sale", "a")
+    known = judge(rule, "x", None, None, before).known
+    assert judge(rule, "x", before.text, known, there()).look_again
+    assert not judge(rule, "x", before.text, known, before).look_again
+
+
+def test_what_the_rule_remembers_can_be_saved():
+    import json
+
+    for code in RULES:
+        known = judge(Rule(code, RULES[code], None), "x", None, None, there("50 sale", "a")).known
+        assert json.loads(json.dumps(known)) == known
+
+
+@pytest.mark.parametrize(
+    ("code", "text", "known", "shown"),
+    [
+        ("changes", None, None, None),
+        ("changes", "14 January", {}, "14 January"),
+        ("added", "", {}, ""),
+        ("gone", "Order now", {"seen": True}, "There: Order now"),
+        ("gone", "", {"seen": True}, "There"),
+        ("gone", "", {"seen": False}, "Not there"),
+        ("picture", "", {"pictures": ["a"]}, "1 picture"),
+        ("appears", "", {"pictures": ["a", "b"]}, "2 pictures"),
+        ("picture", "Summer", {"pictures": ["a", "b"]}, "Summer"),
+        ("appears", "", {"pictures": []}, ""),
+    ],
+)
+def test_what_is_shown_as_its_state(code, text, known, shown):
+    assert now(Rule(code, RULES[code], None), text, known) == shown

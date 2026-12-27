@@ -221,7 +221,9 @@ async def test_pictures_are_known_by_their_path(load):
 
 
 async def test_pictures_without_an_address_of_their_own(load):
-    one, two = (f"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' id='{'x' * n}'/>" for n in (150, 151))
+    one, two = (
+        f"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' id='{'x' * n}'/>" for n in (150, 151)
+    )
     html = f'<div id="a"><img src="{one}" width=50 height=50><img src="{two}" width=50 height=50></div>'
     names = (await load(html, *looking("#a"))).readings[0].pictures
     assert len(set(names)) == 2
@@ -240,7 +242,11 @@ BEFORE = "<main><p>a</p><button>Order</button><p>b</p></main>"
         ("<main><p>a</p><button>New</button><button>Order</button><p>b</p></main>", None, True),  # moved
         ("<section><p>something else</p></section>", None, True),  # everything was rebuilt
         ("<main><p>a</p><button>New</button><p>b</p></main>", "New", False),  # another one instead
-        ("<main><p>a</p><button hidden>Order</button><p>b</p></main>", "", False),  # there, but not to be seen
+        (
+            "<main><p>a</p><button hidden>Order</button><p>b</p></main>",
+            "",
+            False,
+        ),  # there, but not to be seen
         (BEFORE + BEFORE.replace("main", "div"), "Order", False),
     ],
 )

@@ -168,7 +168,9 @@ async def test_kinds_and_descriptions(opened, site):
     await site.shows(KINDS)
     async with opened() as page:
         found = {e.selector: e for e in await pickable(page)}
-    kinds = {name: found[name].kind for name in ("h1", "#price", "#mixed", "#words", "#ul", "#cards", "#gallery")}
+    kinds = {
+        name: found[name].kind for name in ("h1", "#price", "#mixed", "#words", "#ul", "#cards", "#gallery")
+    }
     assert kinds == {
         "h1": "text",
         "#price": "text",
@@ -178,7 +180,10 @@ async def test_kinds_and_descriptions(opened, site):
         "#cards": "list",
         "#gallery": "list",
     }
-    labels = {name: (found[name].kind, found[name].label) for name in ("#shoe", "#link", "#hat", "#chart", "#wall", "#slots")}
+    labels = {
+        name: (found[name].kind, found[name].label)
+        for name in ("#shoe", "#link", "#hat", "#chart", "#wall", "#slots")
+    }
     assert labels == {
         "#shoe": ("picture", "From the side"),
         "#link": ("picture", "A red hat"),

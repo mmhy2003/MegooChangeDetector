@@ -1,10 +1,12 @@
 from datetime import datetime, time
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Uuid
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.checks.rules import Rule, now
 from app.db import Base
 
 
@@ -73,5 +75,20 @@ class Area(Base):
     selector: Mapped[str | None]  # none is the whole page
     exact: Mapped[bool] = mapped_column(default=False, server_default="false")  # picked, see reading.Target
     may_disappear: Mapped[bool]
+    # When to tell about it, see checks/rules.py.
+    rule: Mapped[str] = mapped_column(default="changes", server_default="changes")
+    wanted: Mapped[str | None]  # the word, or the number as "45.5"
+    point: Mapped[str | None]  # how the page writes decimals
+    # What the rule remembers from the last check. None for areas from before there were rules, too.
+    known: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     text: Mapped[str | None]  # the last good one. None until it has been read
     told: Mapped[str | None]  # what the user was last told about. Changes that AI ignored don't count
+
+    @property
+    def tells(self) -> Rule:
+        return Rule(self.rule, self.wanted, self.point)
+
+    @property
+    def now(self) -> str | None:
+        """Its state, in words for the user."""
+        return now(self.tells, self.text, self.known)

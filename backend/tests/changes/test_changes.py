@@ -23,8 +23,10 @@ async def watch(db, clock):
 
 @pytest.fixture
 def add(db, clock, watch):
-    async def add(before="14 January", after="2 February", *, to=None, **fields):
-        text = ChangedText(position=0, area_id=watch.areas[0].id, name="Date", before=before, after=after)
+    async def add(before="14 January", after="2 February", *, to=None, said=None, **fields):
+        text = ChangedText(
+            position=0, area_id=watch.areas[0].id, name="Date", before=before, after=after, said=said
+        )
         fields = {"description": describe([text]), **fields}
         change = Change(watch_id=(to or watch).id, found_at=clock(), texts=[text], **fields)
         db.add(change)
@@ -168,6 +170,21 @@ async def test_attention(signed_in, db, watch, clock):
     assert entry["watch"] == {"id": str(watch.id), "name": "Order 4821"}
     assert (entry["problem"]["title"], entry["problem"]["failures"]) == ("The page is gone", 3)
     assert await attention(3, paused=True) == []
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "said", "shown"),
+    [
+        ("", "On hold", None, ("", "On hold")),
+        ("", "Flat 3", "New in Flats: “Flat 3”", (None, "Flat 3")),
+        ("", "", "A picture appeared in Shop", (None, "A picture appeared in Shop")),
+        ("Order", "", "Button is gone", ("Order", "Button is gone")),
+    ],
+)
+async def test_what_the_list_of_watches_shows(signed_in, add, before, after, said, shown):
+    await add(before, after, said=said)
+    last = (await signed_in.get("/api/watches")).json()[0]["last_change"]
+    assert (last["before"], last["after"]) == shown
 
 
 async def test_the_list_of_watches_knows_the_last_change(signed_in, add, watch, clock):

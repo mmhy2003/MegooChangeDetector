@@ -3,9 +3,11 @@ from uuid import uuid4
 import pytest
 
 from app.checks.decide import AreaBefore, decide
-from app.pages.reading import Reading
+from app.checks.rules import Rule
+from app.pages.reading import Lost, Reading
 
-MISSING = Reading(None, None)
+MISSING = Reading(None, None, seen=False)
+UNSURE = Reading(None, None, seen=False, unsure=True)
 
 
 def there(text):
@@ -39,20 +41,21 @@ def test_the_same():
 def test_different(after):
     id, decision = decide_one("14 January", there(after))
     (changed,) = decision.changed
-    assert (changed.id, changed.name, changed.before, changed.after) == (id, "Date", "14 January", after)
+    assert (changed.id, changed.name) == (id, "Date")
+    assert (changed.outcome.before, changed.outcome.after) == ("14 January", after)
     assert decision.new_texts == {id: after}
     assert not decision.look_again
 
 
 def test_appearing():
     _, decision = decide_one("", there("On hold"))
-    assert (decision.changed[0].before, decision.changed[0].after) == ("", "On hold")
+    assert (decision.changed[0].outcome.before, decision.changed[0].outcome.after) == ("", "On hold")
     assert not decision.look_again
 
 
 def test_emptied():
     _, decision = decide_one("On hold", there(""))
-    assert (decision.changed[0].before, decision.changed[0].after) == ("On hold", "")
+    assert (decision.changed[0].outcome.before, decision.changed[0].outcome.after) == ("On hold", "")
     assert decision.look_again
 
 
@@ -67,7 +70,7 @@ def test_missing(before):
 
 def test_missing_but_it_may_disappear():
     id, decision = decide_one("On hold", MISSING, may_disappear=True)
-    assert (decision.changed[0].before, decision.changed[0].after) == ("On hold", "")
+    assert (decision.changed[0].outcome.before, decision.changed[0].outcome.after) == ("On hold", "")
     assert decision.new_texts == {id: ""}
     assert not decision.missing
     assert decision.look_again
@@ -93,3 +96,68 @@ def test_a_missing_area_does_not_hide_a_change_in_another():
     assert [c.id for c in decision.changed] == [date.id]
     assert decision.missing == [status.id]
     assert decision.look_again
+
+
+RULES = ["changes", "contains", "lacks", "below", "above", "gone", "added", "word", "picture", "appears"]
+KNOWN = {
+    "gone": {"seen": True, "ever": True},
+    "below": {"number": "50", "shown": "50"},
+    "above": {"number": "50", "shown": "50"},
+    "added": {"lines": []},
+    "word": {"lines": []},
+    "picture": {"pictures": []},
+    "appears": {"pictures": []},
+}
+
+
+def with_rule(code, wanted=None, may_disappear=False, name="Date"):
+    wanted = wanted or ("45" if code in ("below", "above") else "sale")
+    return AreaBefore(uuid4(), name, "50", may_disappear, Rule(code, wanted), KNOWN.get(code, {}))
+
+
+@pytest.mark.parametrize("code", RULES)
+def test_what_can_not_be_found(code):
+    for may_disappear in (False, True):
+        area = with_rule(code, may_disappear=may_disappear)
+        unsure, missing = decide([area], [UNSURE]), decide([area], [MISSING])
+        if code == "gone":
+            assert (unsure.missing, unsure.changed, unsure.known) == ([area.id], [], {})
+            assert [c.outcome.said for c in missing.changed] == ["Date is gone"]
+        else:
+            assert bool(unsure.missing) == bool(missing.missing) == (not may_disappear)
+            assert len(missing.changed) == (code == "changes" and may_disappear)
+        assert missing.look_again
+
+
+def test_what_is_worth_telling_comes_first():
+    names = {"no": with_rule("below", name="no"), "ai": with_rule("changes", name="ai")}
+    names["yes"] = with_rule("lacks", "50", name="yes")
+    decision = decide(list(names.values()), [there("48")] * 3)
+    assert [(c.name, c.outcome.decides) for c in decision.changed] == [(n, n) for n in ("yes", "ai", "no")]
+
+
+def test_what_to_look_at():
+    area = AreaBefore(uuid4(), "Date", "x", False, Rule("gone"), {"seen": True, "ever": True, "lost": None})
+    assert area.target("#a", True).track
+    lost = Lost("p", "x", (), ("main",))
+    known = decide([area], [Reading("x", (0, 0, 1, 1), lost=lost)]).known[area.id]
+    assert AreaBefore(uuid4(), "Date", "x", False, Rule("gone"), known).target("#a", True).lost == lost
+    plain = with_rule("contains").target("#a", False)
+    assert (plain.look, plain.track, plain.lost) == (False, False, None)
+
+
+@pytest.mark.parametrize(
+    ("code", "reading", "same"),
+    [
+        ("changes", there("50"), True),
+        ("changes", Reading("50", (0, 0, 1, 1), pictures=("a",)), True),
+        ("changes", there("51"), False),
+        ("picture", there("50"), True),
+        ("picture", Reading("50", (0, 0, 1, 1), pictures=("a",)), False),
+        ("gone", there("50"), True),
+        ("gone", Reading("50", (0, 0, 1, 1), seen=False), False),
+        ("gone", MISSING, False),
+    ],
+)
+def test_whether_it_is_the_same_as_last_time(code, reading, same):
+    assert with_rule(code).is_same(reading) == same

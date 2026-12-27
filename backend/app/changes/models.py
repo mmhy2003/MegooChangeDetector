@@ -55,3 +55,7 @@ class ChangedText(Base):
     name: Mapped[str]
     before: Mapped[str]
     after: Mapped[str]
+    said: Mapped[str | None]  # what happened in a sentence, if before and after don't say it
+    # Who says whether it's worth an alert: ai (or always, without AI), or its rule: yes or no
+    decides: Mapped[str] = mapped_column(default="ai", server_default="ai")
+    reason: Mapped[str | None]  # why not, for "no"

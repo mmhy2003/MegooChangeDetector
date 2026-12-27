@@ -31,3 +31,9 @@ def test_several_areas():
     date, status, note = changed("Date", "1", "2"), changed("Status", "a", "b"), changed("Note", "", "x")
     assert describe([date, status]) == "Date: 1 → 2 and 1 more"
     assert describe([date, status, note]) == "Date: 1 → 2 and 2 more"
+
+
+def test_a_rule_has_its_own_sentence():
+    price, date = changed("Price", "€50", "€44"), changed("Date", "1", "2")
+    price.said = "Price: €50 → €44, below 45"
+    assert describe([price, date]) == "Price: €50 → €44, below 45 and 1 more"

@@ -20,7 +20,7 @@ from app.pages.loading import PageError
 from app.pictures import store
 from app.pictures.models import Picture
 from app.watches import service
-from app.watches.models import Watch
+from app.watches.models import Area, Watch
 from app.watches.schemas import WatchChange, WatchIn
 
 
@@ -452,3 +452,146 @@ async def test_two_checks_at_once(watch, site, checks, db):
     await asyncio.gather(checks.run(one), checks.run(two))
     for watch_id in (first, id, watch.id):
         assert texts(await db.get(Watch, watch_id, populate_existing=True)) == ["14 January", "Confirmed"]
+
+
+# Each part has its own rule
+
+
+def area(rule, wanted=None, selector="#x", **more):
+    return {"name": "It", "selector": selector, "exact": True, "rule": rule, "wanted": wanted, **more}
+
+
+def inside(html):
+    return f'<main><h1>Shop</h1><div id="x">{html}</div><p>Contact</p></main>'
+
+
+def flats(*names):
+    return "<ul>" + "".join(f"<li>{name}</li>" for name in names) + "</ul>"
+
+
+SHOE = '<img src="/picture/shoe?sig={}" width="90" height="90">'
+
+
+@pytest.mark.parametrize(
+    ("rule", "wanted", "first", "quiet", "loud", "sentence"),
+    [
+        ("contains", "sale", "Shoes", "New shoes", "Big Sale", "It: “sale” is there now"),
+        ("lacks", "sold out", "Sold out", "Sold  Out!", "Buy now", "It: “sold out” isn't there any more"),
+        ("above", "10", "9 left", "9 of them left", "12 left", "It: 9 of them left → 12 left, above 10"),
+        ("added", None, flats("A", "B"), flats("B"), flats("C", "A", "B"), "New in It: “C”"),
+        ("word", "roof", flats("A"), flats("B", "A"), flats("C, roof", "A"), "New in It: “C, roof”"),
+        (
+            "picture",
+            None,
+            "x" + SHOE,
+            "y" + SHOE,
+            SHOE + SHOE.replace("shoe", "hat"),
+            "A picture appeared in It",
+        ),
+        ("appears", None, "", " ", "3 March", "New in It: “3 March”"),
+        ("gone", None, SHOE, "Now with a text", "", "It is gone"),
+    ],
+)
+async def test_each_rule_from_page_to_change(watch, site, db, rule, wanted, first, quiet, loud, sentence):
+    await site.shows(inside(first.replace("{}", "1")))
+    await watch.start(areas=[area(rule, wanted)])
+    assert (await watch.check()).problem is None
+    await site.shows(inside(quiet.replace("{}", "2")))
+    now = await watch.check()
+    assert await watch.changes() == []
+    assert (now.problem, now.failures) == (None, 0)
+    await site.shows(inside(loud.replace("{}", "3")))
+    await watch.check()
+    await watch.check()
+    assert (await db.scalars(select(Change.description))).all() == [sentence]
+
+
+async def test_a_price_goes_up_and_down(watch, site, db):
+    await site.shows(inside("€50.00"))
+    await watch.start(areas=[area("below", "45")])
+    for price in ("50", "44", "43", "46", "44"):
+        await site.shows(inside(f"€{price}.00"))
+        await watch.check()
+    changes = (
+        await db.scalars(select(Change).order_by(Change.found_at).options(selectinload(Change.texts)))
+    ).all()
+    assert [change.texts[0].decides for change in changes] == ["yes", "no", "no", "yes"]
+    assert changes[2].texts[0].reason == "€46.00 isn't below 45"
+
+
+async def test_a_list_that_loads_half_once(watch, site):
+    entries = [f"Entry {n}" for n in range(20)]
+    await site.shows(inside(flats(*entries)))
+    await watch.start(areas=[area("added")])
+    for shown in (20, 10, 0, 20):
+        await site.shows(inside(flats(*entries[:shown])))
+        assert (await watch.check()).problem is None
+    assert await watch.changes() == []
+
+
+async def test_moved_is_a_problem_and_gone_is_a_change(watch, site, db):
+    order = "<button>Order</button>"
+    selector = "main > button:nth-of-type(1):nth-last-of-type(1)"
+    await site.shows(f"<main><p>a</p>{order}</main>")
+    await watch.start(areas=[area("gone", selector=selector)])
+    await watch.check()
+    for moved in (f"<main><p>a</p><button>New</button>{order}</main>", "<section>Another page</section>"):
+        await site.shows(moved)
+        now = await watch.check()
+        assert (now.problem, now.areas[0].now) == ("area_missing", "There: Order")
+    assert await watch.changes() == []
+    await site.shows("<main><p>a</p></main>")
+    now = await watch.check()
+    assert (now.problem, now.areas[0].now) == (None, "Not there")
+    await site.shows(f"<main><p>a</p>{order}</main>")
+    await watch.check()
+    found = await db.scalars(select(Change.description).order_by(Change.found_at))
+    assert found.all() == ["It is gone", "It is back"]
+
+
+async def test_waiting_for_something_that_is_not_there_yet(watch, site, db):
+    await site.shows(inside(""))
+    await watch.start(areas=[{"name": "Banner", "selector": ".banner", "rule": "gone"}])
+    now = await watch.check()
+    assert (now.problem, now.areas[0].now) == (None, "Not there")
+    await site.shows(inside('<p class="banner">On hold</p>'))
+    await watch.check()
+    assert (await db.scalar(select(Change.description))) == "Banner is there now"
+
+
+async def test_an_edit_during_a_check_starts_the_part_over(watch, site, checks, sessions, clock):
+    await site.shows(inside(flats("A")))
+    await watch.start(areas=[area("added")])
+    now = await watch.check()
+    await site.shows(inside(flats("B")))
+    job, visit = await watch.take(), checks._visit
+
+    async def interrupted(*args, **options):
+        snapshot = await visit(*args, **options)
+        async with sessions.begin() as other:
+            areas = [area("word", "x", id=now.areas[0].id)]
+            await service.change(other, watch.id, WatchChange.model_validate({"areas": areas}), clock())
+        checks._visit = visit
+        return snapshot
+
+    checks._visit = interrupted
+    await checks.run(job)
+    edited = (await watch.now()).areas[0]
+    assert (edited.rule, edited.text, edited.known) == ("word", None, None)
+    assert (await watch.check()).areas[0].text == "B"
+    assert await watch.changes() == []
+
+
+async def test_watches_from_before_there_were_rules_go_on(watch, site, sessions):
+    await site.shows(order())
+    await watch.start(may_disappear=True)
+    await watch.check()
+    async with sessions.begin() as db:
+        await db.execute(update(Area).values(known=None))  # as the migration leaves them
+    await watch.check()
+    assert await watch.changes() == []
+    async with sessions.begin() as db:
+        await db.execute(update(Area).values(known=None))
+    await site.shows(order("2 February"))
+    await watch.check()
+    assert await watch.changes() == [[("Date", "14 January", "2 February")]]

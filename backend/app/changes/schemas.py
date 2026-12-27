@@ -81,5 +81,6 @@ class LastChange(BaseModel):
     id: UUID
     found_at: datetime
     read: bool
-    before: str  # the start of the first area that changed
+    # The start of the first area that changed
+    before: str | None  # None: there's nothing to compare it with
     after: str

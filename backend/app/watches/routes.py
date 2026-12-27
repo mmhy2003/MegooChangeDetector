@@ -40,8 +40,8 @@ async def _out(request: Request, db: AsyncSession, watches: Sequence[Watch]) -> 
                 id=last.change.id,
                 found_at=last.change.found_at,
                 read=last.change.read_at is not None,
-                before=last.before,
-                after=last.after,
+                before=None if last.said and not last.before else last.before,
+                after=last.after or last.said or "",
             ),
             "login": login,
             "by_flaresolverr": urlsplit(watch.url).netloc in solved,
@@ -73,6 +73,7 @@ async def find(
     for area in (area for watch in watches for area in watch.areas):
         if area.text and len(area.text) > LONGEST_LISTED:
             area.text = area.text[: LONGEST_LISTED - 1] + "…"
+            area.now = area.now[: LONGEST_LISTED - 1] + "…"
     return watches
 
 

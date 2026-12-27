@@ -37,7 +37,8 @@ def code_of(response):
 
 async def test_create_and_read(signed_in, create):
     watch = await create(tags=["Orders"], every_minutes=30)
-    assert watch["areas"][0] == DATE | {"id": watch["areas"][0]["id"], "text": None}
+    rule = {"rule": "changes", "wanted": None, "point": None}
+    assert watch["areas"][0] == DATE | rule | {"id": watch["areas"][0]["id"], "text": None, "now": None}
     expected = {"name": "Order 4821", "tags": ["Orders"], "every_minutes": 30, "paused": False}
     assert expected.items() <= watch.items()
     assert (await signed_in.get(f"/api/watches/{watch['id']}")).json() == watch
@@ -245,6 +246,13 @@ async def test_unusable_addresses_are_refused(signed_in, url):
         ({"active_days": [7]}, "invalid_input"),
         ({"areas": [DATE | {"name": "x" * 101}]}, "invalid_input"),
         ({"loading": "sideways"}, "invalid_input"),
+        ({"areas": [DATE | {"rule": "contains", "wanted": " "}]}, "word_missing"),
+        ({"areas": [DATE | {"rule": "word"}]}, "word_missing"),
+        ({"areas": [DATE | {"rule": "lacks", "wanted": "\u0301"}]}, "word_missing"),
+        ({"areas": [DATE | {"rule": "below"}]}, "number_missing"),
+        ({"areas": [DATE | {"rule": "above", "wanted": "4,5"}]}, "number_missing"),
+        ({"areas": [DATE | {"rule": "above", "wanted": "1e9"}]}, "number_missing"),
+        ({"areas": [DATE | {"rule": "looks"}]}, "invalid_input"),
     ],
 )
 async def test_unusable_settings_are_refused(signed_in, change, code):
@@ -272,3 +280,42 @@ async def test_a_watch_that_does_not_exist(signed_in):
     ]:
         r = await signed_in.request(method, f"/api/watches/{uuid4()}{end}", json={})
         assert (r.status_code, code_of(r)) == (404, "not_found"), method + end
+
+
+LIMIT = DATE | {"rule": "below", "wanted": "45.5", "point": ","}
+
+
+async def test_only_the_part_that_is_told_for_something_else_starts_over(db, signed_in, create):
+    watch = await create(areas=[LIMIT, STATUS | {"rule": "added"}])
+    await db.execute(update(Area).values(text="50", told="50", known={"number": "50"}))
+    await db.commit()
+    price, status = watch["areas"]
+    for change, starts_over in (({"name": "x"}, False), ({"wanted": "40"}, True)):
+        r = await signed_in.patch(f"/api/watches/{watch['id']}", json={"areas": [price | change, status]})
+        assert r.status_code == 200, r.text
+        db.expire_all()
+        areas = (await db.scalars(select(Area).order_by(Area.position))).all()
+        assert [a.known is None for a in areas] == [a.text is None for a in areas] == [starts_over, False]
+    await signed_in.patch(f"/api/watches/{watch['id']}", json={"url": "https://x.com"})
+    assert set(await db.scalars(select(Area.known))) == {None}
+
+
+async def test_a_copy_has_the_same_rules(signed_in, create):
+    watch = await create(areas=[LIMIT, STATUS | {"rule": "contains", "wanted": " In stock "}])
+    copy = (await signed_in.post(f"/api/watches/{watch['id']}/duplicate")).json()
+    rules = [[a[key] for key in ("rule", "wanted", "point")] for a in copy["areas"]]
+    assert rules == [["below", "45.5", ","], ["contains", "In stock", None]]
+
+
+async def test_what_a_rule_does_not_need_is_dropped(create):
+    watch = await create(areas=[LIMIT | {"rule": "gone"}])
+    assert (watch["areas"][0]["wanted"], watch["areas"][0]["point"]) == (None, None)
+
+
+async def test_the_state_of_a_part_in_words(db, signed_in, create):
+    watch = await create(areas=[DATE | {"rule": "gone"}])
+    await db.execute(update(Area).values(text="x" * 500, known={"seen": True}))
+    await db.commit()
+    assert (await signed_in.get(f"/api/watches/{watch['id']}")).json()["areas"][0]["now"][:9] == "There: xx"
+    listed = (await signed_in.get("/api/watches")).json()[0]["areas"][0]
+    assert (len(listed["now"]), len(listed["text"])) == (200, 200)

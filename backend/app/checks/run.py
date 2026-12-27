@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import timedelta
 from uuid import UUID
 
@@ -52,7 +52,7 @@ class _Watch:
 
     def is_same(self, readings: Sequence[Reading]) -> bool:
         """Whether that's what was there at the last check."""
-        return [reading.text for reading in readings] == [area.text for area in self.areas]
+        return all(area.is_same(reading) for area, reading in zip(self.areas, readings, strict=True))
 
 
 @dataclass(frozen=True)
@@ -70,6 +70,10 @@ class _Outcome:
     problem: PageError | None = None
     signed_out: bool = False
     session: Session | None = None  # to keep, because the site has renewed it
+
+
+def _shown(reading: Reading) -> tuple:
+    return reading.text, reading.seen, reading.pictures
 
 
 class Checks:
@@ -132,14 +136,18 @@ class Checks:
                 return None
             await tell(db, "watch", watch.id)  # it's being checked
             automatic = watch.loading == "automatic"
+            quickly = watch.loads_quickly if automatic else watch.loading == "quick"
+            if any(area.rule == "picture" for area in watch.areas):
+                quickly = False  # images have to be loaded
+            areas = [AreaBefore(a.id, a.name, a.text, a.may_disappear, a.tells, a.known) for a in watch.areas]
             return _Watch(
                 id=watch.id,
                 version=watch.version,
                 url=watch.url,
                 automatic=automatic,
-                quickly=watch.loads_quickly if automatic else watch.loading == "quick",
-                areas=[AreaBefore(a.id, a.name, a.text, a.may_disappear) for a in watch.areas],
-                targets=[Target(a.selector, a.exact) for a in watch.areas],
+                quickly=quickly,
+                areas=areas,
+                targets=[now.target(a.selector, a.exact) for now, a in zip(areas, watch.areas, strict=True)],
                 has_picture=watch.picture_id is not None,
                 login=login,
             )
@@ -188,7 +196,7 @@ class Checks:
             return _Result(snapshot, decision, None)
         try:
             quick = await self._visit(watch, True, more_time)
-            same = [r.text for r in quick.readings] == [r.text for r in snapshot.readings]
+            same = [_shown(r) for r in quick.readings] == [_shown(r) for r in snapshot.readings]
         except PageError as error:
             if error.code == "browser_stopped":
                 raise
@@ -288,6 +296,8 @@ class Checks:
                 if area.text is None:  # read for the first time, which is no news
                     area.told = decision.new_texts[area.id]
                 area.text = decision.new_texts[area.id]
+            if area.id in decision.known:
+                area.known = decision.known[area.id]
         if before.automatic:
             watch.loads_quickly = result.quickly
 
@@ -310,7 +320,7 @@ class Checks:
             watch.picture_id = picture.id
         if decision.changed:
             texts = [
-                ChangedText(position=i, area_id=c.id, name=c.name, before=c.before, after=c.after)
+                ChangedText(position=i, area_id=c.id, name=c.name, **asdict(c.outcome))
                 for i, c in enumerate(decision.changed)
             ]
             change = Change(watch_id=watch.id, found_at=now, texts=texts, description=describe(texts))

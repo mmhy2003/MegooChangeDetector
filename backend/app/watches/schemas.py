@@ -7,7 +7,9 @@ from uuid import UUID
 from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, StringConstraints, model_validator
 
 from app.changes.schemas import LastChange
+from app.checks.numbers import Point
 from app.checks.problems import ProblemOut
+from app.checks.rules import NEEDS_NUMBER, NEEDS_WORD, RuleCode, plain
 from app.errors import AppError
 
 MOST_AREAS = 20
@@ -60,6 +62,23 @@ class AreaIn(BaseModel):
     selector: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] | None
     exact: bool = False  # picked on the page, so it has to match one element
     may_disappear: bool = False
+    rule: RuleCode = "changes"  # when to tell about it
+    wanted: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None
+    point: Point | None = None  # how the page writes decimals
+
+    @model_validator(mode="after")
+    def _knows_what_to_look_for(self):
+        if self.rule in NEEDS_WORD:
+            if not plain(self.wanted or ""):
+                raise AppError(422, "word_missing", "Say which word.")
+        elif self.rule in NEEDS_NUMBER:
+            if not re.fullmatch(r"-?[0-9]{1,15}(\.[0-9]{1,6})?", self.wanted or ""):
+                raise AppError(422, "number_missing", "Say which number.")
+        else:
+            self.wanted = None
+        if self.rule not in NEEDS_NUMBER:
+            self.point = None
+        return self
 
 
 def _some_areas(areas: list[AreaIn]) -> list[AreaIn]:
@@ -141,7 +160,11 @@ class AreaOut(BaseModel):
     selector: str | None
     exact: bool
     may_disappear: bool
+    rule: RuleCode
+    wanted: str | None
+    point: Point | None
     text: str | None
+    now: str | None  # its state in words, such as "Not there"
 
 
 class WatchOut(BaseModel):

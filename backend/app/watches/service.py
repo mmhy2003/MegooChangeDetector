@@ -16,6 +16,9 @@ from app.logins.models import Login
 from app.watches.models import Area, Watch
 from app.watches.schemas import AreaIn, WatchChange, WatchIn
 
+# What an area is about. With another of these, what was read before says nothing.
+STARTS_OVER = ("selector", "exact", "rule", "wanted", "point")
+
 
 async def get(db: AsyncSession, id: UUID, *, lock: bool = False) -> Watch:
     watch = await db.get(Watch, id, with_for_update=lock or None)
@@ -107,7 +110,7 @@ async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime)
         _set_areas(watch, change.areas)
     if new_address:
         for area in watch.areas:
-            area.text = area.told = None
+            area.text = area.told = area.known = None
     if new_address or "areas" in change.model_fields_set:
         watch.picture_id = None  # it shows something else. The daily clean-up removes it
     # The edit may be what solves the problem, or what makes the quick way work.
@@ -177,16 +180,18 @@ def _clear_problem(watch: Watch) -> None:
 
 
 def _set_areas(watch: Watch, areas: list[AreaIn]) -> None:
-    """Areas that stay keep their text, unless they now point to something else."""
+    """Areas that stay keep their text, unless they're about something else now."""
     existing = {area.id: area for area in watch.areas}
     result = []
     for position, new in enumerate(areas):
         area = existing.pop(new.id, None) if new.id else None
         if area is None:
-            area = Area(text=None, told=None)
-        elif (area.selector, area.exact) != (new.selector, new.exact):
-            area.text = area.told = None
+            area = Area(text=None, told=None, known=None)
+        elif any(getattr(area, name) != getattr(new, name) for name in STARTS_OVER):
+            area.text = area.told = area.known = None
         area.position, area.name = position, new.name
-        area.selector, area.exact, area.may_disappear = new.selector, new.exact, new.may_disappear
+        area.may_disappear = new.may_disappear
+        for name in STARTS_OVER:
+            setattr(area, name, getattr(new, name))
         result.append(area)
     watch.areas = result

@@ -74,7 +74,9 @@ async def picture_of(client, preview):
 
 async def test_a_tall_page_keeps_its_layout(signed_in, site, finish):
     lines = "<p>line</p>" * 400
-    await site.shows(f'<body style="margin:0"><div id="hero" style="height:100vh;background:#00f"></div>{lines}')
+    await site.shows(
+        f'<body style="margin:0"><div id="hero" style="height:100vh;background:#00f"></div>{lines}'
+    )
     address = await ask(signed_in, site.url)
     await finish()
     preview = (await signed_in.get(address)).json()
@@ -88,9 +90,12 @@ async def test_a_tall_page_keeps_its_layout(signed_in, site, finish):
 async def test_pictures_further_down_are_loaded_and_boxes_fit(signed_in, site, finish):
     # An image without a size pushes everything down once it's there.
     images = "".join(
-        f'<img loading="lazy" style="display:block" src="/picture/{n}?size=700" alt="Number {n}">' for n in range(13)
+        f'<img loading="lazy" style="display:block" src="/picture/{n}?size=700" alt="Number {n}">'
+        for n in range(13)
     )
-    await site.shows(f'<body style="margin:0">{images}<p style="height:60px;margin:0;background:#0f0">end</p>')
+    await site.shows(
+        f'<body style="margin:0">{images}<p style="height:60px;margin:0;background:#0f0">end</p>'
+    )
     address = await ask(signed_in, site.url)
     await finish()
     preview = (await signed_in.get(address)).json()
