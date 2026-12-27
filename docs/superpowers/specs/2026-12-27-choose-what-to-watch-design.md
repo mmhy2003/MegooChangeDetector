@@ -1,6 +1,6 @@
 # Choose what to watch: design
 
-**Status:** waiting for the product owner's approval.
+**Status:** approved on 27 December 2026.
 **Mockups:** [layouts](../../design/selector.html) (A was chosen, B and C are there for comparison) and [getting the page ready](../../design/selector-ready.html). Open them in a browser.
 **Builds on:** [the PRD](../../PRD.md), sections 4.3, 4.4, 4.6 and 4.7. Words are used as in its section 3.
 
