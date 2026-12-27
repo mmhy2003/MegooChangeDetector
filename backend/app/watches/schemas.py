@@ -91,6 +91,9 @@ class WatchIn(_Settings):
     push: bool | None = None
     telegram: bool | None = None
     login_id: UUID | None = None
+    wish: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+    ai_off: bool = False
+    ai_model_id: UUID | None = None
 
 
 class WatchChange(_Settings):
@@ -108,6 +111,9 @@ class WatchChange(_Settings):
     push: bool | None = None
     telegram: bool | None = None
     login_id: UUID | None = None
+    wish: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+    ai_off: bool = False
+    ai_model_id: UUID | None = None
 
 
 class LoginName(BaseModel):
@@ -140,6 +146,9 @@ class WatchOut(BaseModel):
     push: bool | None
     telegram: bool | None
     login: LoginName | None
+    wish: str
+    ai_off: bool
+    ai_model_id: UUID | None
     by_flaresolverr: bool  # the site only shows the page to its browser
     areas: list[AreaOut]
     last_checked_at: datetime | None

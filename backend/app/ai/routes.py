@@ -61,6 +61,12 @@ async def delete(id: UUID, db: Db) -> None:
     await service.delete(db, id)
 
 
+@router.get("/ai/problems")
+async def problems(db: Db) -> list[str]:
+    """For the home screen."""
+    return [explain(model) for model in await service.with_problems(db)]
+
+
 @router.post("/ai/models/{id}/default")
 async def make_default(id: UUID, request: Request, db: Db) -> ModelOut:
     return await _one(request, db, await service.make_default(db, id))

@@ -12,7 +12,7 @@ from app.ai.models import AiModel, AiUsage
 from app.jobs import queue
 from app.jobs.models import Job
 from app.vault import unseal
-from tests.ai.conftest import OK, failed
+from tests.ai.conftest import OK, failed, judged
 
 QUESTION = Question("rules", "page", {"type": "object"}, 300)
 OLLAMA = {
@@ -49,11 +49,11 @@ async def test_adding_one_tries_it(signed_in, add_model, asked):
         "state": "ready",
         "note": None,
         "problem": None,
-        "requests": 1,
-        "tokens_in": 70,
-        "tokens_out": 30,
+        "requests": 2,
+        "tokens_in": 140,
+        "tokens_out": 60,
     }
-    (question,) = asked()
+    question, _ = asked()
     assert (question["provider"], question["model"], question["key"]) == ("openai", "gpt-6-luna", "sk-SECRET")
     assert unseal(model.key) == "sk-SECRET"
 
@@ -131,8 +131,8 @@ async def test_a_new_address_needs_the_key_again(signed_in, add_model, db, try_m
     assert (await signed_in.patch(path, json=new)).json()["state"] == "trying"
     await try_models()
     assert [(q["address"], q["key"]) for q in asked()] == [
-        ("https://ai.example.com/v1", "sk-SECRET"),
-        ("https://new.example.com/v1", "sk-new"),
+        *[("https://ai.example.com/v1", "sk-SECRET")] * 2,
+        *[("https://new.example.com/v1", "sk-new")] * 2,
     ]
 
 
@@ -141,7 +141,7 @@ async def test_a_new_name_does_not_try_it_again(signed_in, add_model, asked, try
     answer = await signed_in.patch(f"/api/ai/models/{model.id}", json={"name": "New"})
     assert (answer.json()["name"], answer.json()["state"]) == ("New", "ready")
     await try_models()
-    assert len(asked()) == 1
+    assert len(asked()) == 2
 
 
 async def test_a_model_that_worked_stays_ready_when_a_trial_fails(signed_in, add_model, says, try_models):
@@ -151,10 +151,17 @@ async def test_a_model_that_worked_stays_ready_when_a_trial_fails(signed_in, add
     await try_models()
     (listed,) = await models(signed_in)
     assert (listed["state"], listed["problem"]) == ("ready", "OpenAI can't be reached.")
-    says(OK)
+    says()
     await signed_in.post(f"/api/ai/models/{model.id}/try")
     await try_models()
     assert (await models(signed_in))[0]["problem"] is None
+
+
+async def test_the_trial_notices_a_wrong_answer(signed_in, add_model, says):
+    says(judged("yes"))  # also for a clock that ticks
+    await add_model()
+    (listed,) = await models(signed_in)
+    assert (listed["state"], listed["note"]) == ("ready", "It answered, but got a simple example wrong.")
 
 
 async def test_choosing_and_deleting_the_default(signed_in, add_model):
@@ -191,7 +198,7 @@ async def test_deleted_or_changed_during_its_trial(signed_in, add_model, asker, 
 
 
 async def test_says_when_it_is_slow(signed_in, add_model, monkeypatch):
-    times = iter([0, 41])
+    times = iter([0, 41, 41, 50])
     monkeypatch.setattr("app.ai.jobs.monotonic", lambda: next(times))
     await add_model()
     note = (await models(signed_in))[0]["note"]
@@ -215,7 +222,7 @@ async def test_tries_once_more_and_not_more_often(code, requests, add_model, ask
     with pytest.raises(AiFailed) as error:
         await asker.ask(model, QUESTION)
     assert error.value.code == code
-    assert len(asked()) == 1 + requests
+    assert len(asked()) == 2 + requests
     await db.refresh(model)
     assert model.problem == code
 
@@ -285,7 +292,7 @@ async def test_counts_by_month_where_the_user_lives(add_model, asker, says, db, 
         )
     ).all()
     assert [(str(month), *counts) for month, *counts in found] == [
-        ("2026-01-01", 1, 70, 30),
+        ("2026-01-01", 2, 140, 60),
         ("2026-02-01", 2, 140, 35),
     ]
     assert (await models(signed_in))[0]["requests"] == 2

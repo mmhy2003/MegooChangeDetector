@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app import clock as real_clock
 from app.ai.asking import make_asker
-from app.ai.jobs import Trials
+from app.ai.jobs import Judging, Trials
 from app.alerts.bot import Bot
 from app.alerts.sending import Deliveries
 from app.alerts.setup import make_channels
@@ -171,6 +171,7 @@ async def main() -> None:
                 "preview": Previews(sessions, chrome, clock, doors).run,
                 "clean_up": CleanUp(sessions, clock).run,
                 "try_model": Trials(sessions, asker, clock).run,
+                "judge": Judging(sessions, asker, clock, channels).run,
                 "deliver": Deliveries(sessions, channels, clock).run,
                 "try_sign_in": Tries(sessions, chrome, clock, doors).run,
                 "sign_in": SignIns(sessions, chrome, clock, settings.api_address, doors=doors).run,

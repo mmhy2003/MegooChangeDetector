@@ -7,8 +7,9 @@ from playwright.async_api import Page
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.account.service import get_account
+from app.ai.jobs import judge_or_alert
 from app.alerts.channel import Channels
-from app.alerts.service import alert_about_change, alert_about_problem
+from app.alerts.service import alert_about_problem
 from app.changes.describe import describe
 from app.changes.models import Change, ChangedText
 from app.checks.decide import AreaBefore, Decision, decide
@@ -280,6 +281,8 @@ class Checks:
         now, decision, snapshot = self.clock(), result.decision, result.snapshot
         for area in watch.areas:
             if area.id in decision.new_texts:
+                if area.text is None:  # read for the first time, which is no news
+                    area.told = decision.new_texts[area.id]
                 area.text = decision.new_texts[area.id]
         if before.automatic:
             watch.loads_quickly = result.quickly
@@ -312,7 +315,7 @@ class Checks:
             db.add(change)
             await db.flush()
             await tell(db, "change", change.id)
-            await alert_about_change(db, watch, change, now, self.channels)
+            await judge_or_alert(db, watch, change, now, self.channels)
         await db.flush()
         if old and old != watch.picture_id and await store.forget_if_unused(db, old):
             return old

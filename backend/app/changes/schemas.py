@@ -18,7 +18,10 @@ class ChangeListed(BaseModel):
     watch: WatchName
     found_at: datetime
     read: bool
-    description: str
+    description: str  # AI's sentence, if there is one
+    highlight: str | None  # the new words in AI's sentence
+    verdict: Literal["none", "waiting", "alert", "ignored", "failed"]  # AI's, see models.py
+    reason: str | None
     delivery: Literal["none", "waiting", "sent", "failed"]  # of its alerts
 
 
@@ -26,6 +29,7 @@ class ChangeList(BaseModel):
     changes: list[ChangeListed]
     older: str | None  # give this as `before` for the next ones
     unread: int  # of all changes
+    ignored: int  # by AI, in the last days
 
 
 class PartOut(BaseModel):
@@ -55,6 +59,7 @@ class PictureOut(BaseModel):
 
 
 class ChangeOut(ChangeListed):
+    wish: str
     url: str
     texts: list[TextOut]
     before_picture: PictureOut | None

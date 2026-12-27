@@ -1,5 +1,5 @@
 from collections.abc import Collection
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import NamedTuple
 from uuid import UUID
 
@@ -15,15 +15,18 @@ from app.watches.models import Watch
 
 AT_ONCE = 50
 START = 200  # characters
+LATELY = timedelta(days=7)
 
 
 async def find(
-    db: AsyncSession, before: str = "", watch: UUID | None = None
+    db: AsyncSession, before: str = "", watch: UUID | None = None, ignored: bool = False
 ) -> tuple[list[tuple[Change, Watch]], str | None]:
     """Newest first, and where to go on."""
     query = select(Change, Watch).join(Watch).order_by(Change.found_at.desc(), Change.id.desc())
     if watch:
         query = query.where(Change.watch_id == watch)
+    else:
+        query = query.where((Change.verdict == "ignored") == ignored)
     if before:
         query = query.where(tuple_(Change.found_at, Change.id) < _read_place(before))
     found = [(change, watch) for change, watch in await db.execute(query.limit(AT_ONCE + 1))]
@@ -43,6 +46,12 @@ def _read_place(place: str) -> tuple[datetime, UUID]:
 
 async def unread(db: AsyncSession) -> int:
     return await db.scalar(select(func.count()).select_from(Change).where(Change.read_at.is_(None)))
+
+
+async def ignored(db: AsyncSession, now: datetime) -> int:
+    """How many AI has ignored lately."""
+    lately = (Change.verdict == "ignored", Change.found_at > now - LATELY)
+    return await db.scalar(select(func.count()).select_from(Change).where(*lately))
 
 
 async def get(db: AsyncSession, id: UUID) -> Change:
@@ -78,7 +87,7 @@ async def latest(db: AsyncSession, watches: Collection[UUID]) -> dict[UUID, Late
     """The last change of each of these watches."""
     last = (
         select(Change.id)
-        .where(Change.watch_id.in_(watches))
+        .where(Change.watch_id.in_(watches), Change.verdict != "ignored")
         .ext(distinct_on(Change.watch_id))
         .order_by(Change.watch_id, Change.found_at.desc(), Change.id.desc())
     )

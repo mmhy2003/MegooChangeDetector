@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import Text, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.models import AiModel
 from app.errors import AppError
 from app.events import tell
 from app.jobs import queue
@@ -62,6 +63,11 @@ async def _check_login(db: AsyncSession, id: UUID | None) -> None:
         raise AppError(422, "unknown_login", "This login doesn't exist any more. Choose another one.")
 
 
+async def _check_model(db: AsyncSession, id: UUID | None) -> None:
+    if id is not None and await db.get(AiModel, id) is None:
+        raise AppError(422, "unknown_model", "This AI model doesn't exist any more. Choose another one.")
+
+
 async def schedule(db: AsyncSession, watch: Watch, run_at: datetime, *, urgent: bool = False) -> None:
     """Plans the next check. A watch that is paused, or whose login isn't signed in, waits without one."""
     # Locked, so that signing in at the same moment either sees this watch, or is seen here.
@@ -75,6 +81,7 @@ async def schedule(db: AsyncSession, watch: Watch, run_at: datetime, *, urgent: 
 
 async def create(db: AsyncSession, new: WatchIn, now: datetime) -> Watch:
     await _check_login(db, new.login_id)
+    await _check_model(db, new.ai_model_id)
     settings = new.model_dump(exclude={"areas", "name"})
     watch = Watch(**settings, name=new.name or urlsplit(new.url).hostname, created_at=now, areas=[])
     _set_areas(watch, new.areas)
@@ -91,6 +98,8 @@ async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime)
     if "login_id" in change.model_fields_set and change.login_id != watch.login_id:
         await _check_login(db, change.login_id)
         new_address = True  # another account sees other things
+    if "ai_model_id" in change.model_fields_set:
+        await _check_model(db, change.ai_model_id)
     for setting in change.model_fields_set - {"areas"}:
         setattr(watch, setting, getattr(change, setting))
     watch.name = watch.name or urlsplit(watch.url).hostname
@@ -98,7 +107,7 @@ async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime)
         _set_areas(watch, change.areas)
     if new_address:
         for area in watch.areas:
-            area.text = None
+            area.text = area.told = None
     if new_address or "areas" in change.model_fields_set:
         watch.picture_id = None  # it shows something else. The daily clean-up removes it
     # The edit may be what solves the problem, or what makes the quick way work.
@@ -174,9 +183,9 @@ def _set_areas(watch: Watch, areas: list[AreaIn]) -> None:
     for position, new in enumerate(areas):
         area = existing.pop(new.id, None) if new.id else None
         if area is None:
-            area = Area(text=None)
+            area = Area(text=None, told=None)
         elif (area.selector, area.exact) != (new.selector, new.exact):
-            area.text = None
+            area.text = area.told = None
         area.position, area.name = position, new.name
         area.selector, area.exact, area.may_disappear = new.selector, new.exact, new.may_disappear
         result.append(area)

@@ -12,6 +12,7 @@ from app.errors import AppError
 from app.events import tell
 from app.jobs import queue
 from app.vault import seal
+from app.watches.models import Watch
 
 NEEDS_ADDRESS = ("ollama", "other")
 WITHOUT_KEY = ("ollama", "other")
@@ -96,6 +97,26 @@ async def delete(db: AsyncSession, id: UUID) -> None:
     if model.is_default and (others := await find(db)):
         others[0].is_default = True
     await tell(db, "ai", id)
+
+
+async def model_for(db: AsyncSession, watch: Watch) -> AiModel | None:
+    """The model that looks at the changes of this watch, if there is one that works."""
+    if watch.ai_off:
+        return None
+    query = select(AiModel).where(AiModel.is_default)
+    if watch.ai_model_id:
+        query = select(AiModel).where(AiModel.id == watch.ai_model_id)
+    model = await db.scalar(query)
+    return model if model is not None and model.works else None
+
+
+async def with_problems(db: AsyncSession) -> Sequence[AiModel]:
+    """Models that active watches rely on, and that don't work at the moment."""
+    relies = select(Watch.id).where(~Watch.paused, ~Watch.ai_off)
+    chosen = relies.where(Watch.ai_model_id == AiModel.id).exists()
+    default = AiModel.is_default & relies.where(Watch.ai_model_id.is_(None)).exists()
+    broken = AiModel.problem.is_not(None) & ~AiModel.trying
+    return (await db.scalars(select(AiModel).where(broken, chosen | default).order_by(AiModel.name))).all()
 
 
 def _check(model: AiModel) -> None:

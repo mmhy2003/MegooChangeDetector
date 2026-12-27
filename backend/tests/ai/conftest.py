@@ -10,7 +10,13 @@ from app.ai.models import AiModel
 from app.jobs import queue
 from tests.alerts.pretend import PretendService
 
-OK = {"answer": {"works": True}, "tokens_in": 70, "tokens_out": 30}
+
+def judged(matters="yes", summary="", highlight="", reason="Because"):
+    answer = {"reason": reason, "matters": matters, "summary": summary, "highlight": highlight}
+    return {"answer": answer, "tokens_in": 70, "tokens_out": 30}
+
+
+OK = judged()
 
 
 def failed(code, **more):
@@ -19,11 +25,17 @@ def failed(code, **more):
 
 @pytest.fixture
 def container():
-    """The container "ai", which gives the answers of the test, and the last one again and again."""
-    answers = [OK]
+    """The container "ai", which gives the answers of the test, and the last one again and again.
+
+    Without any, it gets the examples right with which models are tried out.
+    """
+    answers = []
 
     def answer(request):
-        body = answers.pop(0) if len(answers) > 1 else answers[0]
+        if answers:
+            body = answers.pop(0) if len(answers) > 1 else answers[0]
+        else:
+            body = judged("no" if "Updated at" in request.json["user"] else "yes")
         return 200, {"Content-Type": "application/json"}, json.dumps(body).encode()
 
     service = PretendService(answer)
