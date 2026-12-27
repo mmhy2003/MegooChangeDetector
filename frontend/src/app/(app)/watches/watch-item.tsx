@@ -69,7 +69,7 @@ export function WatchItem({ watch, timezone, now, selection }: Props) {
           <span className="grid min-w-0 flex-1 content-start gap-0.5">{content}</span>
         </label>
       ) : (
-        <Link href={`/watches/${watch.id}`} className={cn(CARD, "grid content-start gap-0.5 focus-visible:outline-2")}>
+        <Link href={`/watches/${watch.id}`} prefetch={false} className={cn(CARD, "grid content-start gap-0.5 focus-visible:outline-2")}>
           {content}
         </Link>
       )}

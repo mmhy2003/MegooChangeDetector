@@ -59,7 +59,7 @@ class Trials:
             except AiFailed:
                 pass  # the asker has written down why
         async with self.sessions.begin() as db:
-            # First the model and then the job, as when the user changes it. Or both could wait for each other.
+            # First the model and then the job, as when the user changes it. Or both could wait for ever.
             model = await db.get(AiModel, model.id, with_for_update=True, populate_existing=True)
             if not await queue.finish(db, job) or model is None:
                 return  # it was changed meanwhile, and is tried again

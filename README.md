@@ -2,7 +2,9 @@
 
 Watches web pages for you, including pages behind a login, and tells you when something you care about changes. It's installed on your own computer or server, for one person.
 
-> **Being built.** It watches public pages, shows every change with the text and a picture from before and after, and alerts you on your phone or in Telegram. It can also watch pages behind a login. For sites behind Cloudflare it can ask FlareSolverr for help, and AI can find, filter and sum up changes. Neither has been tried for real yet. Bulk actions and backups come next. See the [plan](docs/PRD.md).
+It shows every change with the text and a picture from before and after, and alerts you on your phone or in Telegram. AI can find what matters to you, leave out the rest, and sum up what changed.
+
+> **Version 1 is complete, but nobody has used it for real yet.** Everything is tested automatically against pretend sites and services. Real logins, phones, AI models and sites behind Cloudflare are still to be tried. [This list](docs/checklist.md) says how, and what matters most.
 
 ## Install
 
@@ -23,7 +25,7 @@ make up
 2. Tap on what you care about, such as a price or a date. **Larger** and **Smaller** adjust it, and **Find text** helps on a small screen.
 3. Choose **Start watching**. It checks every hour, unless you choose otherwise under **More options**.
 
-Changes appear on the home screen by themselves.
+Changes appear on the home screen by themselves. To pause, tag, check or delete many watches at once, choose **Select** above the list.
 
 ## Watch pages behind a login
 

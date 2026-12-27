@@ -278,9 +278,10 @@ test.describe("with a keyboard", () => {
 });
 
 test("the checker's door is closed from outside", async ({ request }) => {
-  const response = await request.get("http://caddy/internal/login-browser/00000000-0000-0000-0000-000000000000");
-  expect(response.status()).toBe(404);
-  expect(response.headers()["content-type"]).toContain("text/html"); // the frontend's answer, not the API's
+  // The frontend answers as for every address that it doesn't know, and not the API.
+  const response = await request.get("http://caddy/internal/login-browser/00000000-0000-0000-0000-000000000000", { maxRedirects: 0 });
+  expect(response.status()).toBe(307);
+  expect(response.headers().location).toMatch(/^\/sign-in\?next=%2Finternal/);
 });
 
 for (const colorScheme of ["light", "dark"] as const) {
