@@ -52,6 +52,16 @@ test("what happens while the page is still opening isn't missed", async ({ page 
   await expect(entry(page, /14 January → 2 February/)).toBeVisible();
 });
 
+test("on a slow phone, a tap right after opening the app isn't lost", async ({ page }) => {
+  await changed(page);
+  const phone = await page.context().newCDPSession(page);
+  await phone.send("Emulation.setCPUThrottlingRate", { rate: 5 });
+  await page.goto("/");
+  // At once, so without waiting for anything else: nothing may appear above it and move it away.
+  await entry(page, /14 January → 2 February/).click();
+  await expect(page).toHaveURL(/\/changes\/[0-9a-f-]{36}$/);
+});
+
 test("the change shows before, after and pictures with the area marked", async ({ page }) => {
   const { site } = await changed(page);
   await page.goto("/");

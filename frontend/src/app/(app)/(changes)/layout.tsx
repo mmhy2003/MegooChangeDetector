@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
 
 import { AlertNotices } from "@/app/(app)/(changes)/alert-notices";
@@ -5,6 +6,7 @@ import { ChangesPane } from "@/app/(app)/(changes)/changes-pane";
 import { SignInLink } from "@/components/login-state";
 import { ProblemPanel } from "@/components/problem-panel";
 import { Button } from "@/components/ui/button";
+import { NO_ALERTS } from "@/lib/no-alerts";
 import { getTimezone, requireSignedIn, serverApi } from "@/lib/server-api";
 import type { AlertChannels, Attention, ChangeList } from "@/lib/types";
 
@@ -25,7 +27,7 @@ export default async function ChangesLayout({ children }: LayoutProps<"/">) {
       now={new Date().toISOString()}
       attention={
         <>
-          {channels && <AlertNotices channels={channels} />}
+          {channels && <AlertNotices channels={channels} putAway={(await cookies()).has(NO_ALERTS)} />}
           {aiProblems?.map((problem) => (
             <div key={problem} className="grid gap-1 rounded-xl bg-attention-surface p-3 text-attention-surface-foreground">
               <p className="font-semibold">AI isn&apos;t working</p>

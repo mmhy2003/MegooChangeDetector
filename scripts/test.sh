@@ -51,7 +51,7 @@ run_e2e_cloudflare() {
   export COMPOSE_PROFILES=cloudflare  # as in .env
   group e2e_cloudflare "${E2E[@]}" up -d --wait flaresolverr && e2e_tests e2e_cloudflare cloudflare
 }
-run_e2e_ai() { e2e_tests e2e_ai ai && logs_have_no_secrets e2e_ai; }
+run_e2e_ai() { group e2e_ai "${E2E[@]}" up -d --wait ai && e2e_tests e2e_ai ai && logs_have_no_secrets e2e_ai; }
 run_e2e_logins() { e2e_tests e2e_logins logins && logs_have_no_secrets e2e_logins; }
 
 # "correct horse" is also the password of the test site, and "demo-…" are its users and cookies.

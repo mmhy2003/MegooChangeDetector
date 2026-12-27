@@ -24,6 +24,7 @@
 - After an Ollama answer it asks Ollama for details, and stops everything around it until it gets them. So each question has a thread of its own, and the container starts over if all of them are stuck.
 - Changes of one watch were judged in the wrong order after a restart. Now they keep their place in line.
 - Comparing two texts with 15,000 changed lines took 30 seconds. More than 2,000 changed lines aren't compared for AI any more, and such a change always alerts.
+- On slow devices, a tap right after opening the app was lost, because the note "Alerts are off" came in late and moved the list. This was older than AI, and is fixed.
 - When a page fails, Chromium shows its own error page a moment later, and that could stop the next visit. This was older than AI. The app waits for that page now.
 
 ## Local models, from the short trial
