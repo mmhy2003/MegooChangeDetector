@@ -37,6 +37,17 @@ for secret in $(sed -n 's/^[A-Z_]*\(KEY\|PASSWORD\)=//p' "$work/env") SECRET- "c
   ! tar -xOf "$backup" database.dump | docker compose exec -T db pg_restore -f - | grep -F -e "$secret" > /dev/null || fail "a secret is in the dump"
 done
 
+step "a backup, while pictures come and go"
+docker compose run --rm -T --no-deps checker sh -c '
+  cd /data/pictures && for i in $(seq 1 20000); do echo x > other-$i; done
+  for i in $(seq 1 60); do rm -f other-$i; echo y > new-$i; echo longer >> other-19999; sleep 0.2; done; rm -f other-* new-*' &
+coming=$!
+sleep 4
+for _ in 1 2 3; do scripts/backup.sh busy > "$work/out" 2>&1 || fail "no backup while pictures come and go"; done
+wait $coming
+chmod 755 "$BACKUPS"; scripts/backup.sh busy > "$work/out" 2>&1
+is "who can read the folder afterwards" "$(stat -c %a "$BACKUPS")" 700
+
 step "changes afterwards, and restore"
 query "UPDATE watch SET name = 'changed'; DELETE FROM change"
 docker compose run --rm -T --no-deps checker sh -c 'rm /data/pictures/*.jpg'
@@ -62,6 +73,8 @@ refused "$work/nothing.tar" "There's no file"
 refused "" "Which one?"
 tar -C "$work/x" --transform 's,^about,../about,' -P -cf "$work/dots.tar" about.json database.dump; refused "$work/dots.tar" "This isn't a backup"
 ln -s /etc/passwd "$work/x/link"; tar -C "$work/x" --transform 's,^link,pictures/00000000-0000-0000-0000-000000000000.jpg,' -cf "$work/link.tar" about.json database.dump link; refused "$work/link.tar" "This isn't a backup"
+mkdir "$work/x/many"; for i in $(seq 1 9999); do echo x > "$work/x/many/00000000-0000-0000-0000-00000000$(printf %04d "$i").jpg"; done
+tar -C "$work/x" --transform 's,^link,pictures/00000000-0000-0000-0000-000000000000.jpg,;s,^many,pictures,' -cf "$work/links.tar" about.json database.dump link many; refused "$work/links.tar" "This isn't a backup"
 again() { tar -C "$work/x" -cf "$1" about.json database.dump pictures; }
 sed -i.bak 's/"revision": "[^"]*"/"revision": "ffffffffffff"/' "$work/x/about.json"; again "$work/newer.tar"; refused "$work/newer.tar" "newer version"
 mv "$work/x/about.json.bak" "$work/x/about.json"
@@ -86,6 +99,31 @@ EOF
     is "the data" "$(query 'SELECT name FROM watch')" "Order مرحبا"
   else
     says "Nothing was changed."; unchanged
+  fi
+  is "databases" "$(query 'SELECT count(*) FROM pg_database')" 4
+done
+
+step "the picture of the current data, when a restore of the same ones is cut off"
+cat > "$work/bin/docker" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *"tar -C /data/pictures"*) head -c 3000 | $(command -v docker) "\$@" ;; *) exec $(command -v docker) "\$@" ;; esac
+EOF
+PATH="$work/bin:$PATH" restore "$backup" && fail "it goes on without all pictures"
+says "Nothing was changed."
+is "pictures" "$(part pictures <<< "$(look)")" "$(part pictures <<< "$before")"
+
+step "when Ctrl+C reaches docker itself at the swap"
+for real in no yes; do
+  query "UPDATE watch SET name = 'mine'"
+  cat > "$work/bin/docker" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *"ALTER DATABASE"*) [ $real = no ] || $(command -v docker) "\$@"; exit 130 ;; esac
+exec $(command -v docker) "\$@"
+EOF
+  if PATH="$work/bin:$PATH" restore "$backup"; then
+    says "Restored."; is "the data" "$real $(query 'SELECT name FROM watch')" "yes Order مرحبا"
+  else
+    says "Nothing was changed."; is "the data" "$real $(query 'SELECT name FROM watch')" "no mine"
   fi
   is "databases" "$(query 'SELECT count(*) FROM pg_database')" 4
 done

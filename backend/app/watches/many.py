@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import AppError
 from app.events import tell
+from app.logins.models import Login
 from app.watches import service
 from app.watches.models import Watch
 from app.watches.schemas import ManyIn, ManyOut
@@ -16,11 +17,14 @@ async def do(db: AsyncSession, wanted: ManyIn, now: datetime) -> ManyOut:
     tag = (wanted.tag or "").strip()
     if wanted.action in ("add_tag", "remove_tag") and not tag:
         raise AppError(422, "tag_missing", "Enter a tag.")
-    # Always in the same order, so that two actions at once can't each hold what the other one needs.
+    # Always in the same order: watches, then their logins, then jobs. Or two actions at once could each hold
+    # what the other one needs.
     # What was deleted meanwhile isn't there any more, which is no news to anyone.
     locked = select(Watch).where(Watch.id.in_(wanted.ids)).order_by(Watch.id).with_for_update()
     watches = (await db.scalars(locked)).all()
-    logins = await service.logins(db, watches)
+    ids = {watch.login_id for watch in watches}
+    in_use = select(Login).where(Login.id.in_(ids)).order_by(Login.id).with_for_update(read=True)
+    logins = {login.id: login for login in await db.scalars(in_use)}
     result = ManyOut(done=0, left_out=[])
     for watch in sorted(watches, key=lambda watch: watch.name.casefold()):
         match wanted.action:

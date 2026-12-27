@@ -37,6 +37,7 @@ const GROUPS: Record<string, Project[]> = {
   screens: [
     { name: "fill", testMatch: "every-screen.setup.ts", use: { viewport: SIZES["390"] } },
     { name: "screens", testMatch: "every-screen.spec.ts", dependencies: ["fill"], use: { viewport: SIZES["390"] } },
+    { name: "acting", testMatch: "after-acting.spec.ts", dependencies: ["screens"], use: { viewport: SIZES["390"] } },
   ],
   "api-down": [{ name: "api-down", testMatch: "api-down.spec.ts" }],
 };

@@ -9,7 +9,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.jobs import queue
 from app.jobs.models import Job
+from app.logins import service as logins
 from app.logins.models import Login
+from app.logins.sessions import Session
 from app.watches import many, service
 from app.watches.models import Watch
 from app.watches.schemas import ManyIn, WatchIn
@@ -129,6 +131,32 @@ async def test_two_actions_for_the_same_watches_at_once(add, db, clock):
         await asyncio.gather(do("pause", ids), do("resume", ids[::-1]), do("add_tag", ids[3:] + ids[:3]))
     paused = {w.paused for w in (await now(db)).values()}
     assert len(paused) == 1  # one after the other, never half of each
+
+
+@pytest.mark.parametrize("other", ["signed_in", "deleted"])
+async def test_together_with_a_change_of_their_login(other, add, db, clock):
+    """All of them have the same name, as watches of one site without a name do."""
+    sessions = async_sessionmaker(db.bind, expire_on_commit=False)
+    for _ in range(12):
+        login = Login(name="Shop", sign_in_url="https://x.com", state="ready", created_at=clock())
+        db.add(login)
+        await db.commit()
+        ids = [(await add("Same", login_id=login.id)).id for _ in range(8)]
+
+        async def act(action, ids=ids):
+            async with sessions.begin() as session:
+                await many.do(session, ManyIn(ids=ids, action=action), clock())
+
+        async def change_login(id=login.id):
+            async with sessions.begin() as session:
+                if other == "deleted":
+                    await logins.delete(session, id)
+                else:
+                    await logins.signed_in(
+                        session, id, Session({"cookies": [], "origins": []}, {}), None, None, clock()
+                    )
+
+        await asyncio.gather(act("pause"), change_login(), act("resume"))
 
 
 @pytest.mark.parametrize(

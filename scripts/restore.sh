@@ -18,7 +18,8 @@ file=${1:-}
 # What's in it, before anything of it is used
 names='^(about\.json|database\.dump|pictures/([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jpg)?)$'
 found=$(tar -tf "$file" 2> /dev/null) || fail "This isn't a backup of Megoo, or it's damaged."
-if grep -Evq "$names" <<< "$found" || tar -tvf "$file" | grep -vq '^[-d]'; then
+kinds=$(tar -tvf "$file")
+if grep -Evq "$names" <<< "$found" || grep -vq '^[-d]' <<< "$kinds"; then
   fail "This isn't a backup of Megoo."
 fi
 grep -qx about.json <<< "$found" && grep -qx database.dump <<< "$found" || fail "This isn't a backup of Megoo."
@@ -41,7 +42,7 @@ running=$(compose ps --status running --services)
 stopped=""
 clean_up() {
   # Whatever happened: what was running runs again, with the data that is there now.
-  sql -c "DROP DATABASE IF EXISTS megoo_new WITH (FORCE)" > /dev/null 2>&1 || true
+  sql -c "DROP DATABASE IF EXISTS megoo_new WITH (FORCE)" -c "DROP DATABASE IF EXISTS megoo_old WITH (FORCE)" > /dev/null 2>&1 || true
   if [ -n "$stopped" ]; then compose start $stopped || echo "Start the app with: make up"; fi
   grep -qx db <<< "$running" || compose stop db
 }
@@ -51,13 +52,14 @@ compose up -d --wait db
 # After a power cut in the middle of an earlier restore
 sql -c "DROP DATABASE IF EXISTS megoo_new WITH (FORCE)" -c "DROP DATABASE IF EXISTS megoo_old WITH (FORCE)" 2> /dev/null
 
+# From here on, nothing may change what's there, or it wouldn't be in the backup of it.
+stopped=$(grep -xE "api|checker" <<< "$running" || true)
+[ -z "$stopped" ] || compose stop $stopped
+
 if [ "$(sql -d megoo -c "SELECT to_regclass('account') IS NOT NULL")" = t ] && [ -n "$(sql -d megoo -c 'SELECT 1 FROM account')" ]; then
   echo "First, a backup of what's there now:"
   scripts/backup.sh before-restore | sed -n 1p
 fi
-
-stopped=$(grep -xE "api|checker" <<< "$running" || true)
-[ -z "$stopped" ] || compose stop $stopped
 
 echo "Restoring…"
 sql -c "CREATE DATABASE megoo_new"
@@ -66,15 +68,19 @@ tar -xOf "$file" database.dump |
   fail "The backup is damaged. Nothing was changed."
 run api sh -c 'export DATABASE_URL="${DATABASE_URL%/*}/megoo_new"; alembic upgrade head > /dev/null 2>&1 && python -m app.cli after-restore' ||
   fail "The backup couldn't be brought up to date. Nothing was changed."
-# Next to those that are there: each has a name of its own, and the daily clean-up removes what nobody needs.
-run checker tar -C /data/pictures --strip-components 1 --no-same-permissions -xf - pictures < "$file" ||
+# Next to those that are there, which stay as they are. The daily clean-up removes what nobody needs.
+run checker tar -C /data/pictures --strip-components 1 --skip-old-files --no-same-permissions -xf - pictures < "$file" ||
   fail "The pictures couldn't be restored. Nothing was changed."
 
 trap '' INT TERM HUP  # only a moment, and not to be stopped halfway
-sql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('megoo', 'megoo_new')" > /dev/null
-sql -c "BEGIN" -c "ALTER DATABASE megoo RENAME TO megoo_old" -c "ALTER DATABASE megoo_new RENAME TO megoo" -c "COMMIT" ||
-  fail "The database was in use. Nothing was changed. Try again."
-sql -c "DROP DATABASE megoo_old WITH (FORCE)" || true
+sql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('megoo', 'megoo_new')" > /dev/null || true
+sql -c "BEGIN" -c "ALTER DATABASE megoo RENAME TO megoo_old" -c "ALTER DATABASE megoo_new RENAME TO megoo" -c "COMMIT" || sleep 2
+# Ctrl+C reaches docker all the same, while the database goes on. So only the database knows what has happened.
+swapped=""
+for _ in 1 2 3 4 5; do
+  swapped=$(sql -c "SELECT count(*) FROM pg_database WHERE datname = 'megoo_new'") && break || sleep 1
+done
+[ "$swapped" = 0 ] || fail "The database was in use. Nothing was changed. Try again."
 
 echo "Restored. Sign in again on each device, with the password from the time of the backup."
 if [ -n "$other_key" ]; then

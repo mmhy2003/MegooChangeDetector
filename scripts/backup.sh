@@ -10,6 +10,7 @@ run() { compose run --rm -T --no-deps "$@"; }
 
 backups=${BACKUPS:-backups}
 mkdir -p "$backups"
+chmod 700 "$backups"  # also if something else has made it
 name="$backups/${1:-megoo}-$(date +%Y-%m-%d-%H%M%S).tar"
 work=$(mktemp -d)
 started=""
@@ -29,10 +30,12 @@ run api python -m app.cli about > "$work/about.json"
 # First the database, then the pictures: so every picture that the database knows is there.
 compose exec -T db pg_dump -U megoo -Fc megoo > "$work/database.dump"
 # In the container, because only there are the pictures. about.json comes first, so that it's found quickly.
+# Checks go on meanwhile, and each replaces a picture. tar notices that and ends with 1, which is all right.
 tar -C "$work" -cf - about.json database.dump | run api sh -c '
   set -e
   cd "$(mktemp -d)" && tar -xf -
-  tar --transform "s,^\.\(/\|\$\),pictures\1," --owner 0 --group 0 -cf - about.json database.dump -C /data/pictures .
+  tar --warning=no-file-changed --warning=no-file-removed --transform "s,^\.\(/\|\$\),pictures\1," \
+    --owner 0 --group 0 -cf - about.json database.dump -C /data/pictures . || [ $? = 1 ]
 ' > "$name.part"
 tar -tf "$name.part" database.dump > /dev/null  # it can be read
 mv "$name.part" "$name"

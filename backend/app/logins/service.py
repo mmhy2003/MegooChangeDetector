@@ -61,14 +61,15 @@ async def change(db: AsyncSession, id: UUID, change: LoginChange) -> Login:
 
 async def delete(db: AsyncSession, id: UUID) -> None:
     """Its watches can't see their pages any more, so they're paused."""
-    # Watches are always locked before logins.
-    login = await get(db, id)
-    for watch in (await watches_of(db, [login]))[login.id]:
+    # Watches are always locked before logins, in the order of their ids, and jobs come last.
+    mine = select(Watch).where(Watch.login_id == id).order_by(Watch.id).with_for_update()
+    waiting = (await db.scalars(mine)).all()
+    login = await get(db, id, lock=True)
+    for watch in waiting:
         await watches.pause(db, watch.id)
         watch.login_id = None
         watch.version += 1
     await db.flush()
-    login = await get(db, id, lock=True)
     for kind in ("sign_in", "try_sign_in"):
         await queue.remove(db, kind, login.id)
     await db.delete(login)
