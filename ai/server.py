@@ -42,9 +42,10 @@ class Question:
 
 
 class Failed(Exception):
-    def __init__(self, code: str, after: int | None = None):
+    def __init__(self, code: str, after: int | None = None, tokens: tuple[int, int] = (0, 0)):
         super().__init__(code)
         self.code = code
+        self.tokens = tokens  # in and out, which have to be paid all the same
         self.after = after  # seconds that the provider asks to wait
 
 
@@ -111,7 +112,12 @@ def _ask(litellm, question: Question, until: float, structured: bool) -> dict[st
         raise Failed(_code(litellm, error)) from None
     except Exception as error:
         raise Failed(_code(litellm, error), _after(error)) from None
-    return {"answer": _read(text, question.schema), "tokens_in": usage.prompt_tokens, "tokens_out": usage.completion_tokens}
+    tokens = usage.prompt_tokens, usage.completion_tokens
+    try:
+        answer = _read(text, question.schema)
+    except ValueError:
+        raise Failed("bad_answer", tokens=tokens) from None
+    return {"answer": answer, "tokens_in": tokens[0], "tokens_out": tokens[1]}
 
 
 def _make_known(litellm, model: str) -> None:
@@ -157,15 +163,20 @@ def _after(error: Exception) -> int | None:
 
 
 def _read(text: str | None, schema: dict[str, Any]) -> dict[str, Any]:
-    """The JSON in the answer. Some models put it into a sentence."""
+    """The JSON in the answer. Some models put it into a sentence. Raises ValueError if it doesn't fit."""
     text = text or ""
     found = re.search(r"\{.*\}", text, re.DOTALL)
     try:
         answer = json.loads(found[0] if found else text)
         jsonschema.validate(answer, schema)
-    except (ValueError, RecursionError, jsonschema.ValidationError):
-        raise Failed("bad_answer") from None
+    except (RecursionError, jsonschema.ValidationError):
+        raise ValueError from None
     return answer
+
+
+def _error(failed: Failed) -> dict[str, Any]:
+    tokens = {"tokens_in": failed.tokens[0], "tokens_out": failed.tokens[1]}
+    return {"error": failed.code, "after": failed.after, "has": [], **tokens}
 
 
 async def models_of_ollama(address: str) -> list[str]:
@@ -204,10 +215,10 @@ class Server:
         try:
             return web.json_response(await self.ask(question))
         except Failed as failed:
-            result: dict[str, Any] = {"error": failed.code, "after": failed.after, "has": []}
+            result = _error(failed)
         except Exception as error:
             print("A question failed:", type(error).__name__)  # not its message
-            result = {"error": "failed", "after": None, "has": []}
+            result = _error(Failed("failed"))
         if result["error"] == "unknown_model" and question.provider == "ollama" and question.address:
             result["has"] = await models_of_ollama(question.address)
         return web.json_response(result)

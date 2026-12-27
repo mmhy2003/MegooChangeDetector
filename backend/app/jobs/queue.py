@@ -18,6 +18,7 @@ RETRY_AFTER = timedelta(seconds=30)
 # The checker takes these separately, so that an alert never waits for a page.
 PAGES = ("check", "preview", "try_sign_in", "clean_up")
 ALERTS = ("deliver",)
+QUESTIONS = ("try_model", "suggest", "judge")  # to AI
 SIGN_INS = ("sign_in",)  # each takes as long as the user does
 
 

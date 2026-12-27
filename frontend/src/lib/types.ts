@@ -118,3 +118,22 @@ export type Login = LoginName & {
 
 /** Of FlareSolverr, which tries to pass Cloudflare's check. */
 export type CloudflareState = { state: "off" | "ready" | "not_answering" };
+
+export type AiProvider = "openai" | "anthropic" | "gemini" | "mistral" | "openrouter" | "ollama" | "other";
+
+export type AiModel = {
+  id: string;
+  name: string;
+  provider: AiProvider;
+  model: string;
+  address: string | null;
+  has_key: boolean;
+  is_default: boolean;
+  state: "trying" | "ready" | "failed";
+  note: string | null; // what its trial showed
+  problem: string | null;
+  // this month
+  requests: number;
+  tokens_in: number;
+  tokens_out: number;
+};

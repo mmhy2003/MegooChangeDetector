@@ -63,7 +63,7 @@ async def test_asks_without_the_structure_if_it_is_refused(provider, ask, preten
 async def test_an_answer_that_does_not_fit(text, ask, pretend):
     key = await pretend({"text": text})
     answer = await ask("other", key)
-    assert answer["error"] == "bad_answer"
+    assert (answer["error"], answer["tokens_in"]) == ("bad_answer", 70)
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic", "gemini", "ollama", "other"])

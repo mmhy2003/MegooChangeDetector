@@ -13,6 +13,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app import clock as real_clock
+from app.ai.asking import make_asker
+from app.ai.jobs import Trials
 from app.alerts.bot import Bot
 from app.alerts.sending import Deliveries
 from app.alerts.setup import make_channels
@@ -33,7 +35,7 @@ from app.pages.preview import Previews
 log = logging.getLogger("checker")
 
 # How many at once, and how many more while they wait for FlareSolverr. It does one page at a time.
-LANES = {queue.PAGES: (2, 2), queue.ALERTS: (4, 0), queue.SIGN_INS: (1, 0)}
+LANES = {queue.PAGES: (2, 2), queue.ALERTS: (4, 0), queue.QUESTIONS: (2, 0), queue.SIGN_INS: (1, 0)}
 ALIVE = Path("/tmp/alive")  # noqa: S108  (the health check looks at its age)
 
 Work = Callable[[Job], Awaitable[None]]
@@ -159,6 +161,7 @@ async def main() -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     channels = make_channels(sessions, clock)
     doors = make_doors(sessions, clock)
+    asker = make_asker(sessions, clock)
     async with Chrome(settings.browser_url) as chrome:
         checker = Checker(
             sessions,
@@ -167,6 +170,7 @@ async def main() -> None:
                 "check": Checks(sessions, chrome, clock, channels, doors).run,
                 "preview": Previews(sessions, chrome, clock, doors).run,
                 "clean_up": CleanUp(sessions, clock).run,
+                "try_model": Trials(sessions, asker, clock).run,
                 "deliver": Deliveries(sessions, channels, clock).run,
                 "try_sign_in": Tries(sessions, chrome, clock, doors).run,
                 "sign_in": SignIns(sessions, chrome, clock, settings.api_address, doors=doors).run,
