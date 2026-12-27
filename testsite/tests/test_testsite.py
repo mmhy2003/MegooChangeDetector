@@ -96,3 +96,9 @@ def test_page_that_lets_you_in_after_running_a_script(client):
     assert "location.reload()" in r.text
     client.cookies.set("passed", "1")
     assert client.get("/page/wall").text == "<h1>In</h1>"
+
+
+def test_a_picture_is_known_by_its_name(client):
+    one, same, other = (client.get(f"/picture/{end}") for end in ("shoe?sig=1", "shoe?sig=2", "hat"))
+    assert one.headers["content-type"] == "image/svg+xml"
+    assert one.text == same.text != other.text

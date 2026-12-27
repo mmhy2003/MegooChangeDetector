@@ -1,4 +1,9 @@
+from io import BytesIO
+
 import pytest
+from PIL import Image
+from playwright.async_api import Page
+from playwright.async_api import TimeoutError as PlaywrightTimeout
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.jobs import queue
@@ -60,3 +65,65 @@ async def test_preview_of_a_page_that_fails_says_why(signed_in, site, finish):
 async def test_preview_of_an_unusable_address(signed_in):
     r = await signed_in.post("/api/previews", json={"url": "file:///etc/passwd"})
     assert r.json()["detail"]["code"] == "unusable_address"
+
+
+async def picture_of(client, preview):
+    answer = await client.get(f"/api/pictures/{preview['picture_id']}")
+    return Image.open(BytesIO(answer.content)).convert("RGB")
+
+
+async def test_a_tall_page_keeps_its_layout(signed_in, site, finish):
+    lines = "<p>line</p>" * 400
+    await site.shows(f'<body style="margin:0"><div id="hero" style="height:100vh;background:#00f"></div>{lines}')
+    address = await ask(signed_in, site.url)
+    await finish()
+    preview = (await signed_in.get(address)).json()
+    assert (preview["width"], preview["height"], preview["shortened"]) == (1280, 10_000, True)
+    image = await picture_of(signed_in, preview)
+    assert image.size == (1280, 10_000)
+    assert image.getpixel((600, 790))[2] > 200
+    assert image.getpixel((600, 830))[0] > 200  # white: the banner is as tall as the window, and no taller
+
+
+async def test_pictures_further_down_are_loaded_and_boxes_fit(signed_in, site, finish):
+    # An image without a size pushes everything down once it's there.
+    images = "".join(
+        f'<img loading="lazy" style="display:block" src="/picture/{n}?size=700" alt="Number {n}">' for n in range(13)
+    )
+    await site.shows(f'<body style="margin:0">{images}<p style="height:60px;margin:0;background:#0f0">end</p>')
+    address = await ask(signed_in, site.url)
+    await finish()
+    preview = (await signed_in.get(address)).json()
+    image = await picture_of(signed_in, preview)
+    assert image.size == (1280, 9160)
+    end = next(e for e in preview["elements"] if e["text"] == "end")
+    assert end["box"] == [0, 9100, 1280, 60]
+    assert image.getpixel((600, 9130))[1] > 200
+    assert image.getpixel((300, 8800)) != image.getpixel((900, 8800))  # the last image is there
+
+
+async def test_what_only_appears_by_scrolling_is_not_offered(signed_in, site, finish):
+    # A check doesn't scroll, so it would never find it.
+    await site.shows("""<div id="a" style="height:3000px">top</div><script>
+      addEventListener('scroll', () => document.body.insertAdjacentHTML('beforeend', '<p>later</p>'), {once: true})
+    </script>""")
+    address = await ask(signed_in, site.url)
+    await finish()
+    texts = [e["text"] for e in (await signed_in.get(address)).json()["elements"]]
+    assert texts == ["top"]
+
+
+async def test_if_the_tall_picture_fails_there_is_a_shorter_one(signed_in, site, finish, monkeypatch):
+    await site.shows('<body style="margin:0"><div style="height:9000px">x</div>')
+    take = Page.screenshot
+
+    async def screenshot(self, **options):
+        if options.get("full_page"):
+            raise PlaywrightTimeout("Timeout")
+        return await take(self, **options)
+
+    monkeypatch.setattr(Page, "screenshot", screenshot)
+    address = await ask(signed_in, site.url)
+    await finish()
+    preview = (await signed_in.get(address)).json()
+    assert (preview["state"], preview["height"], preview["shortened"]) == ("ready", 4000, True)

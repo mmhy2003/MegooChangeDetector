@@ -1,9 +1,10 @@
 import re
 import time
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
@@ -19,8 +20,19 @@ CONFIRM_AFTER = 4  # seconds until a new text is read once more
 MOST_CONFIRMATIONS = 3
 AROUND = 200  # pixels above and below the areas in a picture
 TALLEST_PICTURE = 4000
+LONGEST_SCROLLING = 10  # seconds
 
 Box = tuple[int, int, int, int]  # x, y, width, height on the whole page
+
+
+@dataclass(frozen=True)
+class Lost:
+    """What was there. If it can't be found any more, this tells whether it's gone or only somewhere else."""
+
+    tag: str
+    text: str
+    pictures: tuple[str, ...]
+    around: tuple[str, ...]  # selectors of what was around it
 
 
 @dataclass(frozen=True)
@@ -31,12 +43,23 @@ class Target:
     # Something that was picked. If the selector fits a second element, the page has changed, and
     # it's better to say so than to read the wrong one. Without it, the first visible match counts.
     exact: bool = False
+    # Pictures count too, and whether there's anything to see. Not for all, because a banner that keeps
+    # changing its picture would hold up reading.
+    look: bool = False
+    track: bool = False  # someone wants to know when it's gone
+    lost: Lost | None = None  # what it was the last time
 
 
 @dataclass(frozen=True)
 class Reading:
     text: str | None  # None: it isn't on the page. "": it is, but there's nothing to see
     box: Box | None
+    # Only with Target.look:
+    seen: bool = True  # there's something to see, such as a text or a picture
+    pictures: tuple[str, ...] = ()  # what they're known by, see page.js
+    # Only with Target.track:
+    unsure: bool = False  # it isn't where it was, but it could be somewhere else
+    lost: Lost | None = None
 
 
 @dataclass(frozen=True)
@@ -68,22 +91,23 @@ async def read(
     *,
     picture: bool,
     wait: bool = True,
-    known: Sequence[str | None] | None = None,
+    same: Callable[[Sequence[Reading]], bool] | None = None,
 ) -> Snapshot:
     """Reads parts of the page, once it has finished changing.
 
-    `known` are the texts from last time. Anything else is only believed when it's still the same a
-    few seconds later: some pages show "Loading…" for a while, with nothing to tell that more will come.
+    `same` says whether that's what was there the last time. Anything else is only believed when it hasn't
+    changed a few seconds later: some pages show "Loading…" for a while, with nothing to tell that more
+    will come.
     """
     targets = [t if isinstance(t, Target) else Target(t) for t in targets]
     found = await (_when_ready(page, targets) if wait else _look(page, targets))
     readings, shortened = _understand(found)
-    if wait and known is not None and [r.text for r in readings] != list(known):
+    if wait and same is not None and not same(readings):
         for _ in range(MOST_CONFIRMATIONS):
             await page.wait_for_timeout(CONFIRM_AFTER * 1000)
             before = readings
             readings, shortened = _understand(await _look(page, targets))
-            if [r.text for r in readings] == [r.text for r in before]:
+            if [_what(r) for r in readings] == [_what(r) for r in before]:
                 break
     image, size, top = None, None, 0
     if picture:
@@ -91,23 +115,33 @@ async def read(
     return Snapshot(readings, normal(await page.title()), image, size, top, shortened)
 
 
-def _understand(found: list[dict | None]) -> tuple[list[Reading], bool]:
+def _what(reading: Reading) -> tuple:
+    return reading.text, reading.seen, reading.pictures, reading.unsure
+
+
+def _understand(found: list[dict]) -> tuple[list[Reading], bool]:
     readings, shortened = [], False
     for part in found:
-        if part is None:
-            readings.append(Reading(None, None))
+        if part["box"] is None:
+            readings.append(Reading(None, None, seen=False, unsure=part["unsure"]))
             continue
         text = normal(part["text"])
         shortened |= part["long"] or len(text) > LONGEST_TEXT
-        readings.append(Reading(text[:LONGEST_TEXT], tuple(part["box"])))
+        lost = part["lost"]
+        if lost:
+            lost = Lost(lost["tag"], lost["text"], tuple(lost["pictures"]), tuple(lost["around"]))
+        pictures = tuple(normal(name) for name in part["pictures"])
+        readings.append(
+            Reading(text[:LONGEST_TEXT], tuple(part["box"]), part["seen"], pictures, lost=lost or None)
+        )
     return readings, shortened
 
 
-async def _look(page: Page, targets: list[Target]) -> list[dict | None]:
+async def _look(page: Page, targets: list[Target]) -> list[dict]:
     return await call(page, "read", {"targets": [asdict(t) for t in targets], "longest": LONGEST_TEXT})
 
 
-async def _when_ready(page: Page, targets: list[Target]) -> list[dict | None]:
+async def _when_ready(page: Page, targets: list[Target]) -> list[dict]:
     start = time.monotonic()
     try:
         # A text such as "Loading…" holds still as well, so first wait until nothing is on its way.
@@ -116,14 +150,44 @@ async def _when_ready(page: Page, targets: list[Target]) -> list[dict | None]:
         pass  # some pages never stop
     found, steady_since = await _look(page, targets), time.monotonic()
     while time.monotonic() - start < READY_WITHIN:
-        complete = all(part is not None and part["text"].strip() for part in found)
+        complete = all(part["box"] and (part["text"].strip() or part["pictures"]) for part in found)
         if time.monotonic() - steady_since >= (STEADY_FOR if complete else STEADY_FOR_WHEN_INCOMPLETE):
             break
         await page.wait_for_timeout(250)
         before, found = found, await _look(page, targets)
-        if [p and p["text"] for p in found] != [p and p["text"] for p in before]:
+        if [_seen(p) for p in found] != [_seen(p) for p in before]:
             steady_since = time.monotonic()
     return found
+
+
+def _seen(part: dict) -> tuple | None:
+    return part["box"] and (part["text"], part["seen"], part["pictures"])
+
+
+async def photograph(page: Page, tallest: int) -> tuple[bytes, tuple[int, int]]:
+    """A picture of the page from its top, in the layout that it has in a window of the usual size."""
+    # Many images are only loaded when they come into view.
+    start, y = time.monotonic(), 0
+    while y < min(tallest, await _height(page)) and time.monotonic() - start < LONGEST_SCROLLING:
+        await page.evaluate("y => scrollTo({ top: y, behavior: 'instant' })", y)
+        await page.wait_for_timeout(100)
+        y += HEIGHT
+    await page.evaluate("scrollTo({ top: 0, behavior: 'instant' })")
+    await page.wait_for_timeout(300)
+    height = min(tallest, await _height(page))
+    how = {"type": "jpeg", "quality": 75, "animations": "disabled"}
+    clip = {"x": 0, "y": 0, "width": WIDTH, "height": height}
+    try:
+        image = await page.screenshot(**how, full_page=True, clip=clip, timeout=12_000)
+        return image, (WIDTH, height)
+    except PlaywrightError:
+        if page.is_closed():
+            raise
+    # The other way: a taller window. The page can look different in it.
+    clip["height"] = height = min(height, TALLEST_PICTURE)
+    await page.set_viewport_size({"width": WIDTH, "height": max(height, HEIGHT)})
+    await page.wait_for_timeout(300)
+    return await page.screenshot(**how, clip=clip, timeout=15_000), (WIDTH, height)
 
 
 async def _take_picture(
@@ -141,7 +205,7 @@ async def _take_picture(
         await page.wait_for_timeout(300)
         found = await _look(page, targets)
         readings = [
-            replace(r, box=tuple(f["box"]) if f else None) for r, f in zip(readings, found, strict=True)
+            replace(r, box=f["box"] and tuple(f["box"])) for r, f in zip(readings, found, strict=True)
         ]
         top, bottom = _part_to_show(readings, await _height(page))
     # The end of the page can't be scrolled to the top of the window.

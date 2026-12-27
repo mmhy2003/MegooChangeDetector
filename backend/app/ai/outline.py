@@ -163,7 +163,7 @@ def chosen(answer: dict[str, Any], places: dict[int, Place]) -> list[Suggested]:
 def _tree(elements: Sequence[dict[str, Any]], empty_places: Sequence[dict[str, Any]]) -> list[_Node]:
     """In the order of the page. What looks like the part around it is left out."""
     nodes: list[_Node] = []
-    known: list[_Node] = []  # by the place in `elements`
+    known: list[_Node | None] = []  # by the place in `elements`
     waiting = sorted(empty_places, key=lambda empty: empty["at"])
 
     def add_empty(until: int) -> None:
@@ -175,6 +175,9 @@ def _tree(elements: Sequence[dict[str, Any]], empty_places: Sequence[dict[str, A
     for i, element in enumerate(elements):
         add_empty(i)
         parent = known[element["parent"]] if element["parent"] is not None else None
+        if not element["text"]:  # a picture or an empty place, which AI can't see
+            known.append(parent)
+            continue
         if parent and parent.text == element["text"] and _close(parent.box, element["box"]):
             # Two selectors for the same thing. The one that stands alone is steadier.
             if " > " in parent.selector and " > " not in element["selector"]:

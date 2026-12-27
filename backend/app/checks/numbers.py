@@ -1,4 +1,4 @@
-"""Finds the numbers in a text, in the ways people write them: 1,299.00, 1.299,00, 1 299 and ١٬٢٩٩."""
+"""Finds the numbers in a text, in the ways people write them: 1,299.00, 1.299,00, 1 299, in any digits."""
 
 import re
 import unicodedata
@@ -8,11 +8,12 @@ from typing import Literal
 
 type Point = Literal[".", ","]
 
-ARABIC_POINT = "٫"  # always stands before decimals
+ARABIC_POINT = "\u066b"  # always stands before decimals
 APOSTROPHE = "'"
 
-_STEERING = dict.fromkeys(map(ord, "\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"))
-_ALIKE = str.maketrans({"٬": APOSTROPHE, "’": APOSTROPHE, "\u00a0": " ", "\u2009": " ", "\u202f": " "})
+_STEERING = {*range(0x200E, 0x2010), 0x061C, *range(0x202A, 0x202F), *range(0x2066, 0x206A)}
+_THOUSANDS = {"\u066c": APOSTROPHE, "\u2019": APOSTROPHE, "\u00a0": " ", "\u2009": " ", "\u202f": " "}
+_ALIKE = str.maketrans(_THOUSANDS) | dict.fromkeys(_STEERING)
 # Digits, and more of them after a single sign. A new line is no such sign.
 _CHAIN = re.compile(rf"[0-9]+(?:[.,{ARABIC_POINT}{APOSTROPHE} ][0-9]+)*")
 
@@ -26,7 +27,7 @@ class Number:
 
 def numbers_in(text: str, point: Point | None = None) -> list[Number]:
     """`point`: the sign that the page is known to write before decimals. It settles what "1.299" is."""
-    text = text.translate(_STEERING).translate(_ALIKE)
+    text = text.translate(_ALIKE)
     text = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text)
     found: list[Number] = []
     for chain in _CHAIN.finditer(text):
@@ -86,4 +87,4 @@ def _negative(number: Number) -> Number:
 
 def _has_minus(text: str, start: int) -> bool:
     """Not in "10-20" or "A-5"."""
-    return text[start - 1 : start] in ("-", "−") and not text[max(0, start - 2) : start - 1].isalnum()
+    return text[start - 1 : start] in ("-", "\u2212") and not text[max(0, start - 2) : start - 1].isalnum()

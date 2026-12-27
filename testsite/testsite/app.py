@@ -1,11 +1,12 @@
 """A site that behaves like the ones MegooChangeDetector has to cope with."""
 
 import time
+import zlib
 from dataclasses import asdict
 from typing import Annotated, Literal
 
 from fastapi import Cookie, FastAPI, Form, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from testsite import pages
@@ -128,6 +129,14 @@ def create_app() -> FastAPI:
         if page.wall and not passed:
             return HTMLResponse(pages.wall(), 403)
         return HTMLResponse(page.html, page.status, page.headers)
+
+    @app.get("/picture/{name}")
+    def picture(name: str, size: int = 100):
+        """An image for each name. Its address can have anything else in it, as on sites that sign theirs."""
+        colour = zlib.crc32(name.encode()) % 360
+        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}">
+          <rect width="100%" height="100%" fill="hsl({colour} 80% 45%)"/></svg>"""
+        return Response(svg, media_type="image/svg+xml")
 
     @app.post("/control/page", status_code=204)
     def change_page(change: PageChange):

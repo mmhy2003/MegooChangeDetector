@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from uuid import UUID
@@ -24,7 +25,7 @@ from app.logins.sessions import Session
 from app.logins.visits import Access, SignedOut, access, keep, visit
 from app.pages.browser import Chrome
 from app.pages.loading import PageError, go
-from app.pages.reading import Snapshot, Target, read
+from app.pages.reading import Reading, Snapshot, Target, read
 from app.pictures import store
 from app.watches.models import Watch
 from app.watches.schedule import Schedule, next_check
@@ -48,6 +49,10 @@ class _Watch:
     targets: list[Target]
     has_picture: bool
     login: Access | None
+
+    def is_same(self, readings: Sequence[Reading]) -> bool:
+        """Whether that's what was there at the last check."""
+        return [reading.text for reading in readings] == [area.text for area in self.areas]
 
 
 @dataclass(frozen=True)
@@ -213,12 +218,11 @@ class Checks:
         """In one browser window from start to end, because some sites renew the session on every page."""
 
         async def look(page: Page) -> _Result:
-            known = [area.text for area in watch.areas]
-            snapshot = await read(page, watch.targets, picture=True, known=known)
+            snapshot = await read(page, watch.targets, picture=True, same=watch.is_same)
             decision = decide(watch.areas, snapshot.readings)
             if decision.look_again:
                 await go(page, watch.url, LIMIT)
-                snapshot = await read(page, watch.targets, picture=True, known=known)
+                snapshot = await read(page, watch.targets, picture=True, same=watch.is_same)
                 decision = decide(watch.areas, snapshot.readings)
             return _Result(snapshot, decision, None)
 
@@ -234,8 +238,8 @@ class Checks:
     async def _visit(self, watch: _Watch, quickly: bool, more_time: MoreTime) -> Snapshot:
         browser = await self.chrome.browser()
         async with self.doors.open(browser, watch.url, quickly=quickly, more_time=more_time) as page:
-            known = [area.text for area in watch.areas]
-            return await read(page, watch.targets, picture=not quickly, wait=not quickly, known=known)
+            how = {"picture": not quickly, "wait": not quickly, "same": watch.is_same}
+            return await read(page, watch.targets, **how)
 
     # Saving
 
