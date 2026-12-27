@@ -1,0 +1,275 @@
+"""Finds and does the steps that get a page ready, for the user and before every check.
+
+If it isn't certain that something is what the user tapped on, it isn't tapped.
+"""
+
+import re
+import time
+import unicodedata
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Literal
+
+from playwright.async_api import ElementHandle, Frame, Page
+from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeout
+
+from app.pages.loading import HEIGHT, PageError, runs_scripts
+from app.pages.script import about, call, keep
+from app.pages.step import Hide, Hop, Scroll, Step, Tap
+
+NEEDED_WITHIN = 10  # seconds
+OTHERS_WITHIN = 5  # for all that don't have to be there, together
+TAPPED_WITHIN = 2
+CALM_WITHIN = 3
+LONGEST_SCROLL = 15
+END_FOR = 1.5  # seconds without anything new at the end of the page
+A_MOMENT = 250  # milliseconds
+
+
+@dataclass
+class Prepared:
+    """What has happened in a check so far, also if it loads the page more than once."""
+
+    used: set[int] = field(default_factory=set)  # steps for things that were there
+    done: set[int] = field(default_factory=set)  # careful taps. Never again in this check
+
+
+def hide(steps: Sequence[Step]) -> list[Hide]:
+    return [step for step in steps if isinstance(step, Hide)]
+
+
+async def prepare(page: Page, steps: Sequence[Step], prepared: Prepared) -> None:
+    """Does what the user did, in order. Raises PageError if something that has to be there isn't."""
+    left = float(OTHERS_WITHIN)
+    has_scripts = runs_scripts(page)
+    for i, step in enumerate(steps):
+        await _hide(page, steps, prepared)
+        if isinstance(step, Scroll) and has_scripts:
+            await scroll_to_the_end(page)
+        if not isinstance(step, Tap):
+            continue
+        start = time.monotonic()
+        worked = False
+        if has_scripts and i not in prepared.done:
+            if step.careful:
+                prepared.done.add(i)  # before, because nobody knows what happens if it's cut off
+            wait = NEEDED_WITHIN if step.needed else left
+            worked = await tap(page, step, wait)
+            if not worked and step.needed and await _close_late_ones(page, steps, prepared):
+                worked = await tap(page, step, 0)  # something had come in front of it
+        if worked:
+            prepared.used.add(i)
+        elif step.needed:
+            raise PageError("step_failed", step.words or step.label)
+        else:
+            left = max(0, left - (time.monotonic() - start))
+    await _hide(page, steps, prepared)
+
+
+async def finish(page: Page, steps: Sequence[Step], prepared: Prepared) -> None:
+    """Right before reading: popups can be late."""
+    if runs_scripts(page):
+        await _close_late_ones(page, steps, prepared)
+    await _hide(page, steps, prepared)
+
+
+async def _close_late_ones(page: Page, steps: Sequence[Step], prepared: Prepared) -> bool:
+    closed = False
+    for i, step in enumerate(steps):
+        if isinstance(step, Tap) and not step.needed and i not in prepared.used | prepared.done:
+            if await tap(page, step, 0):
+                prepared.used.add(i)
+                closed = True
+                if step.careful:
+                    prepared.done.add(i)
+    return closed
+
+
+async def _hide(page: Page, steps: Sequence[Step], prepared: Prepared) -> None:
+    places = [i for i, step in enumerate(steps) if isinstance(step, Hide)]
+    if places:
+        parts = [steps[i].model_dump() for i in places]
+        found = await call(page, "hide", {"parts": parts, "keep": []})
+        prepared.used |= {i for i, there in zip(places, found, strict=True) if there}
+
+
+# Tapping
+
+
+async def tap(page: Page, step: Tap, wait: float) -> bool:
+    """False if it isn't there, or something is in front of it. `wait` is in seconds."""
+    end = time.monotonic() + wait
+    while True:
+        element = None
+        try:
+            element = await _find(page, step)
+            if element:
+                x, y = step.place or (None, None)
+                place = {"position": {"x": x, "y": y}} if step.place else {}
+                await element.click(timeout=TAPPED_WITHIN * 1000, **place)
+                await _calm(page)
+                return True
+        except PlaywrightTimeout:
+            pass  # something is in front of it, or it keeps moving
+        except PlaywrightError:
+            if page.is_closed():
+                raise
+            # The page has just moved on. What was looked for may be there in a moment.
+        if time.monotonic() >= end:
+            return False
+        await page.wait_for_timeout(A_MOMENT)
+
+
+async def _calm(page: Page) -> None:
+    """Waits for what the tap has set off. New windows are of no use."""
+    await page.wait_for_timeout(300)
+    for other in page.context.pages:
+        if other is not page:
+            await other.close()
+    try:
+        await page.wait_for_load_state("networkidle", timeout=CALM_WITHIN * 1000)
+    except PlaywrightTimeout:
+        pass  # some pages never stop
+
+
+async def _find(page: Page, step: Tap) -> ElementHandle | None:
+    """The element at its place if it's still the same one, or else the only one like it."""
+    what = step.model_dump(include={"tag", "words", "label"})
+    frame, here = page.main_frame, []
+    for hop in step.path:
+        here.append(hop.model_dump())
+        if hop.into == "frame":
+            around = (await keep(frame, "follow", here)).as_element()
+            frame, here = (await around.content_frame() if around else None), []
+            if frame is None:
+                break
+    if frame:
+        found = (await keep(frame, "atItsPlace", {"path": here, **what})).as_element()
+        if found:
+            return found
+        only = await _only_one([frame], what)
+        if only:
+            return only
+    return await _only_one(page.frames, what)
+
+
+async def _only_one(frames: Sequence[Frame], what: dict) -> ElementHandle | None:
+    found = []
+    for frame in frames:
+        try:
+            alike = await keep(frame, "lookAlikes", what)
+            count = await alike.evaluate("all => all.length")
+            if count:
+                found += [(await alike.get_property("0")).as_element()] * count
+        except PlaywrightError:
+            continue  # an advert that is still loading
+    return found[0] if len(found) == 1 else None
+
+
+# What the user taps on
+
+
+@dataclass(frozen=True)
+class NoTap:
+    """Why a tap there can't be a step."""
+
+    reason: Literal["typing", "unreachable", "nothing"]
+
+
+@dataclass(frozen=True)
+class Hit:
+    step: Tap
+    front: bool  # it lies in front of the page, like a popup
+    sends: bool  # it sends a form
+
+
+async def at(page: Page, x: float, y: float) -> Hit | NoTap:
+    """What's at this place of the whole page."""
+    behind = y >= HEIGHT  # bars that are fixed to the window are only at the top of the picture
+    await page.evaluate("y => scrollTo({ top: y, behavior: 'instant' })", y - HEIGHT / 2 if behind else 0)
+    x, y = x - await page.evaluate("scrollX"), y - await page.evaluate("scrollY")
+    frame, path, front = page.main_frame, [], False
+    while True:
+        what = "([source, x, y, behind]) => source.deepest(x, y, { behind })"
+        source = await keep(frame, "itself")
+        element = (await frame.evaluate_handle(what, [source, x, y, behind])).as_element()
+        inner = await element.content_frame() if element else None
+        if inner is None:
+            break
+        hops = await about(element, "pathTo")
+        path += [Hop(**hop) for hop in hops[:-1]] + [Hop(selector=hops[-1]["selector"], into="frame")]
+        front |= (await about(element, "tapOn")).get("front", False)
+        left, top = await element.evaluate(
+            "e => { const r = e.getBoundingClientRect(); return [r.x + e.clientLeft, r.y + e.clientTop] }"
+        )
+        x, y, frame, behind = x - left, y - top, inner, False
+    if element is None:
+        return NoTap("nothing")
+    found = await about(element, "tapOn")
+    if "reason" in found:
+        return NoTap(found["reason"])
+    place = None
+    if found["isLarge"]:
+        place = (round(x - found["box"][0]), round(y - found["box"][1]))
+    path += [Hop(**hop) for hop in found["path"]]
+    step = Tap(path=path, tag=found["tag"], words=found["words"], label=found["label"], place=place)
+    front |= found["front"]
+    return Hit(step.model_copy(update={"needed": not front}), front, found["sends"])
+
+
+# "Order now" is risky, "Sort order" and "Your orders" aren't. Whole words, without accents.
+_RISKY = """
+    buy, order, (place|submit) (your |my |the )?order, purchase, pay( now)?, check ?out, donate, send, submit,
+    delete, remove, cancel (my |your |the )?(order|subscription|account|booking|membership), subscribe,
+    sign up, book( now)?, reserve,
+    kaufen, bestellen, (be)?zahlen, spenden, senden, absenden, abschicken, loschen, entfernen, kundigen,
+    stornieren, abonnieren, buchen, reservieren,
+    acheter, commander, payer, envoyer, supprimer, resilier, s'?abonner, reserver, donner,
+    annuler (ma|la|mon|l')? ?(commande|abonnement),
+    comprar, pedir, pagar, enviar, eliminar, borrar, suscribir(se|me), reservar, donar,
+    cancelar (mi |el |la )?(pedido|suscripcion),
+    اشتر, اشتري, شراء, اطلب, طلب, ادفع, دفع, ارسل, ارسال, احذف, حذف, اشترك, اشتراك, احجز, تبرع,
+    الغاء (الطلب|الاشتراك)
+"""
+_RISKY_WORDS = re.compile(
+    rf"(?<!\w)(?:{'|'.join(word.strip() for word in _RISKY.split(',') if word.strip())})(?!\w)"
+)
+_NOT_RISKY = re.compile(
+    r"(?<!\w)(?:sort|in|by|reverse|without|not?|ohne|sans|sin)\s+(?:\w+\s+)?(?:order|\w+ing)(?!\w)"
+)
+# Agreeing to cookies often sends a form.
+_HARMLESS = re.compile(
+    r"accept|agree|allow|reject|decline|cookie|akzept|zustimm|ablehn|erlaub|refuse|autoris|acept|rechaz|permit"
+    r"|قبول|موافق|رفض|اوافق"
+)
+
+
+def risky_words(words: str) -> bool:
+    text = unicodedata.normalize("NFKD", words)
+    text = "".join(c for c in text if not unicodedata.category(c).startswith("M")).casefold()
+    return bool(_RISKY_WORDS.search(_NOT_RISKY.sub(" ", text)))
+
+
+def is_risky(hit: Hit) -> bool:
+    """Whether the user should think about having this done again and again. It can't know everything."""
+    words = f"{hit.step.words} {hit.step.label}"
+    plain = unicodedata.normalize("NFKD", words).casefold()
+    return risky_words(words) or (hit.sends and not _HARMLESS.search(plain))
+
+
+# Scrolling
+
+
+async def scroll_to_the_end(page: Page) -> None:
+    """Down for as long as there's more, and back up."""
+    start = since = time.monotonic()
+    before = 0
+    while time.monotonic() - start < LONGEST_SCROLL:
+        height, at_the_end = await call(page, "scrollOn")
+        if height != before or not at_the_end:
+            before, since = height, time.monotonic()
+        elif time.monotonic() - since > END_FOR:
+            break
+        await page.wait_for_timeout(A_MOMENT)
+    await call(page, "scrollBack")

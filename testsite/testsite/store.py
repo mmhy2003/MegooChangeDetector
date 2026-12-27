@@ -22,6 +22,7 @@ class Page:
     status: int = 200
     delay: float = 0
     headers: dict[str, str] = field(default_factory=dict)
+    second: str | None = None  # another page for every second visit
     wall: bool = False  # refuse the first visit, and let the visitor in after a script ran
     visits: int = 0
 
@@ -58,6 +59,7 @@ class Store:
     order: Order = field(default_factory=Order)
     login_attempts: int = 0
     pages: dict[str, Page] = field(default_factory=dict)
+    counts: dict[str, int] = field(default_factory=dict)  # what pages have said that someone did
     delay: float = 0  # seconds before order data is sent
     phones: dict[str, Phone] = field(default_factory=dict)
     telegram: Telegram = field(default_factory=Telegram)

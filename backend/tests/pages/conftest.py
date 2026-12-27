@@ -32,6 +32,14 @@ class Site:
         body = {"name": name or self.name, "html": html, **answer}
         assert (await self.client.post("/control/page", json=body)).status_code == 204
 
+    async def count(self, name="taps"):
+        """How often something on the test's pages was tapped, see `tapped`."""
+        return (await self.client.get(f"/control/count/{self.name}-{name}")).json()
+
+    def tapped(self, name="taps"):
+        """What a page does to have that counted."""
+        return f"navigator.sendBeacon('/count/{self.name}-{name}')"
+
     async def visits(self, name=None):
         return (await self.client.get(f"/control/visits/{name or self.name}")).json()
 

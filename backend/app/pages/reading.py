@@ -10,6 +10,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from app.pages.loading import HEIGHT, WIDTH
 from app.pages.script import call
+from app.pages.step import Hide
 
 LONGEST_TEXT = 200_000  # characters
 READY_WITHIN = 15  # seconds
@@ -94,6 +95,7 @@ async def read(
     picture: bool,
     wait: bool = True,
     same: Callable[[Sequence[Reading]], bool] | None = None,
+    hide: Sequence[Hide] = (),
 ) -> Snapshot:
     """Reads parts of the page, once it has finished changing.
 
@@ -102,18 +104,18 @@ async def read(
     will come.
     """
     targets = [t if isinstance(t, Target) else Target(t) for t in targets]
-    found = await (_when_ready(page, targets) if wait else _look(page, targets))
+    found = await (_when_ready(page, targets, hide) if wait else _look(page, targets, hide))
     readings, shortened = _understand(found)
     if wait and same is not None and not same(readings):
         for _ in range(MOST_CONFIRMATIONS):
             await page.wait_for_timeout(CONFIRM_AFTER * 1000)
             before = readings
-            readings, shortened = _understand(await _look(page, targets))
+            readings, shortened = _understand(await _look(page, targets, hide))
             if [_what(r) for r in readings] == [_what(r) for r in before]:
                 break
     image, size, top = None, None, 0
     if picture:
-        image, size, top, readings = await _take_picture(page, targets, readings)
+        image, size, top, readings = await _take_picture(page, targets, readings, hide)
     return Snapshot(readings, normal(await page.title()), image, size, top, shortened)
 
 
@@ -139,24 +141,26 @@ def _understand(found: list[dict]) -> tuple[list[Reading], bool]:
     return readings, shortened
 
 
-async def _look(page: Page, targets: list[Target]) -> list[dict]:
-    return await call(page, "read", {"targets": [asdict(t) for t in targets], "longest": LONGEST_TEXT})
+async def _look(page: Page, targets: list[Target], hide: Sequence[Hide]) -> list[dict]:
+    hidden = [part.model_dump() for part in hide]  # each time, because some come late
+    what = {"targets": [asdict(t) for t in targets], "longest": LONGEST_TEXT, "hidden": hidden}
+    return await call(page, "read", what)
 
 
-async def _when_ready(page: Page, targets: list[Target]) -> list[dict]:
+async def _when_ready(page: Page, targets: list[Target], hide: Sequence[Hide]) -> list[dict]:
     start = time.monotonic()
     try:
         # A text such as "Loading…" holds still as well, so first wait until nothing is on its way.
         await page.wait_for_load_state("networkidle", timeout=QUIET_WITHIN * 1000)
     except PlaywrightTimeout:
         pass  # some pages never stop
-    found, steady_since = await _look(page, targets), time.monotonic()
+    found, steady_since = await _look(page, targets, hide), time.monotonic()
     while time.monotonic() - start < READY_WITHIN:
         complete = all(part["box"] and (part["text"].strip() or part["pictures"]) for part in found)
         if time.monotonic() - steady_since >= (STEADY_FOR if complete else STEADY_FOR_WHEN_INCOMPLETE):
             break
         await page.wait_for_timeout(250)
-        before, found = found, await _look(page, targets)
+        before, found = found, await _look(page, targets, hide)
         if [_seen(p) for p in found] != [_seen(p) for p in before]:
             steady_since = time.monotonic()
     return found
@@ -193,7 +197,7 @@ async def photograph(page: Page, tallest: int) -> tuple[bytes, tuple[int, int]]:
 
 
 async def _take_picture(
-    page: Page, targets: list[Target], readings: list[Reading]
+    page: Page, targets: list[Target], readings: list[Reading], hide: Sequence[Hide]
 ) -> tuple[bytes, tuple[int, int], int, list[Reading]]:
     """A picture of the areas and what's around them. Of the whole page if none was found.
 
@@ -205,7 +209,7 @@ async def _take_picture(
     if bottom - top > HEIGHT:
         await page.set_viewport_size({"width": WIDTH, "height": bottom - top})
         await page.wait_for_timeout(300)
-        found = await _look(page, targets)
+        found = await _look(page, targets, hide)
         readings = [
             replace(r, box=f["box"] and tuple(f["box"])) for r, f in zip(readings, found, strict=True)
         ]
