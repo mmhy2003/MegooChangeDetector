@@ -14,6 +14,7 @@ from app.alerts.service import alert_about_problem
 from app.changes.describe import describe
 from app.changes.models import Change, ChangedText
 from app.checks.decide import AreaBefore, Decision, decide
+from app.checks.rules import LOOKS
 from app.clock import Clock
 from app.cloudflare.ways import Doors, MoreTime, make_doors, more_of
 from app.events import tell
@@ -137,8 +138,8 @@ class Checks:
             await tell(db, "watch", watch.id)  # it's being checked
             automatic = watch.loading == "automatic"
             quickly = watch.loads_quickly if automatic else watch.loading == "quick"
-            if any(area.rule == "picture" for area in watch.areas):
-                quickly = False  # images have to be loaded
+            if any(area.rule in LOOKS for area in watch.areas):
+                quickly = False  # without styles and images, nobody knows what can be seen
             areas = [AreaBefore(a.id, a.name, a.text, a.may_disappear, a.tells, a.known) for a in watch.areas]
             return _Watch(
                 id=watch.id,

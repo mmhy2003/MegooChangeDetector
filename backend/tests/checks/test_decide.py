@@ -101,6 +101,8 @@ def test_a_missing_area_does_not_hide_a_change_in_another():
 RULES = ["changes", "contains", "lacks", "below", "above", "gone", "added", "word", "picture", "appears"]
 KNOWN = {
     "gone": {"seen": True, "ever": True},
+    "contains": {"had": False},
+    "lacks": {"had": True},
     "below": {"number": "50", "shown": "50"},
     "above": {"number": "50", "shown": "50"},
     "added": {"lines": []},
@@ -125,7 +127,7 @@ def test_what_can_not_be_found(code):
             assert [c.outcome.said for c in missing.changed] == ["Date is gone"]
         else:
             assert bool(unsure.missing) == bool(missing.missing) == (not may_disappear)
-            assert len(missing.changed) == (code == "changes" and may_disappear)
+            assert len(missing.changed) == (code in ("changes", "lacks") and may_disappear)
         assert missing.look_again
 
 

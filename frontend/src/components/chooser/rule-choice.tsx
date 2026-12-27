@@ -4,7 +4,7 @@ import { FormError } from "@/components/form";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SELECT } from "@/components/ui/select";
-import { needs, wordsFor, type Kind } from "@/lib/rules";
+import { needs, withRule, wordsFor, type Kind } from "@/lib/rules";
 import type { Rule, RuleCode } from "@/lib/types";
 
 type Props = {
@@ -15,7 +15,7 @@ type Props = {
 };
 
 /** When to tell about a part, with everything to choose from in sight. */
-export function RuleRadios({ choices, kind, value, onChange, problem, wantedRef }: Props & { problem?: string; wantedRef: Ref<HTMLInputElement> }) {
+export function RuleRadios({ choices, kind, value, onChange, problem, wantedRef, onEnter }: Props & { problem?: string; wantedRef: Ref<HTMLInputElement>; onEnter: () => void }) {
   const name = useId();
   return (
     <fieldset className="grid min-w-0">
@@ -27,14 +27,14 @@ export function RuleRadios({ choices, kind, value, onChange, problem, wantedRef 
               type="radio"
               name={name}
               checked={value.rule === code}
-              onChange={() => onChange({ ...value, rule: code })}
+              onChange={() => onChange(withRule(value, code))}
               className="size-5 shrink-0 accent-primary outline-offset-2 focus-visible:outline-2"
             />
             {wordsFor(code, kind)}
           </label>
           {value.rule === code && needs(code) && (
             <div className="grid gap-1.5 pb-2 pl-7.5">
-              <Wanted value={value} onChange={onChange} problem={problem} ref={wantedRef} />
+              <Wanted value={value} onChange={onChange} problem={problem} ref={wantedRef} onKeyDown={(event) => event.key === "Enter" && onEnter()} />
             </div>
           )}
         </div>
@@ -50,7 +50,7 @@ export function RuleSelect({ choices, kind, value, onChange, form }: Props & { f
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <div className="grid gap-1.5">
         <Label htmlFor={id}>Tell me when</Label>
-        <select id={id} form={form} className={SELECT} value={value.rule} onChange={(event) => onChange({ ...value, rule: event.target.value as RuleCode })}>
+        <select id={id} form={form} className={SELECT} value={value.rule} onChange={(event) => onChange(withRule(value, event.target.value as RuleCode))}>
           {choices.map((code) => (
             <option key={code} value={code}>
               {wordsFor(code, kind)}
@@ -75,10 +75,11 @@ function Wanted({ value, onChange, problem, ...props }: { value: Rule; onChange:
     <>
       <Label htmlFor={id}>{isNumber ? "Number" : "Word"}</Label>
       <Input
-        // One of the browser's own for numbers, because each language has its way to write decimals.
+        // One of the browser's own for numbers, because each language has its way to write decimals. Without
+        // inputMode="decimal", for which an iPhone shows no minus.
         key={isNumber ? "number" : "word"}
         id={id}
-        {...(isNumber ? { type: "number", inputMode: "decimal", step: "any" } : { type: "text", dir: "auto", maxLength: 100 })}
+        {...(isNumber ? { type: "number", step: "any" } : { type: "text", dir: "auto", maxLength: 100 })}
         value={value.wanted ?? ""}
         onChange={(event) => onChange({ ...value, wanted: event.target.value })}
         autoComplete="off"

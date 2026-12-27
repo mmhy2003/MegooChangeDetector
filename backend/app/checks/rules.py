@@ -9,7 +9,7 @@ from hashlib import sha256
 from typing import Any, Literal
 
 from app.checks.numbers import Point, numbers_in
-from app.pages.reading import Lost, Reading
+from app.pages.reading import LONGEST_TEXT, Lost, Reading
 
 RuleCode = Literal[
     "changes",  # the text changes
@@ -25,7 +25,7 @@ RuleCode = Literal[
 ]
 NEEDS_WORD = ("contains", "lacks", "word")
 NEEDS_NUMBER = ("below", "above")
-LOOKS = ("gone", "picture", "appears")  # the text alone doesn't tell
+LOOKS = ("gone", "picture", "appears")  # the text alone doesn't tell. These need the browser
 
 MOST_LINES = 5000  # that a list remembers
 SHORT = 60  # characters
@@ -72,20 +72,25 @@ def judge(rule: Rule, name: str, text: str | None, known: Known | None, reading:
             verdict = _entries(rule, name, known, after)
         case "picture" | "appears":
             verdict = _appearing(rule, name, before, known, reading)
+        case "contains" | "lacks":
+            verdict = _word(rule, name, before, known, reading.text)
         case _:
-            outcome = None if text is None else _text(rule, name, before, after)
-            verdict = Verdict(outcome, {})
+            # Areas from before there were rules have a text, but remember nothing.
+            is_new = text is not None and before != after
+            verdict = Verdict(Outcome("ai", before, after) if is_new else None, {})
     return Verdict(verdict.outcome, verdict.known, verdict.look_again or emptied)
 
 
-def _text(rule: Rule, name: str, before: str, after: str) -> Outcome | None:
-    if rule.code == "changes":
-        return Outcome("ai", before, after) if before != after else None
-    was, is_now = (has(text, rule.wanted) for text in (before, after))
-    if was == is_now or is_now != (rule.code == "contains"):
-        return None
-    now = "is there now" if is_now else "isn't there any more"
-    return Outcome("yes", before, after, f"{name}: “{rule.wanted}” {now}")
+def _word(rule: Rule, name: str, before: str, known: Known | None, after: str | None) -> Verdict:
+    """It remembers whether the word was there, also while there's no text at all."""
+    if rule.code == "contains" and not after:
+        return Verdict(None, known or {"had": False})
+    is_there = has(after or "", rule.wanted)
+    now = {"had": is_there}
+    if known is None or known["had"] == is_there or is_there != (rule.code == "contains"):
+        return Verdict(None, now)
+    said = f"{name}: “{rule.wanted}” {'is there now' if is_there else "isn't there any more"}"
+    return Verdict(Outcome("yes", before, after or "", said), now)
 
 
 # Numbers
@@ -152,6 +157,10 @@ def lost_of(known: Known | None) -> Lost | None:
 
 def _entries(rule: Rule, name: str, known: Known | None, after: str) -> Verdict:
     """An entry that is gone for a while isn't new when it's back."""
+    if len(after) >= LONGEST_TEXT:
+        after = after[: after.rfind("\n") + 1].rstrip(
+            "\n"
+        )  # the last line was cut, each time at another place
     lines = list(dict.fromkeys(after.split("\n"))) if after else []
     marks = [_mark(line) for line in lines]
     before = known["lines"] if known else []
@@ -183,13 +192,16 @@ def _new(name: str, lines: Sequence[str]) -> str:
 
 
 def _appearing(rule: Rule, name: str, before: str, known: Known | None, reading: Reading) -> Verdict:
-    """Compared with the last check only: what comes back has appeared again."""
+    """What comes back has appeared again. In a list only after two checks, because a page can load half."""
     now: Known = {"pictures": list(reading.pictures)}
     if known is None:
         return Verdict(None, now)
     lost_pictures = bool(known["pictures"]) and not reading.pictures
     after = reading.text or ""
-    if count := _new_pictures(known["pictures"], reading.pictures):
+    earlier: list[str] = []
+    if rule.code == "picture":
+        now["earlier"], earlier = known["pictures"], known.get("earlier", [])
+    if count := _new_pictures(known["pictures"], reading.pictures, earlier):
         said = f"A picture appeared in {name}" if count == 1 else f"{count} pictures appeared in {name}"
         return Verdict(Outcome("yes", before, after, said), now)
     if rule.code == "appears" and after:
@@ -200,8 +212,8 @@ def _appearing(rule: Rule, name: str, before: str, known: Known | None, reading:
     return Verdict(None, now, look_again=lost_pictures)
 
 
-def _new_pictures(before: Collection[str], after: Collection[str]) -> int:
-    new = set(after) - set(before)
+def _new_pictures(before: Collection[str], after: Collection[str], earlier: Collection[str]) -> int:
+    new = set(after) - set(before) - set(earlier)
     if before and len(new) == len(after) == len(before):
         return 0  # sites give their images new addresses with an update
     return len(new)

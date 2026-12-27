@@ -36,6 +36,7 @@ export function Chooser({ preview, watched, again, message, onAdd, onChange, onR
   const [rule, setRule] = useState<Rule>(EVERY_CHANGE);
   const [changing, setChanging] = useState<Watched>(); // one that's being watched already
   const [folded, setFolded] = useState(false); // on narrow screens, to see more of the page
+  const [done, setDone] = useState<string>(); // what has just happened to the list
   const shown = useMemo(() => likely(elements), [elements]);
 
   /** `from`: what it was before Smaller or Larger, so that going back is possible. */
@@ -44,6 +45,7 @@ export function Chooser({ preview, watched, again, message, onAdd, onChange, onR
     setTapped(typeof index === "number" ? (from ?? index) : null);
     setChanging(undefined);
     setFolded(false);
+    setDone(undefined);
     if (index === null) return;
     const element = index === "page" ? null : elements[index];
     const [usual] = choicesFor(kindOf(element), element?.text);
@@ -69,13 +71,17 @@ export function Chooser({ preview, watched, again, message, onAdd, onChange, onR
   const isDouble = picked !== null && watched.some((other) => other.key !== changing?.key && other.selector === selector && isSame(other, rule));
 
   function save() {
+    let what = "Added.";
     if (changing) {
       onChange(changing.key, rule);
+      what = `Changed “${changing.name}”.`;
     } else if (picked !== null) {
-      const name = index === null ? "Whole page" : suggestName(elements, index);
-      onAdd({ selector, text: element?.text ?? "", name: name ?? (element?.label.slice(0, 40) || null), kind: kindOf(element), ...rule });
+      const name = (index === null ? "Whole page" : suggestName(elements, index)) ?? (element?.label.slice(0, 40) || null);
+      onAdd({ selector, text: element?.text ?? "", name, kind: kindOf(element), ...rule });
+      if (name) what = `Added “${name}”.`;
     }
     choose(null);
+    setDone(what);
     if (again) close();
   }
 
@@ -122,18 +128,21 @@ export function Chooser({ preview, watched, again, message, onAdd, onChange, onR
           again={again}
           message={message}
           saving={changing !== undefined}
+          done={done}
           isDouble={isDouble}
           likely={shown}
           picked={index}
           folded={folded}
           onFold={setFolded}
-          onSmaller={inner === null ? undefined : () => choose(inner, tapped!)}
-          onLarger={outer === null ? undefined : () => choose(outer, tapped!)}
+          // What is being changed stays the same part.
+          onSmaller={inner === null || changing ? undefined : () => choose(inner, tapped!)}
+          onLarger={outer === null || changing ? undefined : () => choose(outer, tapped!)}
           onPick={choose}
           onSave={save}
           onChange={change}
           onRemove={(key) => {
             if (key === changing?.key) choose(null);
+            setDone(`Removed “${watched.find((area) => area.key === key)!.name}”.`);
             onRemove(key);
           }}
         />

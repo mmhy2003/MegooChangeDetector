@@ -133,6 +133,14 @@ def test_words_cross():
     assert told("lacks", *texts) == [None, None, None, gone, None]
 
 
+def test_a_word_that_is_only_missing_with_everything_else():
+    for away in ("", MISSING):
+        assert told("contains", "Big sale", away, "Big sale") == [None] * 3
+        assert told("contains", "Shoes", away, "Big sale")[2][0] == "yes"
+    assert told("contains", "Big sale", "Shoes", "", "Big sale")[3][0] == "yes"
+    assert [t and t[0] for t in told("lacks", "Big sale", MISSING, MISSING)] == [None, "yes", None]
+
+
 @pytest.mark.parametrize(
     ("wanted", "text"),
     [("in stock", "In\nstock"), ("مؤكد", "مُؤَكَّد"), ("50%", "now 50% off")],
@@ -183,6 +191,13 @@ def test_the_memory_of_a_list_has_an_end():
     assert judge(rule, "List", "x", known, there("Entry 0")).outcome.after == "Entry 0"
 
 
+def test_a_line_that_was_cut_is_not_an_entry():
+    line = "Entry " + "x" * 93 + "\n"  # 100 characters
+    text = "".join(f"{n:05}{line[5:]}" for n in range(2000))[:200_000]
+    shifted = ("New one\n" + text)[:200_000]  # another line is cut, and at another place
+    assert outcomes("added", text[:-50], shifted)[1].after == "New one"
+
+
 # Pictures
 
 
@@ -206,9 +221,16 @@ def test_pictures(before, after, sentence):
         assert (first, then) == (None, sentence and ("yes", sentence))
 
 
-def test_a_picture_that_comes_back_counts_again():
-    first, gone, back = told("picture", there("", "a"), there(), there("", "a"))
-    assert (first, gone, back[0]) == (None, None, "yes")
+def test_pictures_that_load_only_half_once():
+    whole, half, none = there("", *"abcd"), there("", *"ab"), there()
+    assert told("picture", whole, half, whole, none, whole) == [None] * 5
+
+
+def test_a_picture_that_was_away_for_two_checks_counts_again():
+    *_, back = told("picture", there("", "a"), there(), there(), there("", "a"))
+    assert back[0] == "yes"
+    *_, back = told("appears", there("", "a"), there(), there("", "a"))  # an empty place is quicker
+    assert back[0] == "yes"
 
 
 def test_an_empty_place():

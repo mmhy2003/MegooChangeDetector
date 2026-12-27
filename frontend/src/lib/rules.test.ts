@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { alreadyTrue, choicesFor, isSame, kindOf, missing, pointOf, readNumber, sentence, wordsFor, written } from "@/lib/rules";
+import { alreadyTrue, choicesFor, isSame, kindOf, missing, needsBrowser, pointOf, readNumber, sentence, withRule, wordsFor, written } from "@/lib/rules";
 import type { PageElement, Rule, RuleCode } from "@/lib/types";
 
 const element = (text: string, more: Partial<PageElement> = {}): PageElement => ({
@@ -75,4 +75,10 @@ test("what's missing, and what's the same", () => {
   expect([missing(rule("below", "-4.5")), missing(rule("gone"))]).toEqual([null, null]);
   expect(isSame(rule("gone", "x"), rule("gone"))).toBe(true);
   expect(isSame(rule("below", "45"), rule("below", "44"))).toBe(false);
+});
+
+test("what was typed stays if it fits the new choice", () => {
+  expect(withRule(rule("below", "45", "."), "above")).toEqual(rule("above", "45", "."));
+  expect(withRule(rule("below", "45", "."), "contains")).toEqual(rule("contains", null, "."));
+  expect([needsBrowser(rule("gone")), needsBrowser(rule("below", "4"))]).toEqual([true, false]);
 });

@@ -120,7 +120,8 @@
     for (let e = element.parentElement; e && e !== document.body && e !== document.documentElement && around.length < 5; e = e.parentElement) {
       around.push(selectorFor(e));
     }
-    return { tag: element.localName, text: wordsOf(element), pictures: picturesIn(element), around, item: entryOf(element) };
+    const [tag, text, pictures] = [element.localName, wordsOf(element), picturesIn(element)];
+    return { tag, text, pictures, around, label: labelIn(element), item: entryOf(element) };
   }
 
   const wordsOf = (element) => squash(textOf(element)).slice(0, LONGEST_REMEMBERED).toWellFormed();
@@ -143,10 +144,10 @@
     };
   }
 
-  /** Whether half of the words are the same. */
-  function isAlike(one, other) {
+  /** How many of the words are the same, from 0 to 1. From a half on, it can be the same entry. */
+  function likeness(one, other) {
     const [a, b] = [one, other].map((text) => new Set(text.toLowerCase().split(" ")));
-    return [...a].filter((word) => b.has(word)).length >= Math.max(a.size, b.size) / 2;
+    return [...a].filter((word) => b.has(word)).length / Math.max(a.size, b.size);
   }
 
   /** The same entry as the last time, wherever it is now. Or "gone", or "unsure". `element` is what's at its place. */
@@ -158,18 +159,21 @@
     if (moved) return (place === null ? moved : moved.getElementsByTagName(tag)[place]) ?? "unsure";
     if (here && others.length === 0) return element;
     const known = new Set(others);
-    const isNew = (e) => !known.has(hash(wordsOf(e)));
-    if (all.some((e) => e !== here && isNew(e) && isAlike(wordsOf(e), text))) return "unsure"; // moved, and not quite the same
-    if (here && isNew(here)) return isAlike(wordsOf(here), text) ? element : "unsure";
-    return "gone";
+    // Of those that weren't there, how much it's like the one at its place, and like the best of the others.
+    const like = (e) => (known.has(hash(wordsOf(e))) ? 0 : likeness(wordsOf(e), text));
+    const [atPlace, elsewhere] = [here ? like(here) : 0, Math.max(0, ...all.filter((e) => e !== here).map(like))];
+    if (atPlace >= 0.5 && atPlace >= elsewhere) return element; // it says something a little different now
+    if (elsewhere >= 0.5) return "unsure"; // moved, and not quite the same
+    return here && !known.has(hash(wordsOf(here))) ? "unsure" : "gone";
   }
 
   /** Whether something that isn't found could still be on the page. */
-  function couldBeSomewhere({ tag, text, pictures, around, item }) {
+  function couldBeSomewhere({ tag, text, pictures, around, label, item }) {
     const isIt = (e) => {
       if (!isVisible(e)) return false;
       if (text) return wordsOf(e) === text;
-      return pictures.length > 0 && picturesIn(e)[0] === pictures[0];
+      if (pictures.length) return picturesIn(e)[0] === pictures[0];
+      return label ? labelIn(e) === label : !wordsOf(e); // without any description, each one without words could be it
     };
     // Entries have been looked for already, and the same words can be in each of them.
     if (!item && [...document.getElementsByTagName(tag)].some(isIt)) return true;
@@ -291,6 +295,9 @@
     return squash(said.find((text) => text?.trim()) ?? "").slice(0, LONGEST_REMEMBERED).toWellFormed();
   }
 
+  /** What an element without text says about itself, or a picture in it. */
+  const labelIn = (element) => labelOf(element) || (drawn(element).map(labelOf).find(Boolean) ?? "");
+
   /**
    * Everything that can be picked, outermost first. And empty places in which something could appear, each with
    * `at`: how many elements are in front of it. `measure` says where the same elements are later.
@@ -328,8 +335,7 @@
       if (!whole.trim()) {
         const pictures = drawn(element);
         if (pictures.length) {
-          const label = pictures.map(labelOf).find(Boolean) ?? "";
-          add(element, { box, parent: around, kind: pictures.length > 1 ? "list" : "picture", label });
+          add(element, { box, parent: around, kind: pictures.length > 1 ? "list" : "picture", label: labelIn(element) });
           continue;
         }
         const hint = empty.length < mostEmpty && !inEmpty(element) ? hintOf(element) : null;

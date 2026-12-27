@@ -84,17 +84,17 @@ export function PagePicture({ preview, picked, watched, likely, onTap }: Props) 
           {/* eslint-disable-next-line @next/next/no-img-element -- it's private, and has its right size already */}
           <img src={`/api/pictures/${preview.picture_id}`} alt="The page" className="size-full select-none" draggable={false} />
           {likely.map((box, i) => (
-            <div key={i} className="pointer-events-none absolute rounded-sm outline-1 outline-dashed outline-[#0B4550]/70" style={outline(box)} />
+            <div key={i} className="pointer-events-none absolute rounded-sm shadow-[0_0_0_1px_#ffffffb3] outline-1 outline-dashed outline-[#0B4550]" style={outline(box)} />
           ))}
           {hovered !== null && (
-            <div className="pointer-events-none absolute rounded-sm outline-2 outline-dashed outline-[#0B4550]" style={outline(preview.elements[hovered].box)} />
+            <div className="pointer-events-none absolute rounded-sm shadow-[0_0_0_2px_#fff] outline-2 outline-dashed outline-[#0B4550]" style={outline(preview.elements[hovered].box)} />
           )}
           {watched.map((box, i) => (
-            <div key={i} className="pointer-events-none absolute rounded-sm border-2 border-[#0B4550]" style={outline(box)} />
+            <div key={i} className="pointer-events-none absolute rounded-sm border-2 border-[#0B4550] shadow-[0_0_0_1px_#fff]" style={outline(box)} />
           ))}
           {picked && (
             <div
-              className="pointer-events-none absolute rounded-sm bg-[#FFB71B]/30 outline-3 outline-[#0B4550]"
+              className="pointer-events-none absolute rounded-sm bg-[#FFB71B]/30 shadow-[0_0_0_5px_#fff] outline-3 outline-[#0B4550]"
               style={outline(picked)}
             />
           )}

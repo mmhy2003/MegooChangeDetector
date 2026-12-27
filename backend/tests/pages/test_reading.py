@@ -307,6 +307,9 @@ BIKE, LAMP, SOFA = "Order 1 bike EUR 90", "Order 2 lamp EUR 5", "Order 3 sofa EU
         (("Newer chair EUR 60", BIKE, SOFA), "gone"),
         ((BIKE, "Something else entirely", SOFA), "unsure"),
         (("x", "y", "z"), "unsure"),
+        # All of them have changed a little, as in a list with prices or stock.
+        (("Order 1 bike EUR 80", "Order 2 lamp EUR 4", "Order 3 sofa EUR 300"), "Order 2 lamp EUR 4"),
+        (("Order 9 desk EUR 7", "Order 1 bike EUR 80", "Order 2 lamp EUR 4"), "unsure"),
     ],
 )
 @pytest.mark.parametrize("part", ["li", "b"])
@@ -339,3 +342,41 @@ async def test_the_only_entry_of_a_list_can_change_completely(opened, site):
     async with opened() as page:
         (reading,) = (await read(page, [replace(target, lost=lost)], picture=False, wait=False)).readings
     assert reading.text == "Delivered"
+
+
+ICON = '<button aria-label="{}"><svg width="30" height="30"><circle r="9"/></svg></button>'
+
+
+@pytest.mark.parametrize(
+    ("then", "unsure"),
+    [
+        (ICON.format("Share") + ICON.format("Order"), True),  # moved
+        (ICON.format("Share") * 2, False),
+        ("", False),
+    ],
+)
+async def test_an_icon_is_known_by_its_description(opened, site, then, unsure):
+    await site.shows(f"<main><p>a</p>{ICON.format('Order')}<p>b</p></main>")
+    async with opened() as page:
+        (icon,) = [e for e in await pickable(page) if e.tag == "button"]
+        assert (icon.kind, icon.label) == ("picture", "Order")
+        target = Target(icon.selector, exact=True, look=True, track=True)
+        lost = (await read(page, [target], picture=False, wait=False)).readings[0].lost
+    await site.shows(f"<main><p>a</p>{then}<p>b</p></main>")
+    async with opened() as page:
+        (reading,) = (await read(page, [replace(target, lost=lost)], picture=False, wait=False)).readings
+    assert (reading.text, reading.unsure) == (None, unsure)
+
+
+async def test_an_icon_that_says_nothing_about_itself(opened, site):
+    nameless = ICON.replace(' aria-label="{}"', "")
+    lost = None
+    for html, expected in ((nameless, False), (nameless * 2, True), ("", False)):
+        await site.shows(f"<main><p>a</p>{html}</main>")
+        target = Target(
+            "main > button:nth-of-type(1):nth-last-of-type(1)", exact=True, look=True, track=True, lost=lost
+        )
+        async with opened() as page:
+            (reading,) = (await read(page, [target], picture=False, wait=False)).readings
+        assert reading.unsure is expected
+        lost = reading.lost or lost

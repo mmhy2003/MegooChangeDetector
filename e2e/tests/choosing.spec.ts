@@ -137,6 +137,7 @@ test("nothing on the form is lost by opening and closing", async ({ page }) => {
   await page.getByLabel("Tags").fill("Work");
   await parts(page).getByLabel("Name").fill("What it costs");
   const button = page.getByRole("button", { name: "Choose parts" });
+  await expect(page.locator("[data-unsaved]")).toHaveCount(1);
   for (const close of [() => done(page), () => page.keyboard.press("Escape"), () => page.goBack()]) {
     await button.click();
     await expect(chooser(page)).toBeVisible();
@@ -165,11 +166,15 @@ test("the same part for two things, changed and removed", async ({ page }) => {
   await chosen(page).nth(1).getByRole("button", { name: /^Change/ }).click();
   await expect(chooser(page).getByRole("radio", { name: "it falls below" })).toBeChecked();
   await expect(chooser(page).getByRole("radio", { name: "it falls below" })).toBeFocused();
+  await expect(chooser(page).getByRole("button", { name: "Larger" })).toHaveCount(0); // it stays this part
   await chooser(page).getByLabel("Number", { exact: true }).fill("40");
-  await chooser(page).getByRole("button", { name: "Save" }).click();
+  await page.keyboard.press("Enter");
   await expect(chosen(page).nth(1)).toContainText("it falls below 40");
+  await expect(chooser(page).getByRole("status").filter({ hasText: "Changed “Price”." })).toBeVisible();
   await chosen(page).nth(0).getByRole("button", { name: /^Remove/ }).click();
   await expect(chosen(page)).toHaveCount(1);
+  await expect(chooser(page).getByRole("status").filter({ hasText: "Removed “Price”." })).toBeVisible();
+  await expect(chooser(page).locator(":focus")).toBeVisible(); // not lost
   await done(page);
   // It can be changed on the form as well.
   await parts(page).getByLabel("Tell me when").selectOption("it rises above");
@@ -186,8 +191,17 @@ test("waiting for a word to go away also allows the part to disappear", async ({
   await chooser(page).getByRole("button", { name: "Add", exact: true }).click();
   await done(page);
   await expect(parts(page).getByLabel("May disappear")).toBeChecked();
+  await parts(page).getByLabel("May disappear").uncheck();
+  await page.getByText("More options").click();
+  await expect(page.getByLabel("How to load the page")).toBeVisible();
   await parts(page).getByLabel("Tell me when").selectOption("it disappears or comes back");
   await expect(parts(page).getByLabel("May disappear")).toHaveCount(0);
+  await expect(page.getByLabel("How to load the page")).toHaveCount(0);
+  await expect(page.getByText("The page is always loaded in the browser, because of what you're watching.")).toBeVisible();
+  // The same proposal when it's chosen here. And a word is no number.
+  await parts(page).getByLabel("Tell me when").selectOption("it no longer contains");
+  await expect(parts(page).getByLabel("May disappear")).toBeChecked();
+  await expect(parts(page).getByLabel("Word", { exact: true })).toHaveValue("");
 });
 
 test("a part that can't be found is picked again, and keeps its rule", async ({ page }) => {
@@ -205,6 +219,10 @@ test("a part that can't be found is picked again, and keeps its rule", async ({ 
   await page.getByRole("link", { name: "Pick it again" }).click();
   await expect(chooser(page).getByText("Tap on “Price” to pick it again.")).toBeVisible({ timeout: 40_000 });
   await tapOn(page, "€50.00");
+  // News about anything draws the screen again, which must not start over.
+  await page.request.post(`/api/watches/${id}/check`);
+  await expect.poll(async () => (await readWatch(page, id)).checking, { timeout: 40_000 }).toBe(false);
+  await page.waitForTimeout(3000);
   await chooser(page).getByRole("button", { name: "Watch this" }).click();
   await expect(chooser(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Save" }).click();

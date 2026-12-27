@@ -612,3 +612,15 @@ async def test_an_entry_that_is_taken_off_a_list(watch, site, db):
     await watch.check()
     found = await db.scalars(select(Change.description).order_by(Change.found_at))
     assert found.all() == ["It is gone", "It is back"]
+
+
+async def test_a_button_that_only_its_style_hides(watch, site, db):
+    """The quick way loads no styles, so it would never know."""
+    await site.shows(".sold { display: none }", name=f"{site.name}-css", headers={"content-type": "text/css"})
+    html = f'<link rel="stylesheet" href="/page/{site.name}-css"><main><button id="x" class="{{}}">Order</button></main>'
+    await site.shows(html.format(""))
+    await watch.start(areas=[area("gone")])
+    assert (await watch.check()).loads_quickly is not True
+    await site.shows(html.format("sold"))
+    await watch.check()
+    assert (await db.scalars(select(Change.description))).all() == ["It is gone"]

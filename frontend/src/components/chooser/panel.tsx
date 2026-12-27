@@ -23,6 +23,7 @@ type Props = {
   again?: Watched;
   message?: string;
   saving: boolean; // a change to what's being watched
+  done?: string; // what has just happened
   isDouble: boolean;
   likely: number[];
   picked: number | null;
@@ -44,20 +45,25 @@ export function Panel(props: Props) {
   const bodyId = useId();
   const body = useRef<HTMLDivElement>(null);
 
-  // What was chosen in a list further down is described at the top, where the choices are.
+  // What was chosen in a list further down is described at the top, where the choices are. And after adding or
+  // removing something, the button for it is gone.
   const goesUp = useRef(false);
   useEffect(() => {
     if (!goesUp.current) return;
     goesUp.current = false;
     body.current!.scrollTop = 0;
-    body.current!.querySelector<HTMLElement>("input[type=radio]:checked, [data-save]")?.focus();
+    const next = ["input[type=radio]:checked", "[data-save]", "[data-start]"];
+    next.map((selector) => body.current!.querySelector<HTMLElement>(selector)).find(Boolean)?.focus();
   });
 
   function save() {
     const lacks = again ? null : missing(rule);
     setProblem(lacks ?? undefined);
     if (lacks) wanted.current?.focus();
-    else props.onSave();
+    else {
+      goesUp.current = true;
+      props.onSave();
+    }
   }
 
   return (
@@ -70,6 +76,9 @@ export function Panel(props: Props) {
         <FormError>{props.message}</FormError>
         {again && <p className="rounded-lg bg-attention-surface px-3 py-2.5 text-sm wrap-anywhere text-attention-surface-foreground">Tap on “{again.name}” to pick it again.</p>}
         <div className="grid gap-3">
+          <p role="status" className="text-sm font-medium wrap-anywhere empty:hidden">
+            {props.done}
+          </p>
           <Description selected={selected} />
           {selected && (
             <>
@@ -98,6 +107,7 @@ export function Panel(props: Props) {
                     }}
                     problem={problem}
                     wantedRef={wanted}
+                    onEnter={save}
                   />
                   <p role="status" className="text-sm text-muted-foreground empty:hidden">
                     {alreadyTrue(rule, selected.element) && "That's the case already. You'll hear when it happens again."}
@@ -157,7 +167,15 @@ export function Panel(props: Props) {
                     >
                       Change
                     </Button>
-                    <Button type="button" variant="ghost" aria-label={`Remove ${area.name}`} onClick={() => props.onRemove(area.key)}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      aria-label={`Remove ${area.name}`}
+                      onClick={() => {
+                        goesUp.current = true;
+                        props.onRemove(area.key);
+                      }}
+                    >
                       Remove
                     </Button>
                   </div>
@@ -180,7 +198,7 @@ function Description({ selected }: { selected: Selected | null }) {
   return (
     <div>
       {kind && kind !== "page" && <p className="text-sm text-muted-foreground">{KINDS[kind]}</p>}
-      <p aria-live="polite" className="line-clamp-3 font-medium wrap-anywhere" dir="auto">
+      <p aria-live="polite" data-start tabIndex={-1} className="line-clamp-3 font-medium wrap-anywhere outline-offset-2" dir="auto">
         {!selected ? "Tap on what you want to watch." : element ? `Selected: ${describe(element)}` : kind === "page" ? "Selected: Whole page" : "It isn't on the page at the moment."}
       </p>
     </div>

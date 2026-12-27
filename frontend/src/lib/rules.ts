@@ -70,6 +70,12 @@ export function sentence({ rule, wanted }: Rule, kind: Kind | null = null): stri
   return needs(rule) === "word" ? `${words} “${wanted}”` : needs(rule) === "number" ? `${words} ${wanted}` : words;
 }
 
+/** Another choice for the same part. A number is no word, so what was typed only stays if it fits. */
+export const withRule = (rule: Rule, code: RuleCode): Rule => ({ ...rule, rule: code, wanted: needs(code) === needs(rule.rule) ? rule.wanted : null });
+
+/** Whether a check has to load the page completely. As LOOKS in backend/app/checks/rules.py. */
+export const needsBrowser = ({ rule }: Rule) => rule === "gone" || rule === "picture" || rule === "appears";
+
 export const isSame = (a: Rule, b: Rule) => a.rule === b.rule && (needs(a.rule) === null || a.wanted === b.wanted);
 
 /** What's missing before it can be saved. */

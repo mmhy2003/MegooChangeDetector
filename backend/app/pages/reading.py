@@ -33,6 +33,7 @@ class Lost:
     text: str
     pictures: tuple[str, ...]
     around: tuple[str, ...]  # selectors of what was around it
+    label: str = ""  # what a picture or an icon says about itself
     item: dict | None = None  # the entry of a list that it's in, see page.js
 
 
@@ -130,9 +131,7 @@ def _understand(found: list[dict]) -> tuple[list[Reading], bool]:
         shortened |= part["long"] or len(text) > LONGEST_TEXT
         lost = part["lost"]
         if lost:
-            lost = Lost(
-                lost["tag"], lost["text"], tuple(lost["pictures"]), tuple(lost["around"]), lost["item"]
-            )
+            lost = Lost(**lost | {name: tuple(lost[name]) for name in ("pictures", "around")})
         pictures = tuple(normal(name) for name in part["pictures"])
         readings.append(
             Reading(text[:LONGEST_TEXT], tuple(part["box"]), part["seen"], pictures, lost=lost or None)
