@@ -96,8 +96,24 @@ The settings are in `.env`. Run `make up` again after changing them.
 | Forgotten password | `make reset-password` |
 | Stop, keeping your data | `make down` |
 | See what it's doing | `make logs` |
+| Save everything, or bring it back | `make backup`, `make restore file=…` |
 
-Keep a copy of `ENCRYPTION_KEY` from `.env` somewhere safe.
+## Back up
+
+`make backup` saves everything to one file in `backups/`, while the app goes on: watches, history, pictures, logins and settings. `make restore file=backups/megoo-….tar` brings it back.
+
+- **Keep a copy of `ENCRYPTION_KEY` from `.env` somewhere else.** It isn't in the backup. Without it, you'd have to sign in to your logins again, and enter the keys of AI models and the Telegram token again.
+- **Copy the file to another computer.** It holds the texts and pictures of your pages, also of private ones, so only you should be able to read it.
+- **Restoring replaces everything.** It first backs up what's there, and until the last moment nothing is changed. Afterwards, every device has to sign in again, with the password from the time of the backup.
+- Old backups stay until you delete them.
+
+To do it every night, add a line like this with `crontab -e`:
+
+```
+15 3 * * * cd /home/you/MegooChangeDetector && make backup >> backups/log 2>&1
+```
+
+**To move to another server:** install the app there as above, up to `make setup`. Copy `ENCRYPTION_KEY` from the old `.env` into the new one, copy the backup, and run `make restore file=…` and then `make up`. Stop the old one with `make down`, or both check your pages.
 
 ## Work on it
 

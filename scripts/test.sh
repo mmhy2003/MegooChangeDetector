@@ -23,6 +23,7 @@ run_frontend() { group frontend -f compose.test.yaml run --rm --build -T fronten
 run_ai() { group ai -f compose.test.yaml run --rm --build -T ai-tests; }
 run_testsite() { group testsite -f compose.test.yaml run --rm --build -T testsite-tests; }
 run_setup() { scripts/test-setup.sh; }
+run_backup() { scripts/test-backup.sh; }
 
 # No grep -q on logs: it stops reading at the first find, and with pipefail that counts as finding nothing.
 
@@ -95,17 +96,17 @@ clean_up() {
 take_down() {
   case $1 in
     e2e*) group "$1" "${E2E[@]}" --profile test --profile cloudflare down -v ;;
-    setup) ;;
+    setup | backup) ;;
     *) group "$1" -f compose.test.yaml down -v ;;
   esac
 }
 
-groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages frontend testsite ai setup e2e e2e_watching e2e_watches e2e_changes e2e_alerts e2e_ai e2e_logins e2e_cloudflare)
+groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages frontend testsite ai setup backup e2e e2e_watching e2e_watches e2e_changes e2e_alerts e2e_ai e2e_logins e2e_cloudflare)
 logs=$(mktemp -d)
 # Each e2e group needs five networks, and Docker has room for about 30 in all. So two at a time.
 mkfifo "$logs/.slots"; exec 9<> "$logs/.slots"; printf 'xx' >&9
 one_group() {
-  case $1 in e2e*) read -r -n 1 -u 9 ;; esac
+  case $1 in e2e* | backup) read -r -n 1 -u 9 ;; esac
   local result tries
   for tries in {1..60}; do
     "run_$1"; result=$?
@@ -115,7 +116,7 @@ one_group() {
     : > "$logs/$1"
     sleep 15
   done
-  case $1 in e2e*) printf 'x' >&9 ;; esac
+  case $1 in e2e* | backup) printf 'x' >&9 ;; esac
   return $result
 }
 pids=()
