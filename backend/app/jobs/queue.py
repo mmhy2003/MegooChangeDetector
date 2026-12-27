@@ -18,6 +18,7 @@ RETRY_AFTER = timedelta(seconds=30)
 # The checker takes these separately, so that an alert never waits for a page.
 PAGES = ("check", "preview", "try_sign_in", "clean_up")
 ALERTS = ("deliver",)
+QUESTIONS = ("try_model", "suggest", "judge")  # to AI
 SIGN_INS = ("sign_in",)  # each takes as long as the user does
 
 
@@ -58,10 +59,16 @@ async def take(db: AsyncSession, now: datetime, kinds: Collection[str]) -> Job |
         await db.execute(select(func.pg_advisory_xact_lock(TAKING)))
     other = aliased(Job)
     busy = select(other.id).where(other.group == Job.group, other.id != Job.id, other.taken_until > now)
+    # Changes of one watch are judged in order, also when an earlier one has to be tried again.
+    earlier = (other.tries > Job.tries) | ((other.tries == Job.tries) & (other.run_at < Job.run_at))
+    first = select(other.id).where(
+        other.group == Job.group, other.kind == "judge", other.id != Job.id, earlier
+    )
     waiting = (
         select(Job)
         .where(Job.kind.in_(kinds), Job.run_at <= now, or_(Job.taken_until.is_(None), Job.taken_until <= now))
         .where(or_(Job.kind.in_(SIGN_INS), ~busy.exists()))
+        .where(or_(Job.kind != "judge", ~first.exists()))
         .order_by(Job.urgent.desc(), Job.run_at)
         .limit(1)
         .with_for_update(skip_locked=True)
@@ -72,6 +79,12 @@ async def take(db: AsyncSession, now: datetime, kinds: Collection[str]) -> Job |
         await db.flush()
         db.expunge(job)  # what it was when it was taken
     return job
+
+
+async def is_ours(db: AsyncSession, job: Job) -> bool:
+    """Whether it hasn't been started over or removed since it was taken."""
+    ours = select(Job.id).where(Job.id == job.id, Job.taken_by == job.taken_by)
+    return await db.scalar(ours) is not None
 
 
 async def keep(db: AsyncSession, job: Job, now: datetime) -> bool:

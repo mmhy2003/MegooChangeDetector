@@ -10,7 +10,7 @@ import { ProblemPanel } from "@/components/problem-panel";
 import { Button } from "@/components/ui/button";
 import { everyText, when } from "@/lib/dates";
 import { getTimezone, requireSignedIn, serverApi } from "@/lib/server-api";
-import type { Area, ChangeList, Watch } from "@/lib/types";
+import type { AiModel, Area, ChangeList, Watch } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Watch" };
 
@@ -19,12 +19,14 @@ const LONG = 600; // characters
 export default async function WatchPage({ params }: PageProps<"/watches/[id]">) {
   await requireSignedIn();
   const id = encodeURIComponent((await params).id);
-  const [timezone, watch, history] = await Promise.all([
+  const [timezone, watch, history, models] = await Promise.all([
     getTimezone(),
     serverApi<Watch>(`/api/watches/${id}`),
     serverApi<ChangeList>(`/api/changes?watch=${id}`),
+    serverApi<AiModel[]>("/api/ai/models"),
   ]);
   if (!watch) notFound();
+  const hasAi = !watch.ai_off && !!models?.some((model) => model.state === "ready" && (watch.ai_model_id ? model.id === watch.ai_model_id : model.is_default));
   const missing = watch.areas.filter((area) => watch.missing_areas.includes(area.id));
 
   return (
@@ -34,11 +36,20 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
         {watch.problem && (
           <ProblemPanel problem={watch.problem} timezone={timezone}>
             {missing.map((area) => (
-              <Button key={area.id} asChild variant="destructive" className="mt-2 h-auto min-w-0 whitespace-normal">
-                <Link href={`/watches/${watch.id}/edit?pick=${area.id}`} className="wrap-anywhere">
-                  {missing.length === 1 ? "Pick it again" : `Pick “${area.name}” again`}
-                </Link>
-              </Button>
+              <div key={area.id} className="mt-2 flex flex-wrap gap-2">
+                {hasAi && (
+                  <Button asChild variant="destructive" className="h-auto min-w-0 whitespace-normal">
+                    <Link href={`/watches/${watch.id}/edit?pick=${area.id}&find`} className="wrap-anywhere">
+                      {missing.length === 1 ? "Find it again" : `Find “${area.name}” again`}
+                    </Link>
+                  </Button>
+                )}
+                <Button asChild variant={hasAi ? "outline" : "destructive"} className="h-auto min-w-0 whitespace-normal">
+                  <Link href={`/watches/${watch.id}/edit?pick=${area.id}`} className="wrap-anywhere">
+                    {hasAi ? "Pick it myself" : missing.length === 1 ? "Pick it again" : `Pick “${area.name}” again`}
+                  </Link>
+                </Button>
+              </div>
             ))}
             {watch.problem.code === "cloudflare_blocked" && watch.login && (
               <>
@@ -67,6 +78,12 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
         </dl>
 
         <div className="grid gap-1 text-sm text-muted-foreground">
+          {watch.wish && (
+            <p className="wrap-anywhere">
+              Tells you when: <span dir="auto">{watch.wish}</span>
+              {!hasAi && " (AI is off, so you hear about every change)"}
+            </p>
+          )}
           {watch.shortened && <p>Only the first 200,000 characters are compared.</p>}
           <p>{checkedText(watch, timezone)}</p>
           <p>Checks {everyText(watch)}.</p>
@@ -112,7 +129,10 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
                     <span className="line-clamp-2 wrap-anywhere" dir="auto">
                       {change.description}
                     </span>
-                    <span className="text-sm text-muted-foreground">Found {when(change.found_at, timezone)}</span>
+                    <span className="text-sm text-muted-foreground">
+                      Found {when(change.found_at, timezone)}
+                      {change.verdict === "ignored" && ", ignored by AI"}
+                    </span>
                   </Link>
                 </li>
               ))}
@@ -145,7 +165,7 @@ function AreaText({ area }: { area: Area }) {
         {text === null ? (
           "Reading it for the first time…"
         ) : text === "" ? (
-          <span className="text-muted-foreground">Empty</span>
+          <span className="text-muted-foreground">Empty now</span>
         ) : isLong ? (
           <details className="group">
             <summary className="min-h-11 cursor-pointer list-none rounded-sm outline-offset-2 focus-visible:outline-2">

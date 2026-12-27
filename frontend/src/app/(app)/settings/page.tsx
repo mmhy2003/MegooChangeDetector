@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
+import { Ai } from "@/app/(app)/settings/ai/ai";
 import { Alerts } from "@/app/(app)/settings/alerts/alerts";
 import { Cloudflare } from "@/app/(app)/settings/cloudflare";
 import { PasswordForm } from "@/app/(app)/settings/password-form";
@@ -41,6 +42,7 @@ export default async function SettingsPage() {
           ]}
         />
         <Alerts account={account} />
+        <Ai />
         <Cloudflare />
         <PasswordForm />
         <SignOut />

@@ -25,6 +25,7 @@ services:
       pages: {aliases: [accounts.testsite]}  # for a frame that comes from somewhere else
       edge: {aliases: [accounts.testsite]}
       solver: {aliases: [accounts.testsite]}
+      ai:  # it's also the AI providers
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/control/state')"]
       interval: 1s

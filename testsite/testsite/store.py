@@ -63,6 +63,7 @@ class Store:
     telegram: Telegram = field(default_factory=Telegram)
     users: dict[str, User] = field(default_factory=dict)
     gates: dict[str, Any] = field(default_factory=dict)  # see challenge.py
+    ai: dict[str, Any] = field(default_factory=dict)  # see ai.py
 
     def user(self, name: str) -> User:
         return self.users.setdefault(name, User())

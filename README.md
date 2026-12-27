@@ -2,11 +2,11 @@
 
 Watches web pages for you, including pages behind a login, and tells you when something you care about changes. It's installed on your own computer or server, for one person.
 
-> **Being built.** It watches public pages, shows every change with the text and a picture from before and after, and alerts you on your phone or in Telegram. It can also watch pages behind a login. For sites behind Cloudflare it can ask FlareSolverr for help, which hasn't been tried on real sites yet. Filtering with AI comes next. See the [plan](docs/PRD.md).
+> **Being built.** It watches public pages, shows every change with the text and a picture from before and after, and alerts you on your phone or in Telegram. It can also watch pages behind a login. For sites behind Cloudflare it can ask FlareSolverr for help, and AI can find, filter and sum up changes. Neither has been tried for real yet. Bulk actions and backups come next. See the [plan](docs/PRD.md).
 
 ## Install
 
-You need Docker with Compose, `make`, and about 1 GB of free memory. With 20 watches it uses about 500 MB, and more for a moment while it opens heavy pages.
+You need Docker with Compose, `make`, and about 1 GB of free memory. With 20 watches it uses about 500 MB, and more for a moment while it opens heavy pages. AI needs 250 MB more, but only once you've added a model.
 
 ```bash
 git clone https://github.com/mmhy2003/MegooChangeDetector.git
@@ -45,6 +45,26 @@ To turn it on, set `COMPOSE_PROFILES=cloudflare` in `.env` and run `make up`. Em
 - A server in a data centre is refused more often than a computer at home.
 - It works together with logins that only need cookies. Sometimes you can pass the check yourself while you sign in; the app then keeps that for its watches.
 - The app doesn't solve captchas, use other people's addresses, or hide that it's a program.
+
+## Say what matters, in your own words
+
+With an AI model, you write "the price falls below 500", and the app finds the right part of the page. A change that isn't what you asked for doesn't alert you, and each alert says in one sentence what changed. Without a model, everything else works as before.
+
+Add a model under **Settings**, at **AI**. The app tries it at once and says whether it works.
+
+| | Hosted: OpenAI, Anthropic, Google, Mistral, OpenRouter | On a computer of yours: Ollama |
+|---|---|---|
+| What you need | A key from the provider. You pay for what you use | A model that fits into your memory, such as `qwen3.5:4b`. A graphics card helps a lot |
+| Where your pages go | Their text is sent to the provider, also of pages behind a login. Passwords and sessions never are | Nowhere. But models whose name ends in `cloud` run at Ollama's |
+| Time for one change | Seconds | On a server from 2013 without a graphics card, 14 to 28 seconds with small models |
+
+> **Not tried with real hosted models yet,** and hardly with local ones. `make try-ai` asks your default model 26 examples with known answers, and says what it got wrong. With a hosted model, that costs a few cents.
+
+- **When AI isn't sure, or doesn't answer, you're alerted.** That can take up to 13 minutes, usually much less.
+- What it ignored stays on a list of its own, with the reason. The home screen says how many there were.
+- **Not useful** on an alert, and **Should have told me** on an ignored change, teach it for that watch.
+
+**Ollama on the same computer:** use the address `http://host.docker.internal:11434`. It has to listen on the network, with `OLLAMA_HOST=0.0.0.0`. Ollama has no password, so make sure that others can't reach port 11434.
 
 ## Get alerts
 
@@ -88,6 +108,7 @@ Keep a copy of `ENCRYPTION_KEY` from `.env` somewhere safe.
 | `backend/` | FastAPI and the database |
 | `frontend/` | Next.js |
 | `e2e/` | Tests of the whole app in a real browser |
+| `ai/` | Asks AI models through LiteLLM, kept away from everything else |
 | `browser/` | The browser that opens the pages, kept away from everything else |
 | `testsite/` | A pretend website with sign-ins, for tests |
 | `docs/` | Requirements, designs, plans and findings |

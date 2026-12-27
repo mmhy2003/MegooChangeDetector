@@ -85,6 +85,23 @@ services:
       interval: 1s
       retries: 90
 
+  # LiteLLM, with pretend providers
+  ai-tests:
+    build: {context: ai, target: test}
+    volumes: ["./ai:/app:ro"]
+    networks: [providers]
+    depends_on:
+      ai-providers: {condition: service_healthy}
+
+  ai-providers:
+    build: {context: testsite, target: production}
+    networks:
+      providers: {aliases: [testsite]}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/control/state')"]
+      interval: 1s
+      retries: 60
+
   # With the real FlareSolverr
   solver-tests:
     extends: page-tests
@@ -94,3 +111,6 @@ services:
 networks:
   pages:
   solver:
+  # Without the internet: nothing may need it.
+  providers:
+    internal: true

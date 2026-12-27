@@ -42,6 +42,7 @@ select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "RUF"]
 ignore = ["ASYNC110", "B008"]
 
 [tool.ruff.lint.per-file-ignores]
+"app/ai/examples.py" = ["RUF001"]  # Arabic
 "tests/*" = ["S101", "S105", "S106"]
 "tests/pages/*" = ["E501"]  # HTML on one line
 "tests/checks/*" = ["ASYNC110"]

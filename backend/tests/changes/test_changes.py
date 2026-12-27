@@ -46,6 +46,9 @@ async def test_list(signed_in, add, watch, clock):
             "found_at": "2026-01-01T00:05:00Z",
             "read": True,
             "description": "Date is gone",
+            "highlight": None,
+            "verdict": "none",
+            "reason": None,
             "delivery": "none",
         },
         {
@@ -54,11 +57,14 @@ async def test_list(signed_in, add, watch, clock):
             "found_at": "2026-01-01T00:00:00Z",
             "read": False,
             "description": "Date: 14 January → 2 February",
+            "highlight": None,
+            "verdict": "none",
+            "reason": None,
             "delivery": "none",
         },
     ]
     assert listed["older"] is None
-    assert listed["unread"] == 1
+    assert (listed["unread"], listed["ignored"]) == (1, 0)
 
 
 async def test_pages_have_no_gaps_while_new_changes_arrive(signed_in, add, clock):

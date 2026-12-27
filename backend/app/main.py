@@ -12,6 +12,7 @@ from app import events
 from app.account import routes as account
 from app.account.service import get_account, setup_code
 from app.account.throttle import Throttle
+from app.ai import routes as ai
 from app.alerts import routes as alerts
 from app.alerts.setup import make_channels
 from app.changes import routes as changes
@@ -95,6 +96,7 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
     api.include_router(alerts.router)
     api.include_router(logins.router)
     api.include_router(cloudflare.router)
+    api.include_router(ai.router)
     app.include_router(api)
     app.include_router(bridge.sockets)  # each checks for itself who connects
     return app

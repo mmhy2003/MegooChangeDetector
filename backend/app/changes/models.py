@@ -23,9 +23,24 @@ class Change(Base):
     before_picture_id: Mapped[UUID | None] = mapped_column(ForeignKey("picture.id", ondelete="SET NULL"))
     after_picture_id: Mapped[UUID | None] = mapped_column(ForeignKey("picture.id", ondelete="SET NULL"))
 
+    # What AI says: none (it wasn't asked), waiting, alert, ignored or failed (then there was an alert too)
+    verdict: Mapped[str] = mapped_column(default="none", server_default="none")
+    reason: Mapped[str | None]
+    summary: Mapped[str | None]  # its sentence, instead of the description
+    highlight: Mapped[str | None]  # the words of the summary that are new
+    wish: Mapped[str] = mapped_column(default="", server_default="")  # of the watch at that time
+    model_name: Mapped[str | None]
+    # What the user says about AI's decision: not_useful (for alert) or should_have_told (for ignored)
+    feedback: Mapped[str | None]
+    feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     texts: Mapped[list["ChangedText"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True, order_by="ChangedText.position", lazy="raise"
     )
+
+    @property
+    def sentence(self) -> str:
+        return self.summary or self.description
 
 
 class ChangedText(Base):

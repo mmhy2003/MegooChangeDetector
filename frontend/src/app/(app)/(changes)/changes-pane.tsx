@@ -6,14 +6,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { AddWatchLink } from "@/components/add-watch";
+import { Described } from "@/components/described";
 import { EmptyState } from "@/components/empty-state";
 import { FormError } from "@/components/form";
-import { MARK } from "@/components/mark";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import { dayOf, timeOf } from "@/lib/dates";
-import { newPart } from "@/lib/description";
 import type { ChangeList, ChangeListed } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -90,6 +89,11 @@ export function ChangesPane({ list, timezone, now, attention, children }: Props)
         <div className="grid gap-3 px-4 pb-6 sm:px-6">
           {attention}
           <FormError>{error}</FormError>
+          {list.ignored > 0 && (
+            <Link href="/changes/ignored" className="flex min-h-11 items-center text-sm underline underline-offset-4 outline-offset-2 focus-visible:outline-2">
+              AI ignored {list.ignored} {list.ignored === 1 ? "change" : "changes"} this week
+            </Link>
+          )}
           {list.unread > 0 && (
             <Button variant="outline" disabled={busy} onClick={markAllRead}>
               Mark all as read
@@ -136,7 +140,6 @@ export function ChangesPane({ list, timezone, now, attention, children }: Props)
 }
 
 function Entry({ change, time, isOpen }: { change: ChangeListed; time: string; isOpen: boolean }) {
-  const [start, fresh, end] = newPart(change.description);
   return (
     <Link
       href={`/changes/${change.id}`}
@@ -157,10 +160,9 @@ function Entry({ change, time, isOpen }: { change: ChangeListed; time: string; i
         </span>
       </span>
       <span className={cn("line-clamp-3 wrap-anywhere", !change.read && "font-semibold")} dir="auto">
-        {start}
-        {fresh && <mark className={MARK}>{fresh}</mark>}
-        {end}
+        <Described {...change} />
       </span>
+      {change.verdict === "waiting" && <span className="text-sm text-muted-foreground">AI is looking at this change.</span>}
     </Link>
   );
 }

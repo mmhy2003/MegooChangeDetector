@@ -26,7 +26,11 @@ DeliveryState = Literal["none", "waiting", "sent", "failed"]
 async def alert_about_change(
     db: AsyncSession, watch: Watch, change: Change, now: datetime, channels: Channels
 ) -> None:
-    alert = Alert(kind="change", change_id=change.id, body=change.description, path=f"/changes/{change.id}")
+    """`change` with its texts."""
+    after = {text.area_id: text.after for text in change.texts}
+    for area in watch.areas:
+        area.told = after.get(area.id, area.told)
+    alert = Alert(kind="change", change_id=change.id, body=change.sentence, path=f"/changes/{change.id}")
     alert.watch_id, alert.title, alert.created_at = watch.id, watch.name, now
     db.add(alert)
     await db.flush()

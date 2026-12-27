@@ -303,3 +303,23 @@ async def test_only_one_signs_in_at_a_time(db, clock, sessions, tmp_path):
         await asyncio.sleep(0.2)
         c.stop()
     assert len(started) == 1
+
+
+async def test_a_job_that_is_stopped_keeps_its_place_in_line(db, clock, checker):
+    began = clock()
+    await add(db, clock, 1)
+    started = asyncio.Event()
+
+    async def work(job):
+        started.set()
+        await asyncio.Event().wait()
+
+    async with asyncio.TaskGroup() as group:
+        c = checker(work, patience=0.01)
+        group.create_task(c.run())
+        await started.wait()
+        clock.advance(minutes=1)
+        c.stop()
+    db.expire_all()
+    job = await db.scalar(select(Job))
+    assert (job.run_at, job.taken_by, job.tries) == (began, None, 0)

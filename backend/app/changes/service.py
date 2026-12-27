@@ -1,5 +1,5 @@
-from collections.abc import Collection
-from datetime import datetime
+from collections.abc import Collection, Sequence
+from datetime import datetime, timedelta
 from typing import NamedTuple
 from uuid import UUID
 
@@ -11,19 +11,24 @@ from sqlalchemy.orm import selectinload
 from app.changes.models import Change, ChangedText
 from app.errors import AppError
 from app.events import tell
-from app.watches.models import Watch
+from app.watches.models import Area, Watch
 
 AT_ONCE = 50
 START = 200  # characters
+LATELY = timedelta(days=7)
+# What the user hasn't corrected
+IGNORED = (Change.verdict == "ignored") & Change.feedback.is_(None)
 
 
 async def find(
-    db: AsyncSession, before: str = "", watch: UUID | None = None
+    db: AsyncSession, before: str = "", watch: UUID | None = None, ignored: bool = False
 ) -> tuple[list[tuple[Change, Watch]], str | None]:
     """Newest first, and where to go on."""
     query = select(Change, Watch).join(Watch).order_by(Change.found_at.desc(), Change.id.desc())
     if watch:
         query = query.where(Change.watch_id == watch)
+    else:
+        query = query.where(IGNORED if ignored else ~IGNORED)
     if before:
         query = query.where(tuple_(Change.found_at, Change.id) < _read_place(before))
     found = [(change, watch) for change, watch in await db.execute(query.limit(AT_ONCE + 1))]
@@ -45,6 +50,12 @@ async def unread(db: AsyncSession) -> int:
     return await db.scalar(select(func.count()).select_from(Change).where(Change.read_at.is_(None)))
 
 
+async def ignored(db: AsyncSession, now: datetime) -> int:
+    """How many AI has ignored lately."""
+    lately = (IGNORED, Change.found_at > now - LATELY)
+    return await db.scalar(select(func.count()).select_from(Change).where(*lately))
+
+
 async def get(db: AsyncSession, id: UUID) -> Change:
     """With its texts."""
     change = await db.get(Change, id, options=[selectinload(Change.texts)])
@@ -64,6 +75,35 @@ async def mark_read(db: AsyncSession, id: UUID | None, now: datetime) -> None:
         await tell(db, "change", id)
 
 
+def correction_for(change: Change) -> str | None:
+    """What the user could say about AI's decision. Without a wish, AI doesn't decide anything."""
+    return {"alert": "not_useful", "ignored": "should_have_told"}.get(change.verdict) if change.wish else None
+
+
+async def correct(db: AsyncSession, id: UUID, feedback: str | None, now: datetime) -> Change:
+    """Tells AI's next questions that it was wrong. None takes that back."""
+    change = await db.get(Change, id, options=[selectinload(Change.texts)], with_for_update=True)
+    if change is None:
+        raise _gone()
+    if feedback not in (None, correction_for(change)):
+        raise AppError(409, "nothing_to_correct", "AI didn't decide that about this change.")
+    change.feedback, change.feedback_at = feedback, now if feedback else None
+    if feedback == "should_have_told":
+        after = {text.area_id: text.after for text in change.texts}
+        for area in await db.scalars(select(Area).where(Area.id.in_(after))):
+            if area.text == after[area.id]:
+                area.told = area.text  # now they know
+    await tell(db, "change", id)
+    return change
+
+
+async def corrections(db: AsyncSession, change: Change, most: int) -> Sequence[Change]:
+    """The newest ones for the same watch and wish, with their texts, oldest first."""
+    same = (Change.watch_id == change.watch_id, Change.wish == change.wish, Change.id != change.id)
+    query = select(Change).where(*same, Change.feedback.is_not(None)).order_by(Change.feedback_at.desc())
+    return (await db.scalars(query.limit(most).options(selectinload(Change.texts)))).all()[::-1]
+
+
 def _gone() -> AppError:
     return AppError(404, "not_found", "This change doesn't exist any more.")
 
@@ -78,7 +118,7 @@ async def latest(db: AsyncSession, watches: Collection[UUID]) -> dict[UUID, Late
     """The last change of each of these watches."""
     last = (
         select(Change.id)
-        .where(Change.watch_id.in_(watches))
+        .where(Change.watch_id.in_(watches), ~IGNORED)
         .ext(distinct_on(Change.watch_id))
         .order_by(Change.watch_id, Change.found_at.desc(), Change.id.desc())
     )

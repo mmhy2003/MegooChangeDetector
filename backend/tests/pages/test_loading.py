@@ -4,7 +4,7 @@ import pytest
 
 from app.config import get_settings
 from app.pages.browser import Chrome
-from app.pages.loading import PageError, open_page
+from app.pages.loading import PageError, go, open_page
 
 
 async def code_of(opened, *args, **options):
@@ -115,3 +115,16 @@ async def test_pages_cannot_control_the_browser(opened, site):
 
 async def test_the_browser_cannot_reach_the_database(opened):
     assert await code_of(opened, "http://db:5432/") == "no_answer"
+
+
+async def test_the_next_page_after_one_that_failed(opened, site):
+    """The browser shows an error page of its own, sometimes only when the next page is on its way."""
+    await site.shows("<p>fine</p>")
+    await site.shows("", name=f"{site.name}-bad", status=500)
+    async with opened() as page:
+        for n in range(20):
+            for _ in range(1 + n % 2):
+                with pytest.raises(PageError):
+                    await go(page, f"{site.url}-bad", 20)
+            await go(page, site.url, 20)
+            assert await page.inner_text("p") == "fine"

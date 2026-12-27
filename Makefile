@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup up down logs dev test lint migrate migration reset-password proxy-address
+.PHONY: help setup up down logs dev test lint migrate migration reset-password proxy-address try-ai
 
 DEV := docker compose -f compose.yaml -f compose.dev.yaml
 CHECK := docker compose --progress quiet -p megoo-lint -f compose.test.yaml run --rm --build --no-deps -T
@@ -38,6 +38,9 @@ migrate: ## Apply database migrations (this also happens on start)
 migration: ## Create a migration from changed models: make migration name="add tags"
 	@test -n "$(name)" || { echo 'Give it a name: make migration name="add tags"'; exit 1; }
 	$(DEV) run --rm --build -u $$(id -u):$$(id -g) api sh -c 'alembic upgrade head && alembic revision --autogenerate -m "$$0"' "$(name)"
+
+try-ai: ## Ask your default AI model 26 examples, and see how good it is. Costs a few cents if it's hosted
+	docker compose exec checker python -m app.ai.examples
 
 proxy-address: ## Show TRUSTED_PROXIES for another proxy on this computer
 	@docker network inspect megoo-change-detector_edge --format '{{range .IPAM.Config}}{{.Gateway}}/32{{end}}'

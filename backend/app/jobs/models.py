@@ -21,7 +21,7 @@ class Job(Base):
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    kind: Mapped[str]  # check, preview, clean_up, deliver, sign_in or try_sign_in
+    kind: Mapped[str]  # check, preview, clean_up, deliver, sign_in, try_sign_in, try_model, suggest or judge
     subject: Mapped[UUID | None]
     # The login that it uses. Jobs of one group are done one at a time, see queue.take.
     group: Mapped[UUID | None]

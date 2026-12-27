@@ -9,7 +9,16 @@ from app.alerts.service import SERIOUS, DeliveryState, delivery_states, waiting
 from app.changes import service
 from app.changes.difference import difference
 from app.changes.models import Change
-from app.changes.schemas import ChangeList, ChangeListed, ChangeOut, PartOut, PictureOut, TextOut, WatchName
+from app.changes.schemas import (
+    ChangeList,
+    ChangeListed,
+    ChangeOut,
+    FeedbackIn,
+    PartOut,
+    PictureOut,
+    TextOut,
+    WatchName,
+)
 from app.checks.problems import ProblemOut
 from app.db import Db
 from app.logins.models import Login
@@ -27,17 +36,28 @@ def _listed(change: Change, watch: Watch, delivery: DeliveryState) -> ChangeList
         watch=WatchName(id=watch.id, name=watch.name),
         found_at=change.found_at,
         read=change.read_at is not None,
-        description=change.description,
+        description=change.sentence,
+        highlight=change.highlight,
+        verdict=change.verdict,
+        reason=change.reason,
         delivery=delivery,
     )
 
 
 @router.get("/changes")
-async def find(db: Db, before: str = "", watch: UUID | None = None) -> ChangeList:
-    found, older = await service.find(db, before, watch)
+async def find(
+    request: Request, db: Db, before: str = "", watch: UUID | None = None, ignored: bool = False
+) -> ChangeList:
+    """Those that AI ignored have a list of their own. Only the one of a single watch has everything."""
+    found, older = await service.find(db, before, watch, ignored)
     states = await delivery_states(db, [change.id for change, _ in found])
     listed = [_listed(change, watch, states.get(change.id, "none")) for change, watch in found]
-    return ChangeList(changes=listed, older=older, unread=await service.unread(db))
+    return ChangeList(
+        changes=listed,
+        older=older,
+        unread=await service.unread(db),
+        ignored=await service.ignored(db, request.app.state.clock()),
+    )
 
 
 @router.post("/changes/read-all", status_code=204)
@@ -67,6 +87,9 @@ async def read(id: UUID, db: Db) -> ChangeOut:
     return ChangeOut(
         **_listed(change, watch, states.get(change.id, "none")).model_dump(),
         url=watch.url,
+        wish=change.wish,
+        feedback=change.feedback,
+        can_correct=service.correction_for(change) is not None,
         # Can take a second for very long texts, and other requests shouldn't wait for it.
         texts=await run_in_threadpool(compare),
         before_picture=await picture(change.before_picture_id),
@@ -77,6 +100,11 @@ async def read(id: UUID, db: Db) -> ChangeOut:
 @router.post("/changes/{id}/read", status_code=204)
 async def mark_read(id: UUID, request: Request, db: Db) -> None:
     await service.mark_read(db, id, request.app.state.clock())
+
+
+@router.put("/changes/{id}/feedback", status_code=204)
+async def give_feedback(id: UUID, body: FeedbackIn, request: Request, db: Db) -> None:
+    await service.correct(db, id, body.feedback, request.app.state.clock())
 
 
 class Attention(BaseModel):

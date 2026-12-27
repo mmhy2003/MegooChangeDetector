@@ -37,6 +37,13 @@ class Watch(Base):
     push: Mapped[bool | None]
     telegram: Mapped[bool | None]
 
+    # What the user cares about, in their own words. "" is every change.
+    wish: Mapped[str] = mapped_column(default="", server_default="")
+    ai_off: Mapped[bool] = mapped_column(default=False, server_default="false")
+    ai_model_id: Mapped[UUID | None] = mapped_column(  # None: the default one
+        ForeignKey("ai_model.id", ondelete="SET NULL", name="watch_ai_model")
+    )
+
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The last good one. It becomes the "before" picture of the next change.
     picture_id: Mapped[UUID | None] = mapped_column(ForeignKey("picture.id", ondelete="SET NULL"))
@@ -67,3 +74,4 @@ class Area(Base):
     exact: Mapped[bool] = mapped_column(default=False, server_default="false")  # picked, see reading.Target
     may_disappear: Mapped[bool]
     text: Mapped[str | None]  # the last good one. None until it has been read
+    told: Mapped[str | None]  # what the user was last told about. Changes that AI ignored don't count

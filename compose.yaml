@@ -74,7 +74,7 @@ services:
       COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}  # whether FlareSolverr is on
     volumes:
       - pictures:/data/pictures
-    networks: [data, pages, solver]
+    networks: [data, pages, solver, ai]
     depends_on:
       api: {condition: service_healthy}  # it brings the database up to date
       browser: {condition: service_healthy}
@@ -119,6 +119,24 @@ services:
       start_period: 60s
       start_interval: 2s
 
+  # Asks AI models, if the user has added any. LiteLLM needs 250 MB, but only from the first question on.
+  # It gets no secrets, no volumes and no database, because its releases have been tampered with before.
+  ai:
+    <<: *defaults
+    build: {context: ai, target: production}
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 768mb
+    extra_hosts: ["host.docker.internal:host-gateway"]  # for an Ollama on this computer
+    # Nothing else may be on this network except the checker.
+    networks: [ai]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8400/health')"]
+      interval: 10s
+      start_period: 30s
+      start_interval: 1s
+
   db:
     <<: *defaults
     image: postgres:18-alpine
@@ -144,6 +162,7 @@ networks:
     internal: true
   pages:
   solver:
+  ai:
 
 volumes:
   db-data:

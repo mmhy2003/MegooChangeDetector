@@ -1,27 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { NO_ALERTS } from "@/lib/no-alerts";
 import type { AlertChannels } from "@/lib/types";
 
-const PUT_AWAY = "megoo-no-alerts"; // on this device
-const listeners = new Set<() => void>();
-
-function listen(listener: () => void) {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-}
-
 /** On top of the home screen when alerts don't arrive, or can't. */
-export function AlertNotices({ channels }: { channels: AlertChannels }) {
+export function AlertNotices({ channels, putAway }: { channels: AlertChannels; putAway: boolean }) {
   const broken = [
     { name: "App alerts", ...channels.push },
     { name: "Telegram alerts", ...channels.telegram },
   ].filter(({ problem, used }) => problem && used);
   if (broken.length > 0) return broken.map(({ name, problem }) => <Broken key={name} name={name} problem={problem!} />);
-  return channels.push.ready || channels.telegram.ready ? null : <AlertsAreOff />;
+  return channels.push.ready || channels.telegram.ready || putAway ? null : <AlertsAreOff />;
 }
 
 function Broken({ name, problem }: { name: string; problem: string }) {
@@ -39,8 +32,7 @@ function Broken({ name, problem }: { name: string; problem: string }) {
 }
 
 function AlertsAreOff() {
-  // The server can't know, so it's left out until the browser takes over.
-  const putAway = useSyncExternalStore(listen, () => localStorage.getItem(PUT_AWAY) !== null, () => true);
+  const [putAway, setPutAway] = useState(false);
   if (putAway) return null;
   return (
     <div className="grid gap-2 rounded-xl border bg-card p-3">
@@ -54,8 +46,8 @@ function AlertsAreOff() {
         <Button
           variant="ghost"
           onClick={() => {
-            localStorage.setItem(PUT_AWAY, "1");
-            listeners.forEach((listener) => listener());
+            document.cookie = `${NO_ALERTS}=1; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+            setPutAway(true);
           }}
         >
           Not now

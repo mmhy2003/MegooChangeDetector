@@ -13,7 +13,7 @@ from app.logins import service as logins
 from app.logins.automatic import Automatic
 from app.logins.visits import SignedOut, Visited, access, keep, visit
 from app.pages.browser import Chrome
-from app.pages.elements import Element, pickable
+from app.pages.elements import Element, EmptyPlace, look_around
 from app.pages.loading import PageError
 from app.pages.models import Preview
 from app.pages.reading import Snapshot, read
@@ -29,6 +29,7 @@ class _Found:
     snapshot: Snapshot
     height: int
     elements: list[Element]
+    empty_places: list[EmptyPlace]
     needs_login: bool
 
 
@@ -116,10 +117,11 @@ class Previews:
             preview.shortened = result.height > picture.height
             preview.text_shortened = snapshot.shortened
             preview.elements = [asdict(e) for e in result.elements]
+            preview.empty_places = [asdict(p) for p in result.empty_places]
             preview.needs_login = login is None and result.needs_login
 
 
 async def _look(page: Page) -> _Found:
     snapshot = await read(page, [None], picture=True)
     needs_login = await page.locator("input[type=password]:visible").count() > 0
-    return _Found(snapshot, snapshot.readings[0].box[3], await pickable(page), needs_login)
+    return _Found(snapshot, snapshot.readings[0].box[3], *await look_around(page), needs_login)

@@ -10,6 +10,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.orm import selectinload
 
+from app.ai.models import AiModel
 from app.changes.models import Change
 from app.checks.run import Checks
 from app.jobs import queue
@@ -129,6 +130,21 @@ async def test_a_change_is_saved_with_both_pictures(watch, site, db):
     assert Image.open(BytesIO(store.path(picture.id).read_bytes())).size == (picture.width, picture.height)
     x, y, width, height = picture.boxes[str(now.areas[0].id)]
     assert (0 <= x < 1280, 0 <= y < picture.height, width > 100, height > 10) == (True,) * 4
+
+
+async def test_a_change_waits_for_ai_and_a_first_text_is_no_news(watch, site, db, clock):
+    model = {"name": "a", "provider": "ollama", "model": "a", "is_default": True, "works": True}
+    db.add(AiModel(**model, created_at=clock()))
+    await site.shows(order())
+    await watch.start(wish="the date moves")
+    assert [area.told for area in (await watch.check()).areas] == ["14 January", "Confirmed"]
+    await site.shows(order("2 February"))
+    now = await watch.check()
+    assert [area.told for area in now.areas] == ["14 January", "Confirmed"]
+    change = await db.scalar(select(Change))
+    assert (change.verdict, change.wish) == ("waiting", "the date moves")
+    judging = await db.scalar(select(Job).where(Job.kind == "judge"))
+    assert (judging.subject, judging.group) == (change.id, now.id)
 
 
 async def test_nothing_changed(watch, site, db):

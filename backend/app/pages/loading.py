@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
-from playwright.async_api import Browser, Page, Response, Route
+from playwright.async_api import Browser, Frame, Page, Response, Route
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
@@ -113,7 +113,7 @@ async def go(page: Page, url: str, limit: float, quickly: bool = False) -> None:
 
     page.on("response", keep)
     try:
-        response = await page.goto(url, wait_until="domcontentloaded", timeout=limit * 1000)
+        response = await _goto(page, url, limit)
     except PlaywrightError as error:
         # An error without a page, for which the browser shows one of its own.
         if "ERR_HTTP_RESPONSE_CODE_FAILURE" not in error.message or not answers:
@@ -131,6 +131,29 @@ async def go(page: Page, url: str, limit: float, quickly: bool = False) -> None:
                 return
     if problem:
         raise problem
+
+
+async def _goto(page: Page, url: str, limit: float) -> Response | None:
+    error_page = asyncio.Event()
+
+    def look(frame: Frame) -> None:
+        if frame == page.main_frame and frame.url.startswith("chrome-error:"):
+            error_page.set()
+
+    page.on("framenavigated", look)
+    try:
+        return await page.goto(url, wait_until="domcontentloaded", timeout=limit * 1000)
+    except PlaywrightError as error:
+        if "net::ERR_" in error.message and "ERR_ABORTED" not in error.message:
+            # The browser shows an error page of its own, but only a moment later. By then, it would get in
+            # the way of the next page.
+            try:
+                await asyncio.wait_for(error_page.wait(), 1)
+            except TimeoutError:
+                pass
+        raise
+    finally:
+        page.remove_listener("framenavigated", look)
 
 
 def _problem(response: Response) -> PageError | None:

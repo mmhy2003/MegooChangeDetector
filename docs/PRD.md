@@ -127,7 +127,7 @@ Schedule, tags, alert channels and AI options sit in a closed "More options" sec
 
 **How AI picks areas**
 
-- AI chooses from the elements that are actually on the page. The app checks that each choice exists before showing it.
+- AI chooses from the elements that are actually on the page, and from empty places in it. The app checks that each choice exists before showing it. A long page is shortened first: repeated entries are folded, and menus go before the content **(proposed)**.
 - If the user describes something that isn't there yet, such as "a slot opens", AI picks the lasting part of the page around the place where it would appear. An area with nothing in it yet is allowed and shows as "Empty now" **(proposed)**.
 - If AI finds nothing suitable, the app says so and opens the manual picker.
 
@@ -193,7 +193,9 @@ Results also depend on where the app runs, because sites are often stricter with
 
 ### 4.6 AI
 
-AI runs through LiteLLM. It has three jobs:
+AI runs through LiteLLM, in a container of its own **(proposed)**. LiteLLM's releases were tampered with twice in 2026 to steal passwords and keys. In there, a bad one would find one model's key and the texts it's given, but no logins, no Telegram token and no database. No package in it is younger than 14 days.
+
+It has three jobs:
 
 | Job | When it runs | What it returns |
 |---|---|---|
@@ -205,18 +207,21 @@ Filtering and summary share one request **(proposed)**.
 
 **Rules**
 
-- **When unsure, alert.** A missed change is worse than an unnecessary alert.
-- **Nothing disappears.** Ignored changes stay in the history with the reason, and the home screen shows how many there were.
+- **When unsure, alert.** A missed change is worse than an unnecessary alert. AI can answer "unsure", and a "no" about a text that had to be shortened doesn't count **(proposed)**.
+- **Nothing disappears.** Ignored changes stay in the history with the reason, on a list of their own. The home screen shows how many there were this week **(proposed)**.
 - **The app works without AI.** With no model set up, the user picks areas by hand, every change alerts, and alerts show the plain before and after.
-- **If AI fails**, the change alerts with the plain before and after. It is never held back.
+- **A slow model holds up nobody else.** Each model has a line of its own: a local one answers one question at a time, a hosted one two **(proposed)**.
+- **If AI fails**, the change alerts with the plain before and after. It is never held back: 10 minutes after a change was found, AI isn't asked any more **(proposed)**.
+- **No wrong numbers.** If AI's sentence has a number that isn't in the texts, the alert shows the plain before and after instead **(proposed)**.
 - **Small steps add up.** AI sees the previous version and the last version the user was alerted about, so a slow drift isn't ignored step by step **(proposed)**.
 - **Corrections count.** "Not useful" on an alert and "Should have told me" on an ignored change are kept as examples for that watch's later decisions **(proposed)**.
 
 **Models and privacy**
 
 - The user can add several models: hosted providers, or a local one such as Ollama. One is the default. Each watch uses the default, another model, or no AI.
-- Before the first hosted model is saved, the app explains that page text will be sent to that provider.
-- Passwords, cookies and sessions are never sent to AI.
+- Before the first model of a provider is saved, the app explains that page text will be sent there. Ollama's cloud models count as hosted **(proposed)**.
+- Passwords, cookies, sessions and addresses are never sent to AI.
+- A model's key belongs to its address. For another address, it has to be entered again **(proposed)**.
 - Page text is untrusted. A page could contain instructions aimed at the AI, so AI can only return the fixed answers in the table above and can't take actions.
 - Answers are checked against a fixed structure. A badly formed answer is retried once, then treated as an AI failure.
 - Settings shows how many requests and tokens each model used this month **(proposed)**.
@@ -343,7 +348,8 @@ checker (same code as api) ─┬─→ db
                             ├─→ api (pictures and touches of the login browser)
                             ├─→ browser (Chromium through Playwright)
                             ├─→ flaresolverr
-                            └─→ AI models, Telegram, push services
+                            ├─→ ai (LiteLLM) ──→ AI models
+                            └─→ Telegram, push services
 ```
 
 | Container | Job |
@@ -351,7 +357,8 @@ checker (same code as api) ─┬─→ db
 | `caddy` | One address for everything, with automatic https |
 | `frontend` | Next.js 16, shadcn, Lucide |
 | `api` | FastAPI: accounts, data, live updates. Passes the login browser's pictures and touches on |
-| `checker` | Schedule, checks, AI, alerts, login browser |
+| `checker` | Schedule, checks, alerts, login browser. Decides what AI is asked |
+| `ai` | Asks AI models, for the checker only |
 | `browser` | Chromium for checks and the login browser |
 | `flaresolverr` | Cloudflare challenges, if it's turned on |
 | `db` | PostgreSQL, with Alembic migrations |
@@ -383,6 +390,7 @@ checker (same code as api) ─┬─→ db
 | `make migrate` / `make migration name=…` | Applies or creates database migrations |
 | `make backup` / `make restore file=…` | Saves or restores data and screenshots |
 | `make reset-password` | Sets a new account password |
+| `make try-ai` | Asks the default AI model examples with known answers **(proposed)** |
 
 A new server needs only Docker, `make`, a copy of the repo, `make setup` and `make up`.
 
@@ -423,7 +431,7 @@ Checked by hand before release:
 
 ### What milestone 1 must show **(proposed)**
 
-**Outcome:** the tests on our own test site passed. The product owner chose to skip the real phone and real sites, also at the start of milestones 5 and 6. So the rows about sessions, the login browser and Cloudflare are all still open. See the findings of [milestone 1](findings/milestone-1.md), [milestone 5](findings/milestone-5.md) and [milestone 6](findings/milestone-6.md).
+**Outcome:** the tests on our own test site passed. The product owner chose to skip the real phone and real sites, also at the start of milestones 5 and 6. So the rows about sessions, the login browser and Cloudflare are all still open. Milestone 7 was built without a real AI model, for the same reason. See the findings of [milestone 1](findings/milestone-1.md), [milestone 5](findings/milestone-5.md), [milestone 6](findings/milestone-6.md) and [milestone 7](findings/milestone-7.md).
 
 Before those checks, the product owner names two or three real sites, ideally one with a login and one behind Cloudflare. **These haven't been chosen yet.** Tests run from a home address and from a rented server where possible.
 

@@ -34,6 +34,9 @@ export type Watch = {
   push: boolean | null; // null: as in Settings
   telegram: boolean | null;
   picture_id: string | null;
+  wish: string; // what the user cares about, in their own words
+  ai_off: boolean;
+  ai_model_id: string | null; // null: the default one
   problem: Problem | null;
   missing_areas: string[];
   shortened: boolean; // only the start of a text is compared
@@ -58,7 +61,12 @@ export type Preview = {
   shortened: boolean; // the page is longer than the picture
   text_shortened: boolean; // its text is longer than what is compared
   elements: PageElement[];
+  suggestion: Suggestion | null; // what AI found on it, if it was asked
 };
+
+export type SuggestedArea = { selector: string; exact: boolean; name: string; text: string; may_disappear: boolean };
+
+export type Suggestion = { state: "working" | "ready" | "failed"; areas: SuggestedArea[]; message: string | null };
 
 export type ChangeListed = {
   id: string;
@@ -66,10 +74,13 @@ export type ChangeListed = {
   found_at: string;
   read: boolean;
   description: string;
+  highlight: string | null; // the new words in AI's sentence
+  verdict: "none" | "waiting" | "alert" | "ignored" | "failed"; // AI's
+  reason: string | null;
   delivery: "none" | "waiting" | "sent" | "failed"; // of its alerts
 };
 
-export type ChangeList = { changes: ChangeListed[]; older: string | null; unread: number };
+export type ChangeList = { changes: ChangeListed[]; older: string | null; unread: number; ignored: number };
 
 /** One of the two needs the user. */
 export type Attention = { login: LoginName | null; watch: { id: string; name: string } | null; problem: Problem };
@@ -79,6 +90,9 @@ export type Part = { kind: "same" | "removed" | "added" | "skipped"; text: strin
 export type ChangePicture = { id: string; width: number; height: number; boxes: Record<string, Box> };
 
 export type Change = ChangeListed & {
+  wish: string;
+  feedback: "not_useful" | "should_have_told" | null;
+  can_correct: boolean;
   url: string;
   texts: { area_id: string | null; name: string; parts: Part[] }[];
   before_picture: ChangePicture | null;
@@ -118,3 +132,25 @@ export type Login = LoginName & {
 
 /** Of FlareSolverr, which tries to pass Cloudflare's check. */
 export type CloudflareState = { state: "off" | "ready" | "not_answering" };
+
+export type AiProvider = "openai" | "anthropic" | "gemini" | "mistral" | "openrouter" | "ollama" | "other";
+
+export type AiModel = {
+  id: string;
+  name: string;
+  provider: AiProvider;
+  model: string;
+  address: string | null;
+  has_key: boolean;
+  is_default: boolean;
+  state: "trying" | "ready" | "failed";
+  note: string | null; // what its trial showed
+  problem: string | null;
+  // this month
+  requests: number;
+  tokens_in: number;
+  tokens_out: number;
+};
+
+/** Whether what it's asked stays with the user. Ollama also passes on to models of its own cloud. */
+export const isLocal = ({ provider, model }: AiModel) => provider === "ollama" && !/[-:]cloud$/.test(model);
