@@ -8,6 +8,7 @@ import { FormError } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/components/use-action";
 import { api } from "@/lib/api";
+import { focusHeadingNext } from "@/lib/focus-heading";
 import type { Login } from "@/lib/types";
 
 export function DeleteLogin({ login }: { login: Login }) {
@@ -18,6 +19,7 @@ export function DeleteLogin({ login }: { login: Login }) {
   const remove = () =>
     act(async () => {
       await api(`/api/logins/${login.id}`, { method: "DELETE" });
+      focusHeadingNext();
       router.replace("/logins");
     });
   return (

@@ -29,6 +29,15 @@ export const accountState = cache(async (): Promise<AccountState> => {
   return status!.state;
 });
 
+/** The same answer for a page and its title, without asking twice. */
+export const serverApiOnce = cache(serverApi) as typeof serverApi;
+
+/** For the title of the browser's tab: what's open, or else what kind of page it is. */
+export async function titleOf<T>(path: string, name: (found: T) => string, otherwise: string): Promise<{ title: string }> {
+  const found = await serverApiOnce<T>(path).catch(() => null); // the page itself says what's wrong
+  return { title: found ? name(found) : otherwise };
+}
+
 export async function getTimezone(): Promise<string> {
   return (await serverApi<{ timezone: string }>("/api/account"))?.timezone ?? "UTC";
 }

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 export function Difference({ name, parts }: { name: string; parts: Part[] }) {
   return (
     <section className="grid min-w-0 gap-2">
-      <h2 className="text-sm font-medium wrap-anywhere">{name}</h2>
+      <h2 className="text-sm font-medium wrap-anywhere" dir="auto">{name}</h2>
       <dl className="divide-y rounded-lg border bg-card">
         <Side title="Before" parts={parts.filter((part) => part.kind !== "added")} />
         <Side title="After" parts={parts.filter((part) => part.kind !== "removed")} />

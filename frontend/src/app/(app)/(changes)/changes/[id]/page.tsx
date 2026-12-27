@@ -11,17 +11,19 @@ import { Difference } from "@/components/difference";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { when } from "@/lib/dates";
-import { getTimezone, requireSignedIn, serverApi } from "@/lib/server-api";
+import { getTimezone, requireSignedIn, serverApiOnce, titleOf } from "@/lib/server-api";
 import type { Change } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Change" };
+export async function generateMetadata({ params }: PageProps<"/changes/[id]">): Promise<Metadata> {
+  return titleOf<Change>(`/api/changes/${encodeURIComponent((await params).id)}`, ({ description }) => description, "Change");
+}
 
 export default async function ChangePage({ params }: PageProps<"/changes/[id]">) {
   await requireSignedIn();
   const { id } = await params;
   const [timezone, change] = await Promise.all([
     getTimezone(),
-    serverApi<Change>(`/api/changes/${encodeURIComponent(id)}`),
+    serverApiOnce<Change>(`/api/changes/${encodeURIComponent(id)}`),
   ]);
   if (!change) notFound();
   const areas = change.texts.flatMap((text) => (text.area_id ? [text.area_id] : []));

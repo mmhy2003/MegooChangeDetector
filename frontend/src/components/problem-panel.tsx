@@ -13,7 +13,7 @@ export function ProblemPanel({ problem, about, timezone, children }: Props) {
       <p className="font-semibold wrap-anywhere">{problem.title}</p>
       <p className="text-sm">{problem.advice}</p>
       {problem.since && <p className="text-sm">Since {when(problem.since, timezone).replace(/^(at|on) /, "")}.</p>}
-      {children && <div className="mt-2 grid sm:justify-items-start">{children}</div>}
+      {children && <div className="mt-2 grid empty:hidden sm:justify-items-start">{children}</div>}
     </div>
   );
 }

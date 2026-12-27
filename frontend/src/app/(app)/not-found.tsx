@@ -10,7 +10,7 @@ export default function NotFound() {
       <h1 className="text-lg font-semibold">This page doesn&apos;t exist</h1>
       <p className="mb-4 text-muted-foreground">It may have been deleted.</p>
       <Button asChild>
-        <Link href="/">Go home</Link>
+        <Link href="/">Go to Changes</Link>
       </Button>
     </div>
   );

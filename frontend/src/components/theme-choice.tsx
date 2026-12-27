@@ -20,7 +20,7 @@ export function ThemeChoice() {
   return (
     <fieldset>
       <legend className="mb-1.5 text-sm font-medium">Appearance</legend>
-      <div className="grid grid-cols-3 gap-1 rounded-lg border bg-background p-1">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(4.4rem,1fr))] gap-1 rounded-lg border bg-background p-1">
         {CHOICES.map(({ value, label, icon: Icon }) => (
           <label
             key={value}

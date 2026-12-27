@@ -27,7 +27,7 @@ export function PageHeader({ title, back, backOnlyOnPhones, level = 1, children 
       ) : (
         <Logo className="sm:hidden" />
       )}
-      <Heading className="min-w-0 flex-[1_1_5.5rem] text-xl font-bold tracking-tight wrap-anywhere" dir="auto">
+      <Heading tabIndex={-1} className="outline-none min-w-0 flex-[1_1_5.5rem] text-xl font-bold tracking-tight wrap-anywhere" dir="auto">
         {title}
       </Heading>
       {children}

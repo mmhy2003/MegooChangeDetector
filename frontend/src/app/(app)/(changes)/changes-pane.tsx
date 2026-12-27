@@ -75,6 +75,7 @@ export function ChangesPane({ list, timezone, now, attention, children }: Props)
       router.refresh();
     });
 
+  const DayHeading = open ? "h3" : "h2"; // one level below that of "Changes"
   return (
     <div className="sm:grid sm:h-dvh sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:grid-rows-[minmax(0,1fr)]">
       <section
@@ -115,7 +116,7 @@ export function ChangesPane({ list, timezone, now, attention, children }: Props)
         ) : (
           [...days].map(([day, changes]) => (
             <section key={day} className="px-4 pb-4 sm:px-6">
-              <h3 className="py-1 text-sm font-semibold">{day}</h3>
+              <DayHeading className="py-1 text-sm font-semibold">{day}</DayHeading>
               <ul className="divide-y">
                 {changes.map((change) => (
                   <li key={change.id}>

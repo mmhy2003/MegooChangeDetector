@@ -7,6 +7,7 @@ import { useId, useRef, useState } from "react";
 import { FormError } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
+import { focusHeadingNext } from "@/lib/focus-heading";
 import type { Watch } from "@/lib/types";
 
 export function WatchActions({ watch }: { watch: Watch }) {
@@ -83,6 +84,7 @@ export function WatchActions({ watch }: { watch: Watch }) {
             onClick={() =>
               act(async () => {
                 await api(address, { method: "DELETE" });
+                focusHeadingNext();
                 router.replace("/watches");
               })
             }

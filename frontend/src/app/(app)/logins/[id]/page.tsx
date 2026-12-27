@@ -8,15 +8,17 @@ import { WhenItExpires } from "@/app/(app)/logins/[id]/when-it-expires";
 import { loginState, SignInLink } from "@/components/login-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { getTimezone, requireSignedIn, serverApi } from "@/lib/server-api";
+import { getTimezone, requireSignedIn, serverApiOnce, titleOf } from "@/lib/server-api";
 import type { Login } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Login" };
+export async function generateMetadata({ params }: PageProps<"/logins/[id]">): Promise<Metadata> {
+  return titleOf<Login>(`/api/logins/${encodeURIComponent((await params).id)}`, ({ name }) => name, "Login");
+}
 
 export default async function LoginPage({ params }: PageProps<"/logins/[id]">) {
   await requireSignedIn();
   const id = encodeURIComponent((await params).id);
-  const [timezone, login] = await Promise.all([getTimezone(), serverApi<Login>(`/api/logins/${id}`)]);
+  const [timezone, login] = await Promise.all([getTimezone(), serverApiOnce<Login>(`/api/logins/${id}`)]);
   if (!login) notFound();
   const waiting = login.watches.length;
   return (

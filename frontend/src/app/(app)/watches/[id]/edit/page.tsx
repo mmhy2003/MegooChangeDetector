@@ -3,17 +3,19 @@ import { notFound } from "next/navigation";
 
 import { PageHeader } from "@/components/page-header";
 import { WatchForm } from "@/components/watch-form";
-import { requireSignedIn, serverApi } from "@/lib/server-api";
+import { requireSignedIn, serverApi, serverApiOnce, titleOf } from "@/lib/server-api";
 import type { AiModel, Login, Watch } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Edit watch" };
+export async function generateMetadata({ params }: PageProps<"/watches/[id]/edit">): Promise<Metadata> {
+  return titleOf<Watch>(`/api/watches/${encodeURIComponent((await params).id)}`, ({ name }) => `Edit ${name}`, "Edit watch");
+}
 
 export default async function EditWatchPage({ params, searchParams }: PageProps<"/watches/[id]/edit">) {
   await requireSignedIn();
   const { id } = await params;
   const { pick, find } = await searchParams;
   const [watch, logins, models] = await Promise.all([
-    serverApi<Watch>(`/api/watches/${encodeURIComponent(id)}`),
+    serverApiOnce<Watch>(`/api/watches/${encodeURIComponent(id)}`),
     serverApi<Login[]>("/api/logins"),
     serverApi<AiModel[]>("/api/ai/models"),
   ]);

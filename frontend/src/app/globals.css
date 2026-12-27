@@ -97,6 +97,13 @@
   --ring: #FFB71B;
 }
 
+@layer components {
+  /* A column is never wider than its place. By default it grows with a long word, and pushes the page sideways. */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring;
@@ -108,10 +115,33 @@
     color-scheme: dark;
   }
   code {
-    white-space: nowrap; /* a command split over two lines is hard to read */
+    /* A command split over two lines is hard to read, so it's only split if it doesn't fit into one. */
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   body {
     @apply bg-background text-foreground;
+    /* Names and texts come from other sites, so there can be long words anywhere. */
+    overflow-wrap: break-word;
+  }
+  @media (forced-colors: active) {
+    /* The user's own colours replace ours, and what was only a background is gone. */
+    mark,
+    ins,
+    del,
+    label:has(> input[type="radio"]:checked) {
+      outline: 2px solid Highlight;
+    }
+    /* Drawn by ourselves, so nothing would show whether it's on. */
+    input[role="switch"] {
+      appearance: auto;
+    }
+    :focus-visible,
+    label:has(:focus-visible) {
+      outline: 3px solid CanvasText;
+      outline-offset: 2px;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     *,

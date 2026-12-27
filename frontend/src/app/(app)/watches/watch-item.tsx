@@ -44,7 +44,7 @@ export function WatchItem({ watch, timezone, now, selection }: Props) {
   const isNew = change?.read === false;
   const content = (
     <>
-      <span id={nameId} className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
+      <span id={nameId} dir="auto" className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
         {watch.name}
       </span>
       <span className="truncate text-base font-semibold" dir="auto">

@@ -12,6 +12,8 @@ export function watchForErrors(page: Page): string[] {
 }
 
 const LARGE_TEXT = "html { font-size: 200% !important }";
+// WCAG 1.4.12: nothing may get lost if someone needs more space between letters, words and lines.
+const WIDE_TEXT = "* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important }";
 
 /** As if by the browser's settings. A <style> isn't possible, because the app's own rules forbid it. */
 export const restyle = (page: Page, css: string) =>
@@ -21,13 +23,18 @@ export const restyle = (page: Page, css: string) =>
     document.adoptedStyleSheets = css ? [sheet] : [];
   }, css);
 
-/** What must be true of every screen, at every size, in light and dark. With `largeText` also at twice the size. */
-export async function checkScreen(page: Page, { largeText = false } = {}) {
+/**
+ * What must be true of every screen, at every size, in light and dark. With `largeText` also at twice the size.
+ * `strict` adds rules that go beyond WCAG AA.
+ */
+export async function checkScreen(page: Page, { largeText = false, strict = false } = {}) {
   if (largeText) {
-    await restyle(page, LARGE_TEXT);
-    await page.waitForTimeout(200);
-    const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    expect.soft(sideways, "with large text, scrolls sideways by").toBeLessThanOrEqual(0);
+    for (const [what, css] of [["large", LARGE_TEXT], ["wide", WIDE_TEXT]]) {
+      await restyle(page, css);
+      await page.waitForTimeout(200);
+      expect.soft(await tooWide(page), `with ${what} text, scrolls sideways because of`).toEqual([]);
+      expect.soft(await outside(page), `with ${what} text, out of sight in the menu`).toEqual([]);
+    }
     await restyle(page, "");
   }
   // Not "networkidle": the app keeps a connection open for news.
@@ -37,15 +44,38 @@ export async function checkScreen(page: Page, { largeText = false } = {}) {
   await expect.soft(page.locator("h1:visible")).toHaveCount(1);
 
   const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect.soft(sideways, "scrolls sideways by").toBeLessThanOrEqual(0);
+  expect.soft(sideways, `scrolls sideways, because of ${await tooWide(page)}`).toBeLessThanOrEqual(0);
 
   expect.soft(await tooSmall(page), "smaller than 44 px").toEqual([]);
+  expect.soft(await outside(page), "out of sight in the menu").toEqual([]);
 
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", ...(strict ? ["wcag22aa", "best-practice"] : [])]).analyze();
   expect.soft(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" ")}`)).toEqual([]);
 
   await checkKeyboard(page);
 }
+
+/** What makes the page wider than the window, if anything does. */
+const tooWide = (page: Page) =>
+  page.evaluate(() => {
+    if (document.documentElement.scrollWidth <= window.innerWidth) return [];
+    const all = [...document.body.querySelectorAll("*")];
+    const wide = all.filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1);
+    // Or a word that reaches out of its box, innermost first.
+    const word = all.filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 1 && getComputedStyle(e).overflowX === "visible").reverse();
+    return (wide.length ? wide : word).slice(0, 3).map((e) => e.outerHTML.slice(0, 160));
+  });
+
+/** Entries of the menu that one can't see, or whose words are cut off or run into each other. */
+const outside = (page: Page) =>
+  page.locator("nav[aria-label=Main] a").evaluateAll((links) =>
+    links
+      .filter((link) => {
+        const { left, top, right, bottom } = link.getBoundingClientRect();
+        return left < -1 || top < -1 || right > window.innerWidth + 1 || bottom > window.innerHeight + 1 || link.scrollWidth > link.clientWidth + 1;
+      })
+      .map((link) => link.textContent),
+  );
 
 function tooSmall(page: Page) {
   return page.locator(CONTROLS).evaluateAll((controls) =>
