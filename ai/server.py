@@ -18,7 +18,7 @@ import aiohttp
 import jsonschema
 from aiohttp import web
 
-AT_ONCE = 4
+AT_ONCE = 8  # the checker asks each model one or two questions at a time
 STUCK_AFTER = float(os.environ.get("STUCK_AFTER", 60))  # seconds beyond a question's own limit
 ROOM_TO_THINK = 3000  # tokens
 OLLAMA_CONTEXT = 8192  # tokens. Its own default can be shorter, and it cuts without a word

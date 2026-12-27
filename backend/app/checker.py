@@ -34,8 +34,14 @@ from app.pages.preview import Previews
 
 log = logging.getLogger("checker")
 
-# How many at once, and how many more while they wait for FlareSolverr. It does one page at a time.
-LANES = {queue.PAGES: (2, 2), queue.ALERTS: (4, 0), queue.QUESTIONS: (2, 0), queue.SIGN_INS: (1, 0)}
+# How many at once, and how many more while they wait for something else: checks for FlareSolverr, which does
+# one page at a time, and questions for the AI model they're for, which has a line of its own.
+LANES = {
+    queue.PAGES: (2, 2),
+    queue.ALERTS: (4, 0),
+    queue.QUESTIONS: (4, 60),
+    queue.SIGN_INS: (1, 0),
+}
 ALIVE = Path("/tmp/alive")  # noqa: S108  (the health check looks at its age)
 
 Work = Callable[[Job], Awaitable[None]]

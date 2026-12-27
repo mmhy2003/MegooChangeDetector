@@ -77,7 +77,7 @@ class Trials:
         for wish, changed, matters in TRIAL:
             start = monotonic()
             asked, shortened = question(wish, [changed], [])
-            answer = await self.asker.ask(model, asked)
+            answer = await self.asker.ask(model, asked, urgent=True)
             longest = max(longest, round(monotonic() - start))
             right &= understand(answer, wish, [changed], shortened).alert is matters
         notes = [] if right else ["It answered, but got a simple example wrong."]
@@ -134,9 +134,9 @@ class Judging:
             ]
 
         judgement = None
-        in_time = self.clock() - change.found_at <= TOO_LATE
-        if model is not None and in_time and job.tries <= MOST_TRIES:
-            judgement = await self._judge(model, change.wish, changed, corrected)
+        left = (change.found_at + TOO_LATE - self.clock()).total_seconds()
+        if model is not None and left > 0 and job.tries <= MOST_TRIES:
+            judgement = await self._judge(model, change.wish, changed, corrected, left)
 
         async with self.sessions.begin() as db:
             if not await queue.finish(db, job):
@@ -164,15 +164,16 @@ class Judging:
         wish: str,
         changed: Sequence[Changed],
         corrected: Sequence[tuple[Sequence[Changed], bool]],
+        wait: float,
     ) -> Judgement | None:
-        """None if AI couldn't."""
+        """None if AI couldn't. `wait` is how many seconds it may wait for its turn."""
 
         def write() -> tuple[Question, bool]:
             return question(wish, changed, [example(*correction) for correction in corrected])
 
         asked, shortened = await asyncio.to_thread(write)  # comparing long texts takes a while
         try:
-            answer = await self.asker.ask(model, asked)
+            answer = await self.asker.ask(model, asked, wait=wait)
         except AiFailed:
             return None  # the asker has written down why
         return await asyncio.to_thread(understand, answer, wish, changed, shortened)
@@ -224,7 +225,7 @@ class Finding:
         listed, places = await asyncio.to_thread(outline.outline, *on_page, preview.wish, LONGEST_LIST[local])
         asked = outline.question(preview.wish, preview.find, listed)
         try:
-            answer = await self.asker.ask(model, asked, FIND_WITHIN[local])
+            answer = await self.asker.ask(model, asked, FIND_WITHIN[local], urgent=True)
         except AiFailed:
             return None
         return outline.chosen(answer, places)[: 1 if preview.find else None]

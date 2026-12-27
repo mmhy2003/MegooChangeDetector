@@ -112,7 +112,7 @@ async def test_a_hanging_ollama_does_not_stop_other_questions(ask, pretend):
 async def test_starts_over_when_all_threads_are_stuck(ask, pretend, server_to_break):
     await ask("other", await pretend(GOOD), at=server_to_break)
     key = await pretend(GOOD, show_hangs=True)
-    await asyncio.gather(*(ask("ollama", key, at=server_to_break, seconds=1) for _ in range(4)))
+    await asyncio.gather(*(ask("ollama", key, at=server_to_break, seconds=1) for _ in range(8)))
     assert await asyncio.to_thread(server_to_break.process.wait, 15) == 1  # and Docker starts it again
 
 

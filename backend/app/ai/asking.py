@@ -3,6 +3,9 @@
 import asyncio
 import json
 import time
+from collections import deque
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -18,10 +21,12 @@ from app.ai.problems import is_local
 from app.clock import Clock
 from app.config import get_settings
 from app.events import tell
+from app.jobs.lane import step_aside
 from app.vault import VaultError, unseal
 
 LIMITS = {True: 180, False: 60}  # seconds, for local models and for the others
 TO_LOAD = 60  # seconds more: with the first question, LiteLLM has to be loaded
+AT_ONCE = {True: 1, False: 2}  # questions to one model
 PAUSE = 5  # seconds before the second try
 # What may be better in a moment. An answer that doesn't fit is asked for again at once.
 PASSES = ("too_many", "unreachable", "failed")
@@ -44,6 +49,42 @@ class AiFailed(Exception):
         self.detail = detail
 
 
+class Line:
+    """Who may ask a model next. What someone is waiting for on the screen goes first."""
+
+    def __init__(self, at_once: int):
+        self._free = at_once
+        self._urgent: deque[asyncio.Future] = deque()
+        self._others: deque[asyncio.Future] = deque()
+
+    @asynccontextmanager
+    async def turn(self, urgent: bool) -> AsyncIterator[None]:
+        if self._free > 0:
+            self._free -= 1
+        else:
+            mine = asyncio.get_running_loop().create_future()
+            (self._urgent if urgent else self._others).append(mine)
+            try:
+                await mine
+            except asyncio.CancelledError:
+                if mine.done() and not mine.cancelled():
+                    self._next()  # it was its turn just now
+                raise
+        try:
+            yield
+        finally:
+            self._next()
+
+    def _next(self) -> None:
+        for waiting in (self._urgent, self._others):
+            while waiting:
+                next_one = waiting.popleft()
+                if not next_one.done():  # or else it has given up
+                    next_one.set_result(None)
+                    return
+        self._free += 1
+
+
 class Asker:
     def __init__(
         self, sessions: async_sessionmaker[AsyncSession], clock: Clock, address: str, pause: float = PAUSE
@@ -52,29 +93,53 @@ class Asker:
         self._clock = clock
         self._address = address
         self._pause = pause
+        self._lines: dict[UUID, Line] = {}  # one for each model, so that a slow one holds up nobody else
 
-    async def ask(self, model: AiModel, question: Question, limit: float | None = None) -> dict[str, Any]:
+    async def ask(
+        self,
+        model: AiModel,
+        question: Question,
+        limit: float | None = None,
+        *,
+        wait: float | None = None,
+        urgent: bool = False,
+    ) -> dict[str, Any]:
         """The answer, which fits the question's schema. Raises AiFailed.
 
-        `limit` is in seconds, and for both tries together.
+        `limit` is in seconds, and for both tries together. `wait` is how long it may wait for its turn.
         """
-        until = time.monotonic() + (limit or LIMITS[is_local(model.provider, model.model)])
+        local = is_local(model.provider, model.model)
+        line = self._lines.setdefault(model.id, Line(AT_ONCE[local]))
+        turn = line.turn(urgent)
         try:
-            try:
-                answer = await self._ask_once(model, question, until)
-            except AiFailed as failed:
-                if failed.code != "bad_answer" and failed.code not in PASSES:
-                    raise
-                await asyncio.sleep(self._pause if failed.code in PASSES else 0)
-                if time.monotonic() >= until:
-                    raise
-                answer = await self._ask_once(model, question, until)
+            async with step_aside():
+                try:
+                    async with asyncio.timeout(wait):
+                        await turn.__aenter__()
+                except TimeoutError:
+                    raise AiFailed("too_slow") from None
+                try:
+                    answer = await self._ask_twice(model, question, limit or LIMITS[local])
+                finally:
+                    await turn.__aexit__(None, None, None)
         except AiFailed as failed:
             await self._save_problem(model.id, failed)
             raise
         if model.problem is not None:
             await self._save_problem(model.id, None)
         return answer
+
+    async def _ask_twice(self, model: AiModel, question: Question, limit: float) -> dict[str, Any]:
+        until = time.monotonic() + limit
+        try:
+            return await self._ask_once(model, question, until)
+        except AiFailed as failed:
+            if failed.code != "bad_answer" and failed.code not in PASSES:
+                raise
+            await asyncio.sleep(self._pause if failed.code in PASSES else 0)
+            if time.monotonic() >= until:
+                raise
+        return await self._ask_once(model, question, until)
 
     async def _ask_once(self, model: AiModel, question: Question, until: float) -> dict[str, Any]:
         seconds = max(1.0, until - time.monotonic())
