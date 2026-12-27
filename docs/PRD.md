@@ -41,10 +41,9 @@ changedetection.io already offers AI rules and summaries, so having AI isn't the
 |---|---|
 | Price and stock tracking with graphs | Teams, roles and sign-ups |
 | PDF and JSON/API monitoring | Billing, or hosting for other people |
-| Visual (screenshot) comparison | Solving every captcha |
-| Click-and-type steps before a check | A plugin system |
-| Browser extension | Email, Slack, Discord and other alert channels |
-| Importing from changedetection.io | |
+| Typing and choosing from lists before a check | Solving every captcha |
+| Browser extension | A plugin system |
+| Importing from changedetection.io | Email, Slack, Discord and other alert channels |
 | Public API and MCP server | |
 | Per-watch proxies | |
 | Generating two-step codes during automatic sign-in **(proposed)** | |
@@ -119,7 +118,7 @@ One screen, as in the "New watch" design:
 
 1. **Page:** the address.
 2. **Login:** none, a saved one, or a new one. If the page looks signed out, the app suggests adding a login.
-3. **Tell me when:** what the user cares about, in their own words.
+3. **What matters to you:** what the user cares about, in their own words.
 4. **Found on the page:** the areas AI picked, each with a name and its current value.
 5. **Start watching**, or **Pick the area myself**.
 
@@ -131,11 +130,13 @@ Schedule, tags, alert channels and AI options sit in a closed "More options" sec
 - If the user describes something that isn't there yet, such as "a slot opens", AI picks the lasting part of the page around the place where it would appear. An area with nothing in it yet is allowed and shows as "Empty now" **(proposed)**.
 - If AI finds nothing suitable, the app says so and opens the manual picker.
 
-**Picking by hand:** the user taps on a picture of the loaded page. The element under the finger is outlined, and "larger" and "smaller" buttons adjust the selection, because precise tapping is hard on a phone. **Whole page** is always an option. An advanced field accepts a CSS selector or XPath.
+**Choosing by hand** (since milestone 9): a screen of its own shows a picture of the loaded page. The user taps on a text, a number, a list, a picture or an empty place. The element under the finger is outlined, and "larger" and "smaller" buttons adjust the selection, because precise tapping is hard on a phone. **Whole page** is always an option. Everything can also be found by its text. An advanced field accepts a CSS selector or XPath.
+
+**Tell me when**, for each area: its text changes, it contains or no longer contains a word, its number falls below or rises above a value, it disappears or comes back, something new is added to it, a word or a picture appears in it. The app offers what fits. Details are in the [design](superpowers/specs/2026-12-27-choose-what-to-watch-design.md).
 
 **Areas that come and go:** for something like an "On hold" banner, the area can be marked "may disappear". AI sets this when it fits, and the user can change it **(proposed)**.
 
-**Tell me when** is optional. Left empty, the user hears about every change in the chosen areas.
+**What matters to you**, in the user's own words, is optional. AI uses it for areas where the text changes or something new appears. Left empty, the user hears about all of that.
 
 ### 4.4 Checking a page
 
@@ -162,6 +163,8 @@ Schedule, tags, alert channels and AI options sit in a closed "More options" sec
    - There but empty → "empty" is its new value, so this is a change.
 5. The text matches the last good version, ignoring differences in spacing → no change.
 6. The text differs → it's a change. All changed areas from one check are saved as one change with its screenshots, then the app decides whether to alert (4.6).
+
+Since milestone 9, an area can have a rule of its own (4.3). Then the rule decides in steps 4 to 6: it alerts when its condition becomes true, and again only after it was untrue in between. A number that changed without meeting the rule is kept as an ignored change with the reason. An area that is watched for disappearing counts as gone only if that's certain: if it could be elsewhere on the page, or the page was rebuilt, it's the problem **Area not found**.
 
 **Problems**
 
@@ -208,7 +211,8 @@ Filtering and summary share one request **(proposed)**.
 **Rules**
 
 - **When unsure, alert.** A missed change is worse than an unnecessary alert. AI can answer "unsure", and a "no" about a text that had to be shortened doesn't count **(proposed)**.
-- **Nothing disappears.** Ignored changes stay in the history with the reason, on a list of their own. The home screen shows how many there were this week **(proposed)**.
+- **Rules decide first.** If a rule says that a change is worth an alert, AI isn't asked. AI only sees the areas that it decides about.
+- **Nothing disappears.** Changes that AI ignored stay in the history with the reason, on a list of their own. The home screen shows how many there were this week **(proposed)**.
 - **The app works without AI.** With no model set up, the user picks areas by hand, every change alerts, and alerts show the plain before and after.
 - **A slow model holds up nobody else.** Each model has a line of its own: a local one answers one question at a time, a hosted one two **(proposed)**.
 - **If AI fails**, the change alerts with the plain before and after. It is never held back: 10 minutes after a change was found, AI isn't asked any more **(proposed)**.
@@ -411,6 +415,7 @@ The repo includes a small **test site (proposed)** with a sign-in page, sessions
 8. No password, cookie or token appears in logs, API responses or AI requests.
 9. Killing the browser or checker during a check leaves the app usable, and the check is retried.
 10. Every screen works at 280, 344, 390, 720 and 1280 px without sideways scrolling.
+11. Each rule alerts when its condition becomes true and stays quiet at a near miss. Watches from before there were rules go on unchanged.
 
 Checked by hand before release, see [the checklist](checklist.md):
 
@@ -431,6 +436,11 @@ Checked by hand before release, see [the checklist](checklist.md):
 | **6. Cloudflare** | FlareSolverr with its fallbacks |
 | **7. AI** | Setup, filtering, summaries, corrections |
 | **8. Finish** | Bulk actions, backup and restore, narrow-screen and accessibility pass |
+| **9. Choose** | A screen for choosing what to watch, with rules for each area |
+| **10. Get it ready** | Closing popups, tapping, scrolling and hiding parts before every check |
+| **11. Pictures** | Comparing pictures, and boxes drawn on the page |
+
+Milestones 9 to 11 came after version 1 and follow [their own design](superpowers/specs/2026-12-27-choose-what-to-watch-design.md).
 
 ### What milestone 1 must show **(proposed)**
 

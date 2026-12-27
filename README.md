@@ -22,8 +22,11 @@ make up
 ## Watch a page
 
 1. Choose **Add a watch**, enter the address and load the page.
-2. Tap on what you care about, such as a price or a date. **Larger** and **Smaller** adjust it, and **Find text** helps on a small screen.
-3. Choose **Start watching**. It checks every hour, unless you choose otherwise under **More options**.
+2. A screen with the page opens. Tap on what you care about: a text, a number, a picture, a list or an empty place. **Larger** and **Smaller** adjust it, and **Find on the page** helps on a small screen.
+3. Say when you want to hear about it, such as "it falls below 45", "it disappears or comes back" or "something new is added", and choose **Add**. You can add up to 20 parts.
+4. **Done** brings you back. Choose **Start watching**. It checks every hour, unless you choose otherwise under **More options**.
+
+You hear about a limit once, when it's crossed: "below 45" tells you again only after the number was 45 or more in between. A picture can only be watched for disappearing and coming back so far, and popups that cover a page can't be closed yet.
 
 Changes appear on the home screen by themselves. To pause, tag, check or delete many watches at once, choose **Select** above the list.
 
