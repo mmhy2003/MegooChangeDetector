@@ -34,6 +34,7 @@ def container():
     def answer(request):
         if answers:
             body = answers.pop(0) if len(answers) > 1 else answers[0]
+            body = body(request) if callable(body) else body
         else:
             body = judged("no" if "Updated at" in request.json["user"] else "yes")
         return 200, {"Content-Type": "application/json"}, json.dumps(body).encode()

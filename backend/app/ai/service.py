@@ -101,12 +101,12 @@ async def delete(db: AsyncSession, id: UUID) -> None:
 
 async def model_for(db: AsyncSession, watch: Watch) -> AiModel | None:
     """The model that looks at the changes of this watch, if there is one that works."""
-    if watch.ai_off:
-        return None
-    query = select(AiModel).where(AiModel.is_default)
-    if watch.ai_model_id:
-        query = select(AiModel).where(AiModel.id == watch.ai_model_id)
-    model = await db.scalar(query)
+    return None if watch.ai_off else await model_by_choice(db, watch.ai_model_id)
+
+
+async def model_by_choice(db: AsyncSession, id: UUID | None) -> AiModel | None:
+    """This one, or the default one for None, if it works."""
+    model = await db.scalar(select(AiModel).where(AiModel.id == id if id else AiModel.is_default))
     return model if model is not None and model.works else None
 
 

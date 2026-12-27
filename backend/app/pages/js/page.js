@@ -107,9 +107,26 @@
     return steps.join(" > ");
   }
 
-  /** Everything that can be picked, outermost first. */
-  function pickable({ most, longest }) {
+  // Empty by nature, or with something to see that isn't text.
+  const NO_PLACE = "img, svg, picture, video, audio, canvas, iframe, object, embed, input, select, textarea, button, progress, meter";
+
+  /** What an empty place says about itself, or null if nothing can be found there later. */
+  function hintOf(element) {
+    if (element.closest("svg") || element.matches(NO_PLACE) || element.querySelector(NO_PLACE)) return null;
+    if (!anchor(element)) return null; // it couldn't be found again
+    const classes = [...element.classList].filter((name) => /^[a-z][a-z_-]{3,}$/i.test(name) && !STYLING.test(name));
+    const names = [element.id, element.dataset.testid, element.getAttribute("aria-label"), ...classes];
+    return [...new Set(names.filter(Boolean))].join(" ").slice(0, 60) || element.localName;
+  }
+
+  /**
+   * Everything that can be picked, outermost first. And empty places in which something could appear, each with
+   * `at`: how many elements are in front of it.
+   */
+  function pickable({ most, longest, mostEmpty }) {
     const elements = [];
+    const empty = [];
+    const inEmpty = (element) => empty.some((place) => place.element.contains(element));
     const index = new Map();
     const deadline = performance.now() + 5000;
     // By hand, because a TreeWalker calls back, which doesn't work on a page with scripts switched off.
@@ -120,15 +137,20 @@
       for (let i = element.children.length - 1; i >= 0; i--) waiting.push(element.children[i]);
       if (isWrapper(element)) continue; // but look inside
       const box = boxOf(element);
-      if (box[2] < 4 || box[3] < 4) continue;
-      const whole = element.textContent.length > 5000 ? element.textContent.slice(0, 5000) : textOf(element);
-      if (!whole.trim()) continue;
       let parent = element.parentElement;
       while (parent && !index.has(parent)) parent = parent.parentElement;
+      const around = parent ? index.get(parent) : null;
+      const whole = element.textContent.length > 5000 ? element.textContent.slice(0, 5000) : textOf(element);
+      if (!whole.trim()) {
+        const hint = empty.length < mostEmpty && !inEmpty(element) ? hintOf(element) : null;
+        if (hint) empty.push({ element, selector: selectorFor(element), parent: around, hint, at: elements.length });
+        continue;
+      }
+      if (box[2] < 4 || box[3] < 4) continue;
       index.set(element, elements.length);
-      elements.push({ selector: selectorFor(element), box, parent: parent ? index.get(parent) : null, text: whole.slice(0, longest * 4) });
+      elements.push({ selector: selectorFor(element), box, parent: around, text: whole.slice(0, longest * 4), tag: element.localName });
     }
-    return elements;
+    return { elements, empty: empty.map(({ selector, parent, hint, at }) => ({ selector, parent, hint, at })) };
   }
 
   return { read, pickable };

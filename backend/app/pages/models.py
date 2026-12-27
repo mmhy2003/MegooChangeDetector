@@ -34,3 +34,14 @@ class Preview(Base):
         default=False, server_default="false"
     )  # its text is longer than what is compared
     elements: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    empty_places: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+
+    # What AI was asked to find on it, and what it found. None: it wasn't asked.
+    suggesting: Mapped[str | None]  # working, ready or failed
+    wish: Mapped[str] = mapped_column(default="", server_default="")
+    find: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))  # an area that is gone
+    ai_model_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("ai_model.id", ondelete="SET NULL", name="preview_ai_model")
+    )
+    suggested: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    suggestion_message: Mapped[str | None]

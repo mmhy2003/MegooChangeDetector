@@ -1,6 +1,6 @@
 import pytest
 
-from app.pages.elements import pickable
+from app.pages.elements import look_around, pickable
 from app.pages.reading import Target, read
 
 ORDER = """<header><nav><a href="#">Home</a></nav></header>
@@ -129,3 +129,22 @@ async def test_enormous_pages_can_be_picked_from(opened, site):
     await site.shows("<main>" + "<div><p>word</p></div>" * 20_000 + "</main>")
     async with opened() as page:
         assert len(await pickable(page)) <= 5000
+
+
+EMPTY = """<main><h2>Dates</h2><div id="slots" class="css-1x free-slots"></div><p>After</p></main>
+<div class="css-1x2y"></div><div id="logo"><img src="x.png"></div><div id="field"><input></div>
+<ul class="results"></ul><div id="outer"><div id="inner"></div></div><div id="gone" style="display:none"></div>"""
+
+
+async def test_empty_places_are_found_but_not_pickable(opened, site):
+    await site.shows(EMPTY)
+    async with opened() as page:
+        elements, empty = await look_around(page)
+    assert [(place.selector, place.hint) for place in empty] == [
+        ("#slots", "slots free-slots"),
+        ("ul.results", "results"),
+        ("#outer", "outer"),
+    ]
+    assert elements[empty[0].parent].tag == "main"
+    assert [e.text for e in elements[: empty[0].at]] == ["Dates\nAfter", "Dates"]
+    assert not {"#slots", "#outer", "#inner"} & {e.selector for e in elements}

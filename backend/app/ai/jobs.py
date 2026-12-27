@@ -2,15 +2,18 @@
 
 import asyncio
 from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import datetime, timedelta
 from time import monotonic
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
+from app.ai import outline
 from app.ai.asking import AiFailed, Asker
 from app.ai.judging import Changed, Judgement, question, understand
 from app.ai.models import AiModel
+from app.ai.problems import explain, is_local
 from app.ai.service import model_for
 from app.alerts.channel import Channels
 from app.alerts.service import alert_about_change
@@ -19,6 +22,7 @@ from app.clock import Clock
 from app.events import tell
 from app.jobs import queue
 from app.jobs.models import Job
+from app.pages.models import Preview
 from app.watches.models import Watch
 
 MOST_TRIES = 2
@@ -154,3 +158,55 @@ class Judging:
         except AiFailed:
             return None  # the asker has written down why
         return await asyncio.to_thread(understand, answer, wish, changed, shortened)
+
+
+FIND_WITHIN = {True: 300, False: 120}  # seconds, for local models and for the others. Pages are long
+LONGEST_LIST = {True: 8_000, False: 40_000}  # characters
+PICK_IT = "Pick it yourself."
+
+
+class Finding:
+    """Does jobs of the kind "suggest": has AI find on a page what the user describes."""
+
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], asker: Asker, clock: Clock):
+        self.sessions = sessions
+        self.asker = asker
+        self.clock = clock
+
+    async def run(self, job: Job) -> None:
+        async with self.sessions.begin() as db:
+            preview = await db.get(Preview, job.subject)
+            if preview is None or preview.suggesting != "working":
+                await queue.finish(db, job)
+                return
+            model = await db.get(AiModel, preview.ai_model_id) if preview.ai_model_id else None
+        found = None
+        if model is not None and job.tries <= MOST_TRIES:
+            found = await self._find(preview, model)
+        async with self.sessions.begin() as db:
+            if not await queue.finish(db, job):
+                return  # the user has asked for something else
+            preview = await db.get(Preview, preview.id, with_for_update=True, populate_existing=True)
+            if preview is None:
+                return
+            preview.suggesting = "failed" if found is None else "ready"
+            preview.suggested = [asdict(area) for area in found or []]
+            if found is None:
+                model = model and await db.get(AiModel, model.id)
+                why = (model and explain(model)) or "AI couldn't look at the page."
+                preview.suggestion_message = f"{why} {PICK_IT}"
+            elif not found:
+                preview.suggestion_message = f"AI didn't find that on the page. {PICK_IT}"
+            await tell(db, "preview", preview.id)
+
+    async def _find(self, preview: Preview, model: AiModel) -> list[outline.Suggested] | None:
+        """None if AI couldn't look."""
+        local = is_local(model.provider, model.model)
+        on_page = preview.elements, preview.empty_places
+        listed, places = await asyncio.to_thread(outline.outline, *on_page, preview.wish, LONGEST_LIST[local])
+        asked = outline.question(preview.wish, preview.find, listed)
+        try:
+            answer = await self.asker.ask(model, asked, FIND_WITHIN[local])
+        except AiFailed:
+            return None
+        return outline.chosen(answer, places)[: 1 if preview.find else None]
