@@ -17,10 +17,10 @@ export default async function IgnoredPage({ searchParams }: PageProps<"/changes/
   const [timezone, list] = await Promise.all([getTimezone(), serverApi<ChangeList>(`/api/changes?ignored=true${place}`)]);
   return (
     <>
-      <PageHeader title="Ignored by AI" back="/" backOnlyOnPhones />
+      <PageHeader title="Ignored changes" back="/" backOnlyOnPhones />
       <div className="grid gap-4 px-4 pb-8 sm:px-6">
         <p className="text-sm text-muted-foreground">
-          These didn&apos;t seem to be what you asked for. If one was, open it and say so. AI remembers that for its watch.
+          These didn&apos;t seem to be what you asked for, so you weren&apos;t told. If one was, open it.
         </p>
         {list?.changes.length ? (
           <ul className="divide-y rounded-lg border bg-card">

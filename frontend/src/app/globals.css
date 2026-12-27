@@ -4,6 +4,18 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* There's room for something beside a page: also on a phone that's held sideways, where there's none below it. */
+@custom-variant beside {
+  @media (width >= 700px), (width >= 600px) and (height <= 480px) {
+    @slot;
+  }
+}
+@custom-variant max-beside {
+  @media (width < 600px), (width < 700px) and (height > 480px) {
+    @slot;
+  }
+}
+
 /* 600 px is an unfolded Galaxy Fold. From 1024 px (lg) there's room for the full menu. */
 @theme {
   --breakpoint-sm: 37.5rem;

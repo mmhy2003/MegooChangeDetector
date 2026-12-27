@@ -144,7 +144,8 @@ To avoid two things with the same name, the field for the wish on the form is re
 - **No number any more,** or more than one: that is told once, because a missed change is worse. Then the app waits for the next number and compares it with the last one. So 50, "Sold out", 44 alerts twice with "below 45".
 - **Something new is added** goes by lines: one that hasn't been there before. An entry that disappears, moves or comes back is not new. The app remembers the last 5,000 lines of a part for this. Two limits: a new price inside an old entry counts as new, and so does "5 minutes ago". The user can hide such a part.
 - **Something appears in it** compares with the last check only. If the place was empty in between, the same text counts again.
-- **A picture appears in it:** one that wasn't there at the last check.
+- **A picture appears in it:** one that wasn't there at the last two checks, because a page can load only half of them once. Sites sometimes give all their pictures new addresses at once; that isn't news.
+- **An entry of a list** that is watched for disappearing is known by its words and not by its place, because the next entry moves up when one is removed.
 - **It disappears or comes back:** each of the two alerts. Something that is empty or can't be seen counts as gone. The page is loaded once more before the app believes it.
 - **Gone or only moved?** It's gone if it isn't at its place, nothing like it is elsewhere, and what was around it is still there. If several things fit, or the surroundings are gone as well, the app can't know. Then it's the problem "Can't find", as today.
 - For every other rule, a part that can't be found is the problem it is today, unless "May disappear" is on. With it, a missing part has no words, so "it no longer contains" alerts. For that rule, "May disappear" is proposed. A missing number is simply waited for.
@@ -167,7 +168,7 @@ To avoid two things with the same name, the field for the wish on the form is re
 - **A picture that didn't load** isn't a change. The page is loaded once more, and then it's the problem "The picture didn't load".
 - **An update of the app's browser** can draw everything slightly differently. After one, a difference below 5% quietly becomes the new starting point.
 - **A box** stays at its place on the page. If something above it grows, it shows something else. The screen says so when drawing one, and that tapping on a part is safer. A part or box can be at most 4,000 px tall to be compared. If the page has become shorter than the box, that is the problem "Can't find".
-- These watches always use the full browser. So does every watch with a tap or a scroll. The form says so instead of offering a choice.
+- These watches always use the full browser. So does every watch with a tap or a scroll, and one that waits for something to appear or disappear, because only styles say what can be seen. The form says so instead of offering a choice.
 
 **On the page of a change**, a picture part shows before and after next to each other, cut out, with the differences marked, above the pictures of the page. On a narrow screen they are below each other. Sentences: "Product picture is different", "Banner looks different (12%)", "Order button is gone", "A picture appeared in Gallery".
 

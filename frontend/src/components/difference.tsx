@@ -3,13 +3,14 @@ import type { Part } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** What an area said before and after. Marked by more than colour: <del> and <ins>, and a line through. */
-export function Difference({ name, parts }: { name: string; parts: Part[] }) {
+export function Difference({ name, parts, onlyNew }: { name: string; parts: Part[]; onlyNew: boolean }) {
+  if (parts.length === 0) return null; // only a picture, which is shown below
   return (
     <section className="grid min-w-0 gap-2">
       <h2 className="text-sm font-medium wrap-anywhere" dir="auto">{name}</h2>
       <dl className="divide-y rounded-lg border bg-card">
-        <Side title="Before" parts={parts.filter((part) => part.kind !== "added")} />
-        <Side title="After" parts={parts.filter((part) => part.kind !== "removed")} />
+        {!onlyNew && <Side title="Before" parts={parts.filter((part) => part.kind !== "added")} />}
+        <Side title={onlyNew ? "New" : "After"} parts={parts.filter((part) => part.kind !== "removed")} />
       </dl>
     </section>
   );

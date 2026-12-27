@@ -1,5 +1,6 @@
 import asyncio
-from dataclasses import dataclass, replace
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, replace
 from datetime import timedelta
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from app.alerts.service import alert_about_problem
 from app.changes.describe import describe
 from app.changes.models import Change, ChangedText
 from app.checks.decide import AreaBefore, Decision, decide
+from app.checks.rules import LOOKS
 from app.clock import Clock
 from app.cloudflare.ways import Doors, MoreTime, make_doors, more_of
 from app.events import tell
@@ -24,7 +26,7 @@ from app.logins.sessions import Session
 from app.logins.visits import Access, SignedOut, access, keep, visit
 from app.pages.browser import Chrome
 from app.pages.loading import PageError, go
-from app.pages.reading import Snapshot, Target, read
+from app.pages.reading import Reading, Snapshot, Target, read
 from app.pictures import store
 from app.watches.models import Watch
 from app.watches.schedule import Schedule, next_check
@@ -49,6 +51,10 @@ class _Watch:
     has_picture: bool
     login: Access | None
 
+    def is_same(self, readings: Sequence[Reading]) -> bool:
+        """Whether that's what was there at the last check."""
+        return all(area.is_same(reading) for area, reading in zip(self.areas, readings, strict=True))
+
 
 @dataclass(frozen=True)
 class _Result:
@@ -65,6 +71,10 @@ class _Outcome:
     problem: PageError | None = None
     signed_out: bool = False
     session: Session | None = None  # to keep, because the site has renewed it
+
+
+def _shown(reading: Reading) -> tuple:
+    return reading.text, reading.seen, reading.pictures
 
 
 class Checks:
@@ -127,14 +137,18 @@ class Checks:
                 return None
             await tell(db, "watch", watch.id)  # it's being checked
             automatic = watch.loading == "automatic"
+            quickly = watch.loads_quickly if automatic else watch.loading == "quick"
+            if any(area.rule in LOOKS for area in watch.areas):
+                quickly = False  # without styles and images, nobody knows what can be seen
+            areas = [AreaBefore(a.id, a.name, a.text, a.may_disappear, a.tells, a.known) for a in watch.areas]
             return _Watch(
                 id=watch.id,
                 version=watch.version,
                 url=watch.url,
                 automatic=automatic,
-                quickly=watch.loads_quickly if automatic else watch.loading == "quick",
-                areas=[AreaBefore(a.id, a.name, a.text, a.may_disappear) for a in watch.areas],
-                targets=[Target(a.selector, a.exact) for a in watch.areas],
+                quickly=quickly,
+                areas=areas,
+                targets=[now.target(a.selector, a.exact) for now, a in zip(areas, watch.areas, strict=True)],
                 has_picture=watch.picture_id is not None,
                 login=login,
             )
@@ -183,7 +197,7 @@ class Checks:
             return _Result(snapshot, decision, None)
         try:
             quick = await self._visit(watch, True, more_time)
-            same = [r.text for r in quick.readings] == [r.text for r in snapshot.readings]
+            same = [_shown(r) for r in quick.readings] == [_shown(r) for r in snapshot.readings]
         except PageError as error:
             if error.code == "browser_stopped":
                 raise
@@ -213,12 +227,11 @@ class Checks:
         """In one browser window from start to end, because some sites renew the session on every page."""
 
         async def look(page: Page) -> _Result:
-            known = [area.text for area in watch.areas]
-            snapshot = await read(page, watch.targets, picture=True, known=known)
+            snapshot = await read(page, watch.targets, picture=True, same=watch.is_same)
             decision = decide(watch.areas, snapshot.readings)
             if decision.look_again:
                 await go(page, watch.url, LIMIT)
-                snapshot = await read(page, watch.targets, picture=True, known=known)
+                snapshot = await read(page, watch.targets, picture=True, same=watch.is_same)
                 decision = decide(watch.areas, snapshot.readings)
             return _Result(snapshot, decision, None)
 
@@ -234,8 +247,8 @@ class Checks:
     async def _visit(self, watch: _Watch, quickly: bool, more_time: MoreTime) -> Snapshot:
         browser = await self.chrome.browser()
         async with self.doors.open(browser, watch.url, quickly=quickly, more_time=more_time) as page:
-            known = [area.text for area in watch.areas]
-            return await read(page, watch.targets, picture=not quickly, wait=not quickly, known=known)
+            how = {"picture": not quickly, "wait": not quickly, "same": watch.is_same}
+            return await read(page, watch.targets, **how)
 
     # Saving
 
@@ -284,6 +297,8 @@ class Checks:
                 if area.text is None:  # read for the first time, which is no news
                     area.told = decision.new_texts[area.id]
                 area.text = decision.new_texts[area.id]
+            if area.id in decision.known:
+                area.known = decision.known[area.id]
         if before.automatic:
             watch.loads_quickly = result.quickly
 
@@ -306,7 +321,7 @@ class Checks:
             watch.picture_id = picture.id
         if decision.changed:
             texts = [
-                ChangedText(position=i, area_id=c.id, name=c.name, before=c.before, after=c.after)
+                ChangedText(position=i, area_id=c.id, name=c.name, **asdict(c.outcome))
                 for i, c in enumerate(decision.changed)
             ]
             change = Change(watch_id=watch.id, found_at=now, texts=texts, description=describe(texts))

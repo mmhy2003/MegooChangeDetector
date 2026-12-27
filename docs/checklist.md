@@ -46,7 +46,7 @@ If nothing arrives, look at what Settings says about app alerts, and check that 
 
 - [ ] Add a model under **Settings**, at **AI**. It says "Works."
 - [ ] Run `make try-ai`. "Missed" and "Failed" are 0. A few too many alerts are fine. With a hosted model, this costs a few cents.
-- [ ] Add a watch for a real page with "Tell me when". It takes less than a minute, and AI finds the right part.
+- [ ] Add a watch for a real page with "What matters to you". It takes less than a minute, and AI finds the right part.
 - [ ] After a week: look at what AI ignored. Was anything among it that you'd have wanted to hear about?
 
 If it misses something, try a larger model, or say more exactly what you want to hear about.
@@ -64,10 +64,19 @@ Some sites never let the app in. That's expected, and the watch says so.
 - [ ] Run `make backup`. Copy the file and your `ENCRYPTION_KEY` to another computer.
 - [ ] Restore it there, as the README says. Your watches, pictures and logins are there. Stop that installation afterwards, or both check your pages.
 
-## 8. Reading and listening
+## 8. Choosing parts of real pages
+
+- [ ] A shop: choose a price, and "it falls below" a value just under it. The app reads the number right.
+- [ ] A page with a list, such as news or offers: choose the list, and "something new is added". After a few days: did you hear about new entries, and only about those?
+- [ ] A page with pictures: they can be seen, also far down, and be selected.
+- [ ] A button or a notice that comes and goes: "it disappears or comes back".
+
+If the app can't find a part again although it's still there, write down what kind of page it is.
+
+## 9. Reading and listening
 
 - [ ] Set your phone's text to the largest size. Everything can still be read and reached.
-- [ ] Turn on the screen reader (TalkBack, VoiceOver) for a few minutes: open a change, and pause a watch.
+- [ ] Turn on the screen reader (TalkBack, VoiceOver) for a few minutes: open a change, pause a watch, and choose a part of a page through "Find on the page".
 - [ ] On a folded phone: every screen is usable, also held sideways.
 
 ## When something doesn't work

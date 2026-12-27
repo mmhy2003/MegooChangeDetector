@@ -44,6 +44,7 @@ ignore = ["ASYNC110", "B008"]
 [tool.ruff.lint.per-file-ignores]
 "app/ai/examples.py" = ["RUF001"]  # Arabic
 "tests/*" = ["S101", "S105", "S106"]
+"tests/checks/test_numbers.py" = ["RUF001"]  # signs that look alike
 "tests/pages/*" = ["E501"]  # HTML on one line
 "tests/checks/*" = ["ASYNC110"]
 "tests/test_events.py" = ["ASYNC110", "E501"]

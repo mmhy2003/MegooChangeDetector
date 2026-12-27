@@ -168,3 +168,32 @@ def alerts(sessions):
             return list(await db.scalars(select(Alert.body).order_by(Alert.created_at)))
 
     return alerts
+
+
+@pytest.fixture
+def change_with(sessions, watch, clock):
+    """A change with one text for each of these: ai, yes or no."""
+
+    async def change_with(*decides):
+        async with sessions.begin() as db:
+            found = await db.get(Watch, watch.id)
+            texts = [
+                ChangedText(
+                    position=i,
+                    name=f"Part {i}",
+                    before="$500",
+                    after=f"$49{i}",
+                    decides=who,
+                    said=f"It says {who}" if who == "yes" else None,
+                    reason=f"$49{i} isn't below 45" if who == "no" else None,
+                )
+                for i, who in enumerate(decides)
+            ]
+            change = Change(watch_id=found.id, found_at=clock(), texts=texts, description=describe(texts))
+            db.add(change)
+            await db.flush()
+            await judge_or_alert(db, found, change, clock(), {})
+        clock.advance(seconds=1)
+        return change.id
+
+    return change_with

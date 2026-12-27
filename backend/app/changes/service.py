@@ -51,7 +51,7 @@ async def unread(db: AsyncSession) -> int:
 
 
 async def ignored(db: AsyncSession, now: datetime) -> int:
-    """How many AI has ignored lately."""
+    """How many were ignored lately."""
     lately = (IGNORED, Change.found_at > now - LATELY)
     return await db.scalar(select(func.count()).select_from(Change).where(*lately))
 
@@ -77,7 +77,9 @@ async def mark_read(db: AsyncSession, id: UUID | None, now: datetime) -> None:
 
 def correction_for(change: Change) -> str | None:
     """What the user could say about AI's decision. Without a wish, AI doesn't decide anything."""
-    return {"alert": "not_useful", "ignored": "should_have_told"}.get(change.verdict) if change.wish else None
+    if not change.wish or change.decided_by != "ai":
+        return None
+    return {"alert": "not_useful", "ignored": "should_have_told"}.get(change.verdict)
 
 
 async def correct(db: AsyncSession, id: UUID, feedback: str | None, now: datetime) -> Change:
@@ -112,6 +114,7 @@ class Latest(NamedTuple):
     change: Change
     before: str  # the start of the first text that changed
     after: str
+    said: str | None
 
 
 async def latest(db: AsyncSession, watches: Collection[UUID]) -> dict[UUID, Latest]:
@@ -122,6 +125,6 @@ async def latest(db: AsyncSession, watches: Collection[UUID]) -> dict[UUID, Late
         .ext(distinct_on(Change.watch_id))
         .order_by(Change.watch_id, Change.found_at.desc(), Change.id.desc())
     )
-    starts = (func.left(ChangedText.before, START), func.left(ChangedText.after, START))
+    starts = (func.left(ChangedText.before, START), func.left(ChangedText.after, START), ChangedText.said)
     query = select(Change, *starts).join(ChangedText).where(Change.id.in_(last), ChangedText.position == 0)
     return {row[0].watch_id: Latest(*row) for row in await db.execute(query)}

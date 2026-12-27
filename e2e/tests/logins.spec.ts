@@ -215,6 +215,8 @@ test("adding a login from the watch form keeps what was typed", async ({ page })
   await expect(page.getByLabel("Tags")).toHaveValue("Orders");
   await expect(page.getByLabel("How to load the page")).toHaveCount(0);
   await page.getByRole("button", { name: "Whole page" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Start watching" }).click();
   await expect(page).toHaveURL(/\/watches\/[0-9a-f-]{36}$/);
   const watch = await readWatch(page, page.url().split("/").at(-1)!);

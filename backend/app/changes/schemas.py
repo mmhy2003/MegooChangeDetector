@@ -21,6 +21,7 @@ class ChangeListed(BaseModel):
     description: str  # AI's sentence, if there is one
     highlight: str | None  # the new words in AI's sentence
     verdict: Literal["none", "waiting", "alert", "ignored", "failed"]  # AI's, see models.py
+    decided_by: Literal["ai", "rule"] | None
     reason: str | None
     delivery: Literal["none", "waiting", "sent", "failed"]  # of its alerts
 
@@ -44,6 +45,7 @@ class PartOut(BaseModel):
 class TextOut(BaseModel):
     area_id: UUID | None
     name: str
+    only_new: bool  # there's nothing to compare it with, such as for a new entry of a list
     parts: list[PartOut]
 
 
@@ -81,5 +83,6 @@ class LastChange(BaseModel):
     id: UUID
     found_at: datetime
     read: bool
-    before: str  # the start of the first area that changed
+    # The start of the first area that changed
+    before: str | None  # None: there's nothing to compare it with
     after: str

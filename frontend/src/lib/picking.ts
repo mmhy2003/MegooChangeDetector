@@ -63,13 +63,33 @@ function asName(text: string): string | null {
 }
 
 /** Without case, accents and Arabic vowel signs. */
-const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+export const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 
-/** The smallest elements that contain the text. */
+const MOST_LIKELY = 30;
+const SMALLEST_LIKELY = 80; // pixels each way, for pictures
+
+/** What people often want to watch: numbers, pictures, headings and lists. Not what's in menus. */
+export function likely(elements: PageElement[]): number[] {
+  const result: number[] = [];
+  const isMinor = (i: number) => ["nav", "footer"].includes(elements[i].tag);
+  for (const [i, { kind, number, tag, box }] of elements.entries()) {
+    const isPicture = kind === "picture" && box[2] >= SMALLEST_LIKELY && box[3] >= SMALLEST_LIKELY;
+    if (!isPicture && !number && kind !== "list" && !/^h[1-3]$/.test(tag)) continue;
+    if (kind !== "list" && number && elements.some((e, j) => e.number?.value === number.value && !looksLike(e, elements[i]) && around(elements, j).includes(i))) continue;
+    const outer = around(elements, i);
+    // The outermost of those that look the same. And nothing that's inside of another one of its kind.
+    if (outer.some((o) => isMinor(o) || (result.includes(o) && looksLike(elements[o], elements[i]))) || isMinor(i)) continue;
+    result.push(i);
+    if (result.length === MOST_LIKELY) break;
+  }
+  return result;
+}
+
+/** The smallest elements that contain the text, or are described by it. */
 export function findText(elements: PageElement[], wanted: string): number[] {
   const search = plain(wanted);
   if (!search) return [];
-  const matches = new Set(elements.flatMap((element, i) => (plain(element.text).includes(search) ? [i] : [])));
+  const matches = new Set(elements.flatMap((element, i) => (plain(`${element.text}\n${element.label}`).includes(search) ? [i] : [])));
   const outer = new Set([...matches].flatMap((i) => around(elements, i)));
   return [...matches].filter((i) => !outer.has(i)).slice(0, MOST_FOUND);
 }

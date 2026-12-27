@@ -1,10 +1,12 @@
 import time
+from dataclasses import replace
 from io import BytesIO
 
 import pytest
 from PIL import Image
 
-from app.pages.reading import Reading, normal
+from app.pages.elements import pickable
+from app.pages.reading import Reading, Target, normal, read
 
 PRICE = '<div id="a"><div>Price</div><div>10&nbsp;EUR</div></div>'
 
@@ -39,7 +41,7 @@ async def test_missing_empty_and_hidden(load):
     html = '<b id="empty"> </b><b id="hidden" style="display:none">secret</b>'
     snapshot = await load(html, "#missing", "#empty", "#hidden")
     assert texts(snapshot) == [None, "", ""]
-    assert snapshot.readings[0] == Reading(None, None)
+    assert snapshot.readings[0] == Reading(None, None, seen=False)
 
 
 async def test_the_first_visible_match_counts(load):
@@ -167,3 +169,214 @@ async def test_enormous_pages_finish(load):
     assert len(snapshot.readings[0].text) == 200_000
     assert snapshot.readings[1].text == "end"
     assert size(snapshot) == (1280, 4000)
+
+
+# More than text
+
+
+def looking(*selectors):
+    return [Target(selector, look=True) for selector in selectors]
+
+
+async def test_a_banner_with_changing_pictures_holds_up_nobody_else(load):
+    html = """<div id="a">x<p id="b" style="height:50px"></p></div><script>let n = 0;
+      setInterval(() => document.getElementById('b').style.background = `url(/picture/${n++})`, 100)</script>"""
+    start = time.monotonic()
+    await load(html, "#a")
+    assert time.monotonic() - start < 14
+
+
+SHOE = '<img src="/picture/shoe?sig=1" width="100" height="100">'
+
+
+@pytest.mark.parametrize(
+    ("html", "seen"),
+    [
+        ("Order now", True),
+        (SHOE, True),
+        ('<svg width="30" height="30"><circle r="9"/></svg>', True),
+        ("<iframe srcdoc='x'></iframe>", True),
+        ("<input>", True),
+        ('<div style="width:50px;height:50px;background:url(/picture/hat)"></div>', True),
+        ("", False),
+        ("<span></span>", False),
+        (f'<div style="display:none">x{SHOE}</div>', False),
+        (f'<div style="opacity:0">x{SHOE}</div>', False),
+        ('<img src="/picture/dot?size=1">', False),  # counts visitors
+        ('<iframe srcdoc="" style="width:0;height:0;border:0"></iframe>', False),
+    ],
+)
+async def test_whether_there_is_something_to_see(load, html, seen):
+    snapshot = await load(f'<div id="a">{html}</div><div id="b">b</div>', *looking("#a", "#b", "#c"))
+    assert [r.seen for r in snapshot.readings] == [seen, True, False]
+
+
+async def test_pictures_are_known_by_their_path(load):
+    html = """<div id="a"><img src="/picture/shoe?sig=1"><img src="/picture/shoe?sig=2"><img src="/picture/hat">
+      <img src="/picture/icon?size=10"><p style="height:50px;background:url('/picture/wall?x')"></p>
+      <img src="/picture/hidden" hidden></div><p id="b">x</p>"""
+    snapshot = await load(html, *looking("#a", "#b"))
+    assert snapshot.readings[0].pictures == ("/picture/shoe", "/picture/hat", "/picture/wall")
+    assert snapshot.readings[1].pictures == ()
+
+
+async def test_pictures_without_an_address_of_their_own(load):
+    one, two = (
+        f"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' id='{'x' * n}'/>" for n in (150, 151)
+    )
+    html = f'<div id="a"><img src="{one}" width=50 height=50><img src="{two}" width=50 height=50></div>'
+    names = (await load(html, *looking("#a"))).readings[0].pictures
+    assert len(set(names)) == 2
+    assert all(len(name) < 40 for name in names)
+    assert (await load(html, *looking("#a"))).readings[0].pictures == names
+
+
+BEFORE = "<main><p>a</p><button>Order</button><p>b</p></main>"
+
+
+@pytest.mark.parametrize(
+    ("then", "text", "unsure"),
+    [
+        (BEFORE, "Order", False),
+        ("<main><p>a</p><p>b</p></main>", None, False),  # gone
+        ("<main><p>a</p><button>New</button><button>Order</button><p>b</p></main>", None, True),  # moved
+        ("<section><p>something else</p></section>", None, True),  # everything was rebuilt
+        ("<main><p>a</p><button>New</button><p>b</p></main>", "New", False),  # another one instead
+        (
+            "<main><p>a</p><button hidden>Order</button><p>b</p></main>",
+            "",
+            False,
+        ),  # there, but not to be seen
+        (BEFORE + BEFORE.replace("main", "div"), "Order", False),
+    ],
+)
+async def test_gone_or_moved(opened, site, then, text, unsure):
+    await site.shows(BEFORE)
+    async with opened() as page:
+        selector = next(e.selector for e in await pickable(page) if e.text == "Order")
+        target = Target(selector, exact=True, look=True, track=True)
+        lost = (await read(page, [target], picture=False, wait=False)).readings[0].lost
+    assert (lost.tag, lost.text, lost.around) == ("button", "Order", ("main",))
+    await site.shows(then)
+    async with opened() as page:
+        (reading,) = (await read(page, [replace(target, lost=lost)], picture=False, wait=False)).readings
+    assert (reading.text, reading.unsure, reading.seen) == (text, unsure, bool(text))
+
+
+async def test_a_picture_that_moved(opened, site):
+    shows = "<main><p>a</p>{}<p>b</p></main>"
+    await site.shows(shows.format(SHOE))
+    async with opened() as page:
+        selector = next(e.selector for e in await pickable(page) if e.kind == "picture")
+        target = Target(selector, exact=True, look=True, track=True)
+        lost = (await read(page, [target], picture=False, wait=False)).readings[0].lost
+    for more, unsure in ((SHOE + SHOE.replace("shoe", "hat"), True), ("", False)):
+        await site.shows(shows.format(more))
+        async with opened() as page:
+            (reading,) = (await read(page, [replace(target, lost=lost)], picture=False, wait=False)).readings
+        assert (reading.text, reading.unsure) == (None, unsure)
+
+
+async def test_what_was_never_seen_can_not_be_called_gone(opened, site):
+    await site.shows(BEFORE)
+    async with opened() as page:
+        targets = [Target("#x", exact=True, look=True, track=True), Target("#x", look=True, track=True)]
+        exact, typed = (await read(page, targets, picture=False, wait=False)).readings
+    assert (exact.unsure, typed.unsure) == (True, False)
+
+
+def orders(*rows):
+    return (
+        "<main><h1>Orders</h1><ul>" + "".join(f"<li>{row} <b>open</b></li>" for row in rows) + "</ul></main>"
+    )
+
+
+BIKE, LAMP, SOFA = "Order 1 bike EUR 90", "Order 2 lamp EUR 5", "Order 3 sofa EUR 400"
+
+
+@pytest.mark.parametrize(
+    ("then", "text"),
+    [
+        ((BIKE, LAMP, SOFA), LAMP),
+        ((BIKE, SOFA), "gone"),  # the next one has taken its place
+        ((BIKE,), "gone"),
+        ((LAMP, SOFA), LAMP),  # it has moved up
+        (("Newer chair EUR 60", BIKE, LAMP, SOFA), LAMP),
+        ((BIKE, "Order 2 lamp EUR 4", SOFA), "Order 2 lamp EUR 4"),
+        (("Newer chair EUR 60", BIKE, "Order 2 lamp EUR 4", SOFA), "unsure"),  # moved, and not quite the same
+        (("Newer chair EUR 60", BIKE, SOFA), "gone"),
+        ((BIKE, "Something else entirely", SOFA), "unsure"),
+        (("x", "y", "z"), "unsure"),
+        # All of them have changed a little, as in a list with prices or stock.
+        (("Order 1 bike EUR 80", "Order 2 lamp EUR 4", "Order 3 sofa EUR 300"), "Order 2 lamp EUR 4"),
+        (("Order 9 desk EUR 7", "Order 1 bike EUR 80", "Order 2 lamp EUR 4"), "unsure"),
+    ],
+)
+@pytest.mark.parametrize("part", ["li", "b"])
+async def test_an_entry_of_a_list_is_followed(opened, site, then, text, part):
+    """Its place says nothing: when one is gone, the next one is there."""
+    await site.shows(orders(BIKE, LAMP, SOFA))
+    async with opened() as page:
+        found = [e for e in await pickable(page) if e.tag == part]
+        target = Target(found[1].selector, exact=True, look=True, track=True)
+        first = (await read(page, [target], picture=False, wait=False)).readings[0]
+    assert first.lost.item["text"] == f"{LAMP} open"
+    await site.shows(orders(*then))
+    async with opened() as page:
+        (reading,) = (
+            await read(page, [replace(target, lost=first.lost)], picture=False, wait=False)
+        ).readings
+    if text in ("gone", "unsure"):
+        assert (reading.text, reading.unsure) == (None, text == "unsure")
+    else:
+        assert reading.text == ("open" if part == "b" else f"{text} open")
+        assert reading.lost.item["text"] == f"{text} open"
+
+
+async def test_the_only_entry_of_a_list_can_change_completely(opened, site):
+    await site.shows("<ul><li>On hold</li></ul>")
+    async with opened() as page:
+        target = Target("ul > li:nth-of-type(1)", exact=True, track=True)
+        lost = (await read(page, [target], picture=False, wait=False)).readings[0].lost
+    await site.shows("<ul><li>Delivered</li></ul>")
+    async with opened() as page:
+        (reading,) = (await read(page, [replace(target, lost=lost)], picture=False, wait=False)).readings
+    assert reading.text == "Delivered"
+
+
+ICON = '<button aria-label="{}"><svg width="30" height="30"><circle r="9"/></svg></button>'
+
+
+@pytest.mark.parametrize(
+    ("then", "unsure"),
+    [
+        (ICON.format("Share") + ICON.format("Order"), True),  # moved
+        (ICON.format("Share") * 2, False),
+        ("", False),
+    ],
+)
+async def test_an_icon_is_known_by_its_description(opened, site, then, unsure):
+    await site.shows(f"<main><p>a</p>{ICON.format('Order')}<p>b</p></main>")
+    async with opened() as page:
+        (icon,) = [e for e in await pickable(page) if e.tag == "button"]
+        assert (icon.kind, icon.label) == ("picture", "Order")
+        target = Target(icon.selector, exact=True, look=True, track=True)
+        lost = (await read(page, [target], picture=False, wait=False)).readings[0].lost
+    await site.shows(f"<main><p>a</p>{then}<p>b</p></main>")
+    async with opened() as page:
+        (reading,) = (await read(page, [replace(target, lost=lost)], picture=False, wait=False)).readings
+    assert (reading.text, reading.unsure) == (None, unsure)
+
+
+async def test_an_icon_that_says_nothing_about_itself(opened, site):
+    nameless = ICON.replace(' aria-label="{}"', "")
+    lost = None
+    for html, expected in ((nameless, False), (nameless * 2, True), ("", False)):
+        await site.shows(f"<main><p>a</p>{html}</main>")
+        target = Target(
+            "main > button:nth-of-type(1):nth-last-of-type(1)", exact=True, look=True, track=True, lost=lost
+        )
+        async with opened() as page:
+            (reading,) = (await read(page, [target], picture=False, wait=False)).readings
+        assert reading.unsure is expected
+        lost = reading.lost or lost

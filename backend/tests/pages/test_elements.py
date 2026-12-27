@@ -148,3 +148,64 @@ async def test_empty_places_are_found_but_not_pickable(opened, site):
     assert elements[empty[0].parent].tag == "main"
     assert [e.text for e in elements[: empty[0].at]] == ["Dates\nAfter", "Dates"]
     assert not {"#slots", "#outer", "#inner"} & {e.selector for e in elements}
+
+
+KINDS = """<main><h1>Trail shoe</h1><p id="price">$1,299.00</p><p id="old">$49.00 $69.00</p>
+<p id="long">We have sold more than 20,000 of these since we began, and people like them</p>
+<ul id="ul"><li>One</li><li>Two</li></ul>
+<div id="cards"><div class="card">A</div><div class="card">B</div><div class="card">C</div></div>
+<div id="mixed"><h2>A</h2><p>B</p><footer>C</footer></div>
+<p id="words"><span>a</span> <span>b</span> <span>c</span></p>
+<div id="gallery"><img src="/picture/1"><img src="/picture/2"><img src="/picture/3"></div>
+<figure><img id="shoe" src="/picture/shoe" alt=""><figcaption>From the side</figcaption></figure>
+<a id="link" href="#"><img id="hat" src="/picture/hat" alt="A red  hat"></a>
+<svg id="chart" width="80" height="80" aria-label="Sales"><path d="M0 0L9 9"/></svg>
+<div id="wall" style="height:60px;background:url(/picture/wall)" title="Our shop"></div>
+<div id="slots" style="height:80px"></div><img id="icon" src="/picture/icon?size=16"></main>"""
+
+
+async def test_kinds_and_descriptions(opened, site):
+    await site.shows(KINDS)
+    async with opened() as page:
+        found = {e.selector: e for e in await pickable(page)}
+    kinds = {
+        name: found[name].kind for name in ("h1", "#price", "#mixed", "#words", "#ul", "#cards", "#gallery")
+    }
+    assert kinds == {
+        "h1": "text",
+        "#price": "text",
+        "#mixed": "text",
+        "#words": "text",
+        "#ul": "list",
+        "#cards": "list",
+        "#gallery": "list",
+    }
+    labels = {
+        name: (found[name].kind, found[name].label)
+        for name in ("#shoe", "#link", "#hat", "#chart", "#wall", "#slots")
+    }
+    assert labels == {
+        "#shoe": ("picture", "From the side"),
+        "#link": ("picture", "A red hat"),
+        "#hat": ("picture", "A red hat"),
+        "#chart": ("picture", "Sales"),
+        "#wall": ("picture", "Our shop"),
+        "#slots": ("empty", "slots"),
+    }
+    assert "#icon" not in found
+    assert "svg" not in str([s for s in found if "path" in s])  # not what a drawing is made of
+
+
+async def test_a_number_is_only_offered_when_there_is_one(opened, site):
+    await site.shows(KINDS)
+    async with opened() as page:
+        found = {e.selector: e.number for e in await pickable(page)}
+    assert found["#price"] == {"value": "1299.00", "other": None, "point": "."}
+    assert found["#old"] is found["#long"] is found["h1"] is found["#shoe"] is None
+
+
+async def test_every_picture_and_empty_place_can_be_found_again(opened, site):
+    await site.shows(KINDS.replace(' id="', ' data-x="'))
+    async with opened() as page:
+        for element in await pickable(page):
+            assert await page.locator(element.selector).count() == 1, element

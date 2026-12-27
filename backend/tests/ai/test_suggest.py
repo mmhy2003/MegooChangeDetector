@@ -87,8 +87,8 @@ async def test_suggests_what_was_described(model, path, signed_in, picks, find, 
     assert (await signed_in.get(path)).json()["suggestion"] == {
         "state": "ready",
         "areas": [
-            {"selector": "#price", "name": "Part 3", "text": "$129"} | same,
-            {"selector": "#slots", "name": "Part 5", "text": ""} | same,
+            {"selector": "#price", "name": "Part 3", "text": "$129", "rule": "changes"} | same,
+            {"selector": "#slots", "name": "Part 5", "text": "", "rule": "appears"} | same,
         ],
         "message": None,
     }

@@ -14,6 +14,8 @@ def describe(changed: Sequence[ChangedText]) -> str:
 
 
 def _one(text: ChangedText) -> str:
+    if text.said:
+        return text.said
     name, before, after = text.name, text.before, text.after
     if not before:
         return f"{name} appeared: “{_shorten(after)}”"

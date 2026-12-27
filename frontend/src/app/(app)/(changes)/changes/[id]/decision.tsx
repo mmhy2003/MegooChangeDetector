@@ -1,16 +1,30 @@
 "use client";
 
+import Link from "next/link";
+
 import { FormError } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/components/use-action";
 import { api } from "@/lib/api";
 import type { Change } from "@/lib/types";
 
-/** What the user asked for, what AI made of it, and a way to say that it was wrong. */
-export function AiDecision({ change }: { change: Change }) {
+/** Why the user was told or not: by AI, with a way to say that it was wrong, or by the rule that they chose. */
+export function Decision({ change }: { change: Change }) {
   const { busy, error, act } = useAction();
   const { verdict, wish, reason, feedback } = change;
   if (verdict === "none") return null;
+  if (change.decided_by === "rule") {
+    return (
+      <section aria-label="Why you weren't told" className="grid justify-items-start gap-2 text-sm">
+        <p className="wrap-anywhere">
+          You weren&apos;t told, because <span dir="auto">{reason}</span>.
+        </p>
+        <Button asChild variant="outline">
+          <Link href={`/watches/${change.watch.id}/edit`}>Change when I&apos;m told</Link>
+        </Button>
+      </section>
+    );
+  }
   const say = (feedback: Change["feedback"]) => act(() => api(`/api/changes/${change.id}/feedback`, { method: "PUT", body: { feedback } }));
   return (
     <section aria-label="AI" className="grid gap-2 text-sm">

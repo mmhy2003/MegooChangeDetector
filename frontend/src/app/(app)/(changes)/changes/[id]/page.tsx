@@ -4,8 +4,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { MarkRead } from "@/app/(app)/(changes)/changes/[id]/mark-read";
-import { AiDecision } from "@/app/(app)/(changes)/changes/[id]/ai-decision";
 import { ChangePictures } from "@/app/(app)/(changes)/changes/[id]/change-pictures";
+import { Decision } from "@/app/(app)/(changes)/changes/[id]/decision";
 import { Described } from "@/components/described";
 import { Difference } from "@/components/difference";
 import { PageHeader } from "@/components/page-header";
@@ -45,9 +45,9 @@ export default async function ChangePage({ params }: PageProps<"/changes/[id]">)
           )}
         </p>
         {change.texts.map((text, i) => (
-          <Difference key={i} name={text.name} parts={text.parts} />
+          <Difference key={i} name={text.name} parts={text.parts} onlyNew={text.only_new} />
         ))}
-        <AiDecision key={change.id} change={change} />
+        <Decision key={change.id} change={change} />
         <ChangePictures before={change.before_picture} after={change.after_picture} areas={areas} />
         <Button asChild>
           <a href={change.url} target="_blank" rel="noopener noreferrer">

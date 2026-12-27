@@ -1,6 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
+/** What is in front of everything else, if anything is. The rest can't be reached meanwhile. */
+const inFront = (page: Page) => page.locator("dialog:modal, body:not(:has(dialog:modal))");
+
 const CONTROLS = "a[href], button, input, select, textarea, summary";
 
 /** Collects what the browser complains about, such as blocked scripts. Call it before opening a page. */
@@ -41,7 +44,7 @@ export async function checkScreen(page: Page, { largeText = false, strict = fals
   await page.waitForLoadState("load");
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(300);
-  await expect.soft(page.locator("h1:visible")).toHaveCount(1);
+  await expect.soft(inFront(page).locator("h1:visible")).toHaveCount(1);
 
   const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect.soft(sideways, `scrolls sideways, because of ${await tooWide(page)}`).toBeLessThanOrEqual(0);
@@ -68,7 +71,7 @@ const tooWide = (page: Page) =>
 
 /** Entries of the menu that one can't see, or whose words are cut off or run into each other. */
 const outside = (page: Page) =>
-  page.locator("nav[aria-label=Main] a").evaluateAll((links) =>
+  inFront(page).locator("nav[aria-label=Main] a").evaluateAll((links) =>
     links
       .filter((link) => {
         const { left, top, right, bottom } = link.getBoundingClientRect();
@@ -78,7 +81,7 @@ const outside = (page: Page) =>
   );
 
 function tooSmall(page: Page) {
-  return page.locator(CONTROLS).evaluateAll((controls) =>
+  return inFront(page).locator(CONTROLS).evaluateAll((controls) =>
     controls
       .filter((c) => c.checkVisibility() && c.getBoundingClientRect().width > 1) // "Skip to content" is 1 px until focused
       .filter((c) => !c.closest("p")) // links inside text are as tall as the text
@@ -90,7 +93,7 @@ function tooSmall(page: Page) {
 
 async function checkKeyboard(page: Page) {
   // Of a group of radio buttons, Tab only reaches the chosen one.
-  const expected = await page.locator(CONTROLS).evaluateAll((controls) => {
+  const expected = await inFront(page).locator(CONTROLS).evaluateAll((controls) => {
     const reachable = controls.filter(
       // tabindex="-1" is for what is reached another way, such as with Enter.
       (c) => c.checkVisibility() && !(c as HTMLInputElement).disabled && !c.matches("[tabindex='-1']") && !(c.matches("[type=radio]") && !(c as HTMLInputElement).checked),

@@ -214,3 +214,62 @@ test("the changes screens are right at every size", async ({ page }) => {
   }
   expect(errors).toEqual([]);
 });
+
+test("a price above the limit is on the ignored list, with the reason and a way to change it", async ({ page }) => {
+  const limit = { areas: [{ name: "Price", selector: "#order b", rule: "below", wanted: "45" }] };
+  const { site, id } = await changed(page, "€50", "€48", limit);
+  await page.goto("/");
+  await page.getByRole("link", { name: "1 change ignored this week" }).click();
+  await expect(page.getByRole("heading", { name: "Ignored changes" })).toBeVisible();
+  await page.getByRole("link", { name: /Price: €50 → €48.*€48 isn't below 45/s }).click();
+  await expect(page.getByText("You weren't told, because €48 isn't below 45.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Should have told me" })).toHaveCount(0);
+  await checkScreen(page);
+  await page.goto(`/watches/${id}`);
+  await expect(page.getByRole("link", { name: /€50 → €48.*ignored/s })).toBeVisible();
+
+  await site.shows(order("€44"));
+  await check(page, id);
+  await page.goto("/");
+  await expect(entry(page, /Price: €48 → €44, below 45/)).toBeVisible();
+  await entry(page, /Price: €48 → €44, below 45/).click();
+  await expect(page.getByText("You weren't told")).toHaveCount(0);
+  await page.goto("/watches");
+  await expect(page.getByText(/was €48/)).toBeVisible();
+});
+
+test("something new in a list is told without what was there before", async ({ page }) => {
+  const site = new WatchedPage();
+  const flats = (...names: string[]) => `<title>Flats</title><h1>Flats</h1><ul>${names.map((name) => `<li>${name}</li>`).join("")}</ul>`;
+  await site.shows(flats("Mill Lane 12"));
+  const id = await addWatch(page, site, { areas: [{ name: "Flats", selector: "ul", rule: "added" }] });
+  await site.shows(flats("Harbour 3", "Mill Lane 12"));
+  await check(page, id);
+  await page.goto("/watches");
+  await expect(page.getByText("Harbour 3")).toBeVisible();
+  await expect(page.getByText(/^Changed .*[0-9]$/)).toBeVisible(); // no "was …"
+  await page.goto("/");
+  await entry(page, "New in Flats: “Harbour 3”").click();
+  await expect(page.getByRole("heading", { name: "New in Flats: “Harbour 3”" })).toBeVisible();
+  await expect(page.getByRole("term").filter({ hasText: "New" })).toBeVisible();
+  await expect(page.getByRole("term").filter({ hasText: "Before" })).toHaveCount(0);
+});
+
+test("a picture that is gone is shown in the pictures of the page", async ({ page }) => {
+  const site = new WatchedPage();
+  const shop = (photo: string) => `<title>Shop</title><main><h1>Shop</h1>${photo}<p>Open</p></main>`;
+  await site.shows(shop('<img src="/picture/shoe" width="200" height="200">'));
+  const id = await addWatch(page, site, { areas: [{ name: "Photo", selector: "img", rule: "gone" }] });
+  await page.goto(`/watches/${id}`);
+  await expect(page.getByRole("definition").filter({ hasText: /^There$/ })).toBeVisible();
+  await site.shows(shop(""));
+  await check(page, id);
+  await page.goto("/");
+  await entry(page, "Photo is gone").click();
+  await expect(page.getByRole("heading", { name: "Photo is gone" })).toBeVisible();
+  await expect(page.getByText("Nothing", { exact: true })).toHaveCount(0);
+  await page.getByText("Before", { exact: true }).click();
+  await expect(page.getByRole("img", { name: "The page before the change" })).toBeVisible();
+  await page.goto("/watches");
+  await expect(page.getByRole("link", { name: /Order 4821.*Photo is gone/s })).toBeVisible();
+});

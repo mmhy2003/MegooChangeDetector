@@ -10,6 +10,7 @@ import { ProblemPanel } from "@/components/problem-panel";
 import { Button } from "@/components/ui/button";
 import { everyText, when } from "@/lib/dates";
 import { getTimezone, requireSignedIn, serverApi, serverApiOnce, titleOf } from "@/lib/server-api";
+import { sentence } from "@/lib/rules";
 import type { AiModel, Area, ChangeList, Watch } from "@/lib/types";
 
 export async function generateMetadata({ params }: PageProps<"/watches/[id]">): Promise<Metadata> {
@@ -82,7 +83,7 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
         <div className="grid gap-1 text-sm text-muted-foreground">
           {watch.wish && (
             <p className="wrap-anywhere">
-              Tells you when: <span dir="auto">{watch.wish}</span>
+              What matters to you: <span dir="auto">{watch.wish}</span>
               {!hasAi && " (AI is off, so you hear about every change)"}
             </p>
           )}
@@ -133,7 +134,7 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
                     </span>
                     <span className="text-sm text-muted-foreground">
                       Found {when(change.found_at, timezone)}
-                      {change.verdict === "ignored" && ", ignored by AI"}
+                      {change.verdict === "ignored" && ", ignored"}
                     </span>
                   </Link>
                 </li>
@@ -158,11 +159,13 @@ function checkedText(watch: Watch, timezone: string): string {
 }
 
 function AreaText({ area }: { area: Area }) {
-  const { name, text } = area;
+  const { name, now: text } = area;
   const isLong = text !== null && text.length > LONG;
   return (
     <div className="min-w-0 rounded-lg border bg-card p-3">
-      <dt className="text-sm wrap-anywhere text-muted-foreground" dir="auto">{name}</dt>
+      <dt className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
+        {name}
+      </dt>
       <dd className="wrap-anywhere whitespace-pre-line" dir="auto">
         {text === null ? (
           "Reading it for the first time…"
@@ -183,6 +186,7 @@ function AreaText({ area }: { area: Area }) {
           <span className="font-semibold">{text}</span>
         )}
       </dd>
+      <dd className="mt-1 text-sm wrap-anywhere text-muted-foreground">Tells you when {sentence(area, area.selector === null ? "page" : null)}</dd>
     </div>
   );
 }

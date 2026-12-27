@@ -2,18 +2,20 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
+import { Chooser, type Chosen } from "@/components/chooser/chooser";
+import { RuleSelect } from "@/components/chooser/rule-choice";
+import { usePreview, type Wanted } from "@/components/chooser/use-preview";
 import { Field, Form, FormError, ProblemMessage, useSend } from "@/components/form";
 import { LoginChoice } from "@/components/login-choice";
-import { Picker, type Picked } from "@/components/picker/picker";
-import { usePreview, type Wanted } from "@/components/picker/use-preview";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SELECT } from "@/components/ui/select";
 import { api } from "@/lib/api";
-import { isLocal, type AiModel, type Area, type Loading, type Login, type Suggestion, type Watch } from "@/lib/types";
+import { choicesFor, EVERY_CHANGE, isSame, needsBrowser, type Kind } from "@/lib/rules";
+import { isLocal, type AiModel, type Area, type Loading, type Login, type Rule, type Suggestion, type Watch } from "@/lib/types";
 
 const UNITS = { minutes: 1, hours: 60, days: 60 * 24 };
 type Unit = keyof typeof UNITS;
@@ -30,7 +32,7 @@ const AS_IN_SETTINGS = { "": "As in Settings", on: "On", off: "Off" };
 const fromChoice = (value: string) => (value ? value === "on" : null);
 const toChoice = (on?: boolean | null) => (on == null ? "" : on ? "on" : "off");
 
-type EditedArea = {
+type EditedArea = Rule & {
   key: string;
   id?: string;
   name: string;
@@ -38,6 +40,7 @@ type EditedArea = {
   exact: boolean;
   text: string | null;
   may_disappear: boolean;
+  kind: Kind | null; // null: it was chosen another time, or typed
   suggested?: boolean; // by AI, and not touched since
 };
 
@@ -65,15 +68,15 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: P
   const [url, setUrl] = useState(watch?.url ?? "");
   const [name, setName] = useState(watch?.name ?? "");
   const [login, setLogin] = useState(watch?.login?.id ?? null);
-  const [areas, setAreas] = useState<EditedArea[]>(() => (watch?.areas ?? []).map((area) => ({ ...area, key: area.id })));
+  const [areas, setAreas] = useState<EditedArea[]>(() => (watch?.areas ?? []).map((area) => ({ ...area, key: area.id, kind: area.selector === null ? "page" : null })));
   const [unsaved, setUnsaved] = useState(false);
   const [replace, setReplace] = useState(pickAgain?.id);
   const [wish, setWish] = useState(watch?.wish ?? "");
   const [ai, setAi] = useState(watch?.ai_off ? "off" : (watch?.ai_model_id ?? "")); // "": as in Settings
   const [aiMessage, setAiMessage] = useState<string>();
-  // If AI is asked as soon as the page is there, the picker starts folded. Typing never folds it.
-  const [folds, setFolds] = useState(askAi);
-  const [byHand, setByHand] = useState(false); // it was opened
+  const [choosing, setChoosing] = useState(false);
+  const opensNext = useRef(false); // the chooser, once the page is there
+  const chooseButton = useRef<HTMLButtonElement>(null);
 
   const model = ai === "off" ? undefined : models.find((model) => (ai ? model.id === ai : model.is_default));
   const canAsk = model?.state === "ready";
@@ -82,7 +85,7 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: P
   const onSuggestion = useCallback(({ areas: found, message }: Suggestion) => {
     setAiMessage(message ?? undefined);
     if (found.length === 0) {
-      setByHand(true);
+      setChoosing(true);
       return;
     }
     setUnsaved(true);
@@ -96,10 +99,14 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: P
       // What AI found before was for another question. What the user picked or changed stays.
       const kept = areas.filter((area) => !area.suggested);
       const fresh = found.filter(({ selector }) => !kept.some((area) => area.selector === selector));
-      return [...kept, ...fresh.map((area) => ({ ...area, key: newKey(), suggested: true }))];
+      return [...kept, ...fresh.map((area) => ({ ...EVERY_CHANGE, ...area, kind: null, key: newKey(), suggested: true }))];
     });
   }, [replace]);
-  const page = usePreview(onSuggestion);
+  const page = usePreview(onSuggestion, ({ needs_login }) => {
+    // First the user has to see that a login may be missing.
+    if (opensNext.current && !needs_login) setChoosing(true);
+    opensNext.current = false;
+  });
   const [every, unit] = interval(watch?.every_minutes ?? 60);
 
   const { problem, sending, onSubmit } = useSend(async (values, form) => {
@@ -107,7 +114,7 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: P
     const body = {
       url,
       name,
-      areas: areas.map(({ id, name, selector, exact, may_disappear }) => ({ id, name, selector, exact, may_disappear })),
+      areas: areas.map(({ id, name, selector, exact, may_disappear, rule, wanted, point }) => ({ id, name, selector, exact, may_disappear, rule, wanted, point })),
       tags: values.tags.split(","),
       every_minutes: Math.round(Number(values.every) * UNITS[values.unit as Unit]),
       active_from: values.from || null,
@@ -117,7 +124,7 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: P
       wish,
       ai_off: ai === "off",
       ai_model_id: ai === "off" ? null : ai || null,
-      // The field isn't there with a login, which always needs the browser.
+      // The field isn't there with a login or a rule that always needs the browser.
       ...(values.loading && { loading: values.loading }),
       push: fromChoice(values.push),
       telegram: fromChoice(values.telegram),
@@ -132,13 +139,16 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: P
   });
 
   const { load } = page;
+  const hasLoaded = useRef(false); // news draws this screen again, with a new `watch`
   useEffect(() => {
-    if (!pickAgain || !watch) return;
+    if (!pickAgain || !watch || hasLoaded.current) return;
+    hasLoaded.current = true;
     const find = { name: pickAgain.name, text: (pickAgain.text ?? "").slice(0, 1000) };
+    opensNext.current = !askAi;
     void load(watch.url, watch.login?.id, askAi ? { wish: watch.wish, ai_model_id: watch.ai_model_id, find } : undefined);
   }, [pickAgain, askAi, watch, load]);
 
-  function add({ selector, text, name }: Picked, exact = selector !== null) {
+  function add({ selector, text, name, kind, rule, wanted, point }: Chosen, exact = selector !== null) {
     setUnsaved(true);
     if (replace) {
       setAreas((areas) => areas.map((area) => (area.id === replace ? { ...area, selector, exact, text, suggested: false } : area)));
@@ -146,226 +156,244 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: P
       return;
     }
     setAreas((areas) => {
-      if (areas.some((area) => area.selector === selector)) return areas;
-      const area = { selector, exact, text, name: name ?? `Area ${areas.length + 1}`, may_disappear: false };
-      return [...areas, { ...area, key: newKey() }];
+      if (areas.some((area) => area.selector === selector && isSame(area, { rule, wanted, point }))) return areas;
+      // Without the part, the word isn't there either.
+      const area = { selector, exact, text, kind, rule, wanted, point, may_disappear: rule === "lacks" };
+      return [...areas, { ...area, name: name ?? `Area ${areas.length + 1}`, key: newKey() }];
     });
   }
 
   function change(key: string, changed: Partial<EditedArea>) {
-    setAreas((areas) => areas.map((area) => (area.key === key ? { ...area, ...changed, suggested: false } : area)));
+    setUnsaved(true);
+    setAreas((areas) =>
+      areas.map((area) => {
+        if (area.key !== key) return area;
+        // Without the part, the word isn't there either.
+        const proposed = changed.rule === "lacks" && area.rule !== "lacks" ? { may_disappear: true } : {};
+        return { ...area, ...changed, ...proposed, suggested: false };
+      }),
+    );
   }
 
-  function loadPage(login: string | null) {
+  function remove(key: string) {
+    setUnsaved(true);
+    setAreas((areas) => areas.filter((area) => area.key !== key));
+  }
+
+  /** `opens`: choosing goes on as soon as the page is there, unless AI looks for the parts. */
+  function loadPage(login: string | null, opens: boolean) {
     setAiMessage(undefined);
     // Only while nothing has been chosen: loading the page again must not add anything by itself.
     const ask = canAsk && wish.trim() !== "" && areas.every((area) => area.suggested);
-    setFolds(ask);
-    setByHand(false);
+    opensNext.current = opens && !ask;
     void page.load(url, login, ask ? wanted : undefined);
   }
 
-  const picker = page.preview && (
-    <Picker key={page.preview.id} preview={page.preview} watched={areas.map((area) => area.selector)} onPick={(picked) => {
-      if (!name) setName(page.preview!.title.slice(0, 100));
-      add(picked);
-    }} />
-  );
+  const again = areas.find((area) => area.id !== undefined && area.id === replace);
 
   return (
-    <div className="grid max-w-3xl gap-6 px-4 pb-8 sm:px-6" data-unsaved={unsaved || undefined} onChange={() => setUnsaved(true)}>
-      {/* A form of its own, so that Enter loads the page. */}
-      <form
-        className="grid gap-1.5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!page.loading) loadPage(login);
-        }}
-      >
-        <Label htmlFor={urlId}>Page</Label>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Input
-            id={urlId}
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            placeholder="example.com/orders"
-            inputMode="url"
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-            required
-            aria-invalid={page.error ? true : undefined}
-          />
-          <Button type="submit" disabled={page.loading} variant={page.preview ? "outline" : "default"}>
-            Load page
-          </Button>
-        </div>
-        <p role="status" className="text-sm text-muted-foreground empty:hidden">
-          {page.loading && "Opening the page…"}
-        </p>
-        <FormError>{page.error}</FormError>
-      </form>
-      <LoginChoice
-        logins={logins}
-        value={login}
-        url={url}
-        suggested={page.needsLogin}
-        onChange={(chosen) => {
-          setUnsaved(true);
-          setLogin(chosen);
-          // Someone else sees something else.
-          if (url && (page.preview || page.error)) loadPage(chosen);
-        }}
-      />
-
-      {models.length > 0 && ai !== "off" ? (
-        <div className="grid gap-1.5">
-          <Label htmlFor={wishId}>Tell me when</Label>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-            <textarea
-              id={wishId}
-              value={wish}
-              onChange={(event) => setWish(event.target.value)}
-              placeholder="the price falls below 500"
-              aria-describedby={`${wishId}-hint`}
-              maxLength={500}
-              rows={2}
-              dir="auto"
-              className="min-h-11 w-full min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+    <>
+      <div className="grid max-w-3xl gap-6 px-4 pb-8 sm:px-6" data-unsaved={unsaved || undefined} onChange={() => setUnsaved(true)}>
+        {/* A form of its own, so that Enter loads the page. */}
+        <form
+          className="grid gap-1.5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!page.loading) loadPage(login, true);
+          }}
+        >
+          <Label htmlFor={urlId}>Page</Label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              id={urlId}
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="example.com/orders"
+              inputMode="url"
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+              required
+              aria-invalid={page.error ? true : undefined}
             />
-            {page.preview && canAsk && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!wish.trim() || page.searching || page.loading}
-                onClick={() => {
-                  setAiMessage(undefined);
-                  void page.suggest(page.preview!.id, wanted);
-                }}
-              >
-                Find it
-              </Button>
-            )}
+            <Button type="submit" disabled={page.loading} variant={page.preview ? "outline" : "default"}>
+              Load page
+            </Button>
           </div>
-          <p id={`${wishId}-hint`} className="text-sm text-muted-foreground">
-            In your own words. Leave it empty to hear about every change.
-            {!canAsk && " AI isn't working at the moment, so you hear about every change anyway."}
+          <p role="status" className="text-sm text-muted-foreground empty:hidden">
+            {page.loading && "Opening the page…"}
           </p>
-        </div>
-      ) : (
-        models.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            Want to describe in words what matters? Add an AI model in{" "}
-            <Link href="/settings#ai" className="font-medium text-foreground underline underline-offset-4">
-              Settings
-            </Link>
-            .
-          </p>
-        )
-      )}
+          <FormError>{page.error}</FormError>
+        </form>
+        <LoginChoice
+          logins={logins}
+          value={login}
+          url={url}
+          suggested={page.needsLogin}
+          onChange={(chosen) => {
+            setUnsaved(true);
+            setLogin(chosen);
+            // Someone else sees something else.
+            if (url && (page.preview || page.error)) loadPage(chosen, areas.length === 0);
+          }}
+        />
 
-      <p role="status" className="text-sm empty:hidden">
-        {page.searching && `Looking for it on the page… ${model && isLocal(model) ? "This can take a few minutes." : ""}`}
-      </p>
-      <FormError>{aiMessage}</FormError>
-
-      {replace && !page.preview && !askAi && <PickAgainHint name={pickAgain!.name} />}
-      {picker && !folds && (
-        <Section title="What to watch">
-          {replace && <PickAgainHint name={pickAgain!.name} />}
-          {picker}
-        </Section>
-      )}
-
-      {areas.length > 0 && (
-        <Section title={areas.every((area) => area.suggested) ? "Found on the page" : "What you're watching"}>
-          <ul aria-label="What you're watching" className="grid gap-3">
-            {areas.map((area) => (
-              <AreaItem
-                key={area.key}
-                form={formId}
-                area={area}
-                onChange={(changed) => change(area.key, changed)}
-                onRemove={() => {
-                  setUnsaved(true);
-                  setAreas((areas) => areas.filter((other) => other.key !== area.key));
-                }}
+        {models.length > 0 && ai !== "off" ? (
+          <div className="grid gap-1.5">
+            <Label htmlFor={wishId}>What matters to you, in your own words</Label>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+              <textarea
+                id={wishId}
+                value={wish}
+                onChange={(event) => setWish(event.target.value)}
+                placeholder="the price falls below 500"
+                aria-describedby={`${wishId}-hint`}
+                maxLength={500}
+                rows={2}
+                dir="auto"
+                className="min-h-11 w-full min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               />
-            ))}
-          </ul>
-        </Section>
-      )}
-
-      {picker && folds && (
-        <details open={byHand} onToggle={(event) => setByHand(event.currentTarget.open)} className="group min-w-0 rounded-lg border bg-card">
-          <summary className="flex min-h-11 cursor-pointer items-center rounded-lg px-3 font-medium outline-offset-2 focus-visible:outline-2">
-            Pick the area myself
-          </summary>
-          <div className="grid min-w-0 gap-2 border-t p-3">
-            {replace && <PickAgainHint name={pickAgain!.name} />}
-            {byHand && picker}
-          </div>
-        </details>
-      )}
-
-      <Form id={formId} problem={problem} onSubmit={onSubmit} className="grid gap-6">
-        <details className="group rounded-lg border bg-card">
-          <summary className="flex min-h-11 cursor-pointer items-center rounded-lg px-3 font-medium outline-offset-2 focus-visible:outline-2">
-            More options
-          </summary>
-          <div className="grid gap-5 border-t p-3">
-            <Field label="Name of the watch" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} hint="The title of the page if you leave it empty." />
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Check every" name="every" type="number" inputMode="numeric" min={1} required defaultValue={every} problems={["too_often"]} />
-              <Choice label="Unit" name="unit" defaultValue={unit} options={{ minutes: "minutes", hours: "hours", days: "days" }} />
+              {page.preview && canAsk && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!wish.trim() || page.searching || page.loading}
+                  onClick={() => {
+                    setAiMessage(undefined);
+                    void page.suggest(page.preview!.id, wanted);
+                  }}
+                >
+                  Find it
+                </Button>
+              )}
             </div>
-            <fieldset className="grid gap-2">
-              <legend className="mb-1.5 text-sm font-medium">Only between these hours</legend>
+            <p id={`${wishId}-hint`} className="text-sm text-muted-foreground">
+              AI uses this for parts where you want to hear about changes or new entries. Leave it empty to hear about all of them.
+              {!canAsk && " AI isn't working at the moment, so you hear about every change anyway."}
+            </p>
+          </div>
+        ) : (
+          models.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              Want to describe in words what matters? Add an AI model in{" "}
+              <Link href="/settings#ai" className="font-medium text-foreground underline underline-offset-4">
+                Settings
+              </Link>
+              .
+            </p>
+          )
+        )}
+
+        <p role="status" className="text-sm empty:hidden">
+          {page.searching && `Looking for it on the page… ${model && isLocal(model) ? "This can take a few minutes." : ""}`}
+        </p>
+        {!choosing && <FormError>{aiMessage}</FormError>}
+
+        {areas.length > 0 && (
+          <Section title={areas.every((area) => area.suggested) ? "Found on the page" : "What you're watching"}>
+            <ul aria-label="What you're watching" className="grid gap-3">
+              {areas.map((area) => (
+                <AreaItem
+                  key={area.key}
+                  form={formId}
+                  area={area}
+                  onChange={(changed) => change(area.key, changed)}
+                  onRemove={() => remove(area.key)}
+                />
+              ))}
+            </ul>
+          </Section>
+        )}
+
+        {(page.preview || watch) && (
+          <Button
+            ref={chooseButton}
+            type="button"
+            variant="outline"
+            disabled={page.loading}
+            onClick={() => {
+              if (page.preview) setChoosing(true);
+              else loadPage(login, true);
+            }}
+            className="justify-self-start"
+          >
+            {again ? "Pick it again" : areas.length > 0 && areas.every((area) => area.suggested) ? "Choose myself" : "Choose parts"}
+          </Button>
+        )}
+        <Form id={formId} problem={problem} onSubmit={onSubmit} className="grid gap-6">
+          <details className="group rounded-lg border bg-card">
+            <summary className="flex min-h-11 cursor-pointer items-center rounded-lg px-3 font-medium outline-offset-2 focus-visible:outline-2">
+              More options
+            </summary>
+            <div className="grid gap-5 border-t p-3">
+              <Field label="Name of the watch" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} hint="The title of the page if you leave it empty." />
               <div className="grid grid-cols-2 gap-2">
-                <Field label="From" name="from" type="time" defaultValue={watch?.active_from ?? ""} />
-                <Field label="Until" name="until" type="time" defaultValue={watch?.active_to ?? ""} />
+                <Field label="Check every" name="every" type="number" inputMode="numeric" min={1} required defaultValue={every} problems={["too_often"]} />
+                <Choice label="Unit" name="unit" defaultValue={unit} options={{ minutes: "minutes", hours: "hours", days: "days" }} />
               </div>
-            </fieldset>
-            <fieldset>
-              <legend className="mb-1.5 text-sm font-medium">Only on these days</legend>
-              <div className="grid grid-cols-2 gap-x-3 sm:grid-cols-4">
-                {DAYS.map((day, i) => (
-                  <Check key={day} label={day} name="day" value={i} defaultChecked={watch?.active_days.includes(i)} />
-                ))}
+              <fieldset className="grid gap-2">
+                <legend className="mb-1.5 text-sm font-medium">Only between these hours</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="From" name="from" type="time" defaultValue={watch?.active_from ?? ""} />
+                  <Field label="Until" name="until" type="time" defaultValue={watch?.active_to ?? ""} />
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend className="mb-1.5 text-sm font-medium">Only on these days</legend>
+                <div className="grid grid-cols-2 gap-x-3 sm:grid-cols-4">
+                  {DAYS.map((day, i) => (
+                    <Check key={day} label={day} name="day" value={i} defaultChecked={watch?.active_days.includes(i)} />
+                  ))}
+                </div>
+              </fieldset>
+              <div className="grid grid-cols-2 gap-2">
+                <Choice label="App alerts" name="push" defaultValue={toChoice(watch?.push)} options={AS_IN_SETTINGS} />
+                <Choice label="Telegram" name="telegram" defaultValue={toChoice(watch?.telegram)} options={AS_IN_SETTINGS} />
               </div>
-            </fieldset>
-            <div className="grid grid-cols-2 gap-2">
-              <Choice label="App alerts" name="push" defaultValue={toChoice(watch?.push)} options={AS_IN_SETTINGS} />
-              <Choice label="Telegram" name="telegram" defaultValue={toChoice(watch?.telegram)} options={AS_IN_SETTINGS} />
+              <Field label="Tags" name="tags" defaultValue={watch?.tags.join(", ")} hint="Separated by commas." autoComplete="off" />
+              {models.length > 0 && (
+                <Choice
+                  label="AI"
+                  value={ai}
+                  onChange={(event) => setAi(event.target.value)}
+                  options={{ "": "As in Settings", ...Object.fromEntries(models.map(({ id, name }) => [id, name])), off: "Off, tell me about every change" }}
+                />
+              )}
+              {!login && areas.some(needsBrowser) && (
+                <p className="text-sm text-muted-foreground">The page is always loaded in the browser, because of what you&apos;re watching.</p>
+              )}
+              {!login && !areas.some(needsBrowser) && <Choice label="How to load the page" name="loading" defaultValue={watch?.loading ?? "automatic"} options={LOADING} />}
+              <SelectorField onAdd={(selector) => add({ selector, text: "", name: null, kind: null, ...EVERY_CHANGE }, false)} />
             </div>
-            <Field label="Tags" name="tags" defaultValue={watch?.tags.join(", ")} hint="Separated by commas." autoComplete="off" />
-            {models.length > 0 && (
-              <Choice
-                label="AI"
-                value={ai}
-                onChange={(event) => setAi(event.target.value)}
-                options={{ "": "As in Settings", ...Object.fromEntries(models.map(({ id, name }) => [id, name])), off: "Off, tell me about every change" }}
-              />
-            )}
-            {!login && <Choice label="How to load the page" name="loading" defaultValue={watch?.loading ?? "automatic"} options={LOADING} />}
-            <SelectorField onAdd={(selector) => add({ selector, text: "", name: null }, false)} />
-          </div>
-        </details>
+          </details>
 
-        <ProblemMessage />
-        <Button type="submit" disabled={sending}>
-          {watch ? "Save" : "Start watching"}
-        </Button>
-      </Form>
-    </div>
-  );
-}
-
-function PickAgainHint({ name }: { name: string }) {
-  return (
-    <p className="rounded-lg bg-attention-surface px-3 py-2.5 text-sm wrap-anywhere text-attention-surface-foreground">
-      Tap on “{name}” to pick it again.
-    </p>
+          <ProblemMessage />
+          <Button type="submit" disabled={sending}>
+            {watch ? "Save" : "Start watching"}
+          </Button>
+        </Form>
+      </div>
+      {choosing && page.preview && (
+        <Chooser
+          key={page.preview.id}
+          preview={page.preview}
+          watched={areas}
+          again={again}
+          message={aiMessage}
+          onAdd={(chosen) => {
+            if (!name) setName(page.preview!.title.slice(0, 100));
+            add(chosen);
+          }}
+          onChange={change}
+          onRemove={remove}
+          onClose={() => {
+            setChoosing(false);
+            // What had the focus before may be gone.
+            if (document.activeElement === document.body) chooseButton.current?.focus();
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -380,14 +408,21 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 /** `form` is the form it belongs to, which is further down on the page. */
 function AreaItem({ form, area, onChange, onRemove }: { form: string; area: EditedArea; onChange: (changed: Partial<EditedArea>) => void; onRemove: () => void }) {
+  const usual = choicesFor(area.kind, area.text ?? "");
+  const choices = usual.includes(area.rule) ? usual : [...usual, area.rule];
   return (
     <li className="grid gap-3 rounded-lg border bg-card p-3">
       <Field form={form} label="Name" value={area.name} onChange={(event) => onChange({ name: event.target.value })} maxLength={100} required />
       <p className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground" dir="auto">
         {area.text || (area.suggested ? "Empty now" : (area.selector ?? "Everything on the page"))}
       </p>
+      <RuleSelect form={form} choices={choices} kind={area.kind} value={area} onChange={({ rule, wanted, point }) => onChange({ rule, wanted, point })} />
       <div className="flex flex-wrap items-center justify-between gap-x-4">
-        <Check label="May disappear" checked={area.may_disappear} onChange={(event) => onChange({ may_disappear: event.target.checked })} />
+        {area.rule === "gone" ? (
+          <span />
+        ) : (
+          <Check label="May disappear" checked={area.may_disappear} onChange={(event) => onChange({ may_disappear: event.target.checked })} />
+        )}
         <Button type="button" variant="ghost" aria-label={`Remove ${area.name}`} onClick={onRemove}>
           Remove
         </Button>

@@ -9,6 +9,7 @@ from typing import Any
 
 from app.ai.asking import Question
 from app.ai.judging import page, plain_digits
+from app.checks.rules import RuleCode
 
 LONGEST_TEXT = 120  # characters of one part
 LONGEST_NAME = 40
@@ -49,10 +50,15 @@ SCHEMA = {
 }
 
 
+# When to tell about what AI has chosen. The same as the first choice when the user picks it.
+RULE_FOR: dict[str, RuleCode] = {"list": "added", "empty": "appears"}
+
+
 @dataclass(frozen=True)
 class Place:
     selector: str
     text: str
+    kind: str  # text, list or empty
     inside: frozenset[int]  # the numbers of all parts around it
 
 
@@ -62,6 +68,7 @@ class Suggested:
     name: str
     text: str
     may_disappear: bool
+    rule: RuleCode
     exact: bool = True
 
 
@@ -74,13 +81,17 @@ class _Node:
     parent: "_Node | None"
     children: list["_Node"] = field(default_factory=list)
     number: int = 0
-    empty: bool = False
+    kind: str = "text"
     order: int = 0
     importance: int = 0
 
     @property
     def depth(self) -> int:
         return self.parent.depth + 1 if self.parent else 0
+
+    @property
+    def empty(self) -> bool:
+        return self.kind == "empty"
 
     def around(self) -> "list[_Node]":
         result, node = [], self.parent
@@ -132,6 +143,7 @@ def outline(
         node.number: Place(
             node.selector,
             "" if node.empty else node.text,
+            node.kind,
             frozenset(numbers[id(outer)] for outer in node.around() if id(outer) in numbers),
         )
         for node, _ in lines
@@ -152,6 +164,7 @@ def chosen(answer: dict[str, Any], places: dict[int, Place]) -> list[Suggested]:
             name=" ".join(area["name"].split())[:LONGEST_NAME] or f"Area {i}",
             text=places[n].text,
             may_disappear=area["may_disappear"],
+            rule=RULE_FOR.get(places[n].kind, "changes"),
         )
         for i, (n, area) in enumerate(outer[:MOST_AREAS], 1)
     ]
@@ -163,25 +176,29 @@ def chosen(answer: dict[str, Any], places: dict[int, Place]) -> list[Suggested]:
 def _tree(elements: Sequence[dict[str, Any]], empty_places: Sequence[dict[str, Any]]) -> list[_Node]:
     """In the order of the page. What looks like the part around it is left out."""
     nodes: list[_Node] = []
-    known: list[_Node] = []  # by the place in `elements`
+    known: list[_Node | None] = []  # by the place in `elements`
     waiting = sorted(empty_places, key=lambda empty: empty["at"])
 
     def add_empty(until: int) -> None:
         while waiting and waiting[0]["at"] <= until:
             empty = waiting.pop(0)
             parent = known[empty["parent"]] if empty["parent"] is not None else None
-            _append(nodes, _Node("", empty["hint"], empty["selector"], None, parent, empty=True))
+            _append(nodes, _Node("", empty["hint"], empty["selector"], None, parent, kind="empty"))
 
     for i, element in enumerate(elements):
         add_empty(i)
         parent = known[element["parent"]] if element["parent"] is not None else None
+        if not element["text"]:  # a picture or an empty place, which AI can't see
+            known.append(parent)
+            continue
         if parent and parent.text == element["text"] and _close(parent.box, element["box"]):
             # Two selectors for the same thing. The one that stands alone is steadier.
             if " > " in parent.selector and " > " not in element["selector"]:
                 parent.selector = element["selector"]
             known.append(parent)
             continue
-        node = _Node(element.get("tag", "part"), element["text"], element["selector"], element["box"], parent)
+        what = element.get("tag", "part"), element["text"], element["selector"], element["box"]
+        node = _Node(*what, parent, kind=element.get("kind", "text"))
         known.append(node)
         _append(nodes, node)
     add_empty(len(elements))

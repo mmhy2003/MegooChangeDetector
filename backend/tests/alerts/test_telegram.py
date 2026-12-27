@@ -374,7 +374,8 @@ async def test_pause_and_resume(link, service, watch, sessions):
 @pytest.fixture
 async def judged_change(db, watch, clock):
     """AI has decided to alert about it."""
-    change = Change(watch_id=watch.id, found_at=clock(), description="d", texts=[], verdict="alert", wish="w")
+    by_ai = {"verdict": "alert", "wish": "w", "model_name": "Luna"}
+    change = Change(watch_id=watch.id, found_at=clock(), description="d", texts=[], **by_ai)
     db.add(change)
     await db.commit()
     return change
