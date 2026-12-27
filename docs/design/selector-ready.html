@@ -1,0 +1,85 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Get the page ready</title><style>
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font-sans,system-ui,sans-serif);color:var(--foreground)}
+h2{font-size:17px;margin:34px 0 4px}h2:first-of-type{margin-top:0}
+.sub{margin:0 0 12px;font-size:14px;line-height:1.5;color:var(--muted-foreground);max-width:66ch}
+.app{color-scheme:light;--bg:#F4F7F7;--sf:#fff;--ink:#102A30;--mut:#54696E;--ln:#D8E1E2;--pr:#0B4550;--hl:#FFD166;--soft:#E3EDEE;background:var(--bg);color:var(--ink);border:1px solid #9fb0b3;border-radius:12px;overflow:hidden;font-size:14px;line-height:1.4}
+.app button,.app input{font:inherit;color:inherit}
+.bar{display:flex;align-items:center;gap:10px;padding:9px 12px;background:var(--sf);border-bottom:1px solid var(--ln);flex-wrap:wrap}
+.bar b{font-size:15px}.bar .u{color:var(--mut);font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{border:1px solid var(--ln);background:var(--sf);border-radius:9px;padding:8px 12px;font-weight:600;cursor:pointer;text-align:center}
+.btn.p{background:var(--pr);color:#fff;border-color:var(--pr)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 270px}
+.stage{padding:14px;position:relative}
+.panel{background:var(--sf);border-left:1px solid var(--ln);padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0}
+/* the pretend page */
+.pg{background:#fff;border:1px solid #cfd8d9;font:13px/1.4 Arial,sans-serif;color:#222;position:relative;user-select:none}
+.pg .hd{display:flex;gap:14px;padding:9px 12px;background:#36454f;color:#fff;font-size:12px}
+.pg .main{display:grid;grid-template-columns:44% 1fr;gap:14px;padding:14px}
+.pg .pic{background:#efe7da;aspect-ratio:1/1.05;display:block;width:100%}
+.pg .pic svg{width:100%;height:100%;display:block}
+.pg h3{font-size:17px;margin:0 0 6px}.pg .pr{font-size:20px;font-weight:700;display:inline-block;margin:2px 0}
+.pg .st{color:#a33;display:inline-block;margin:4px 0}.pg .buy{background:#ddd;color:#777;padding:8px;text-align:center;margin-top:8px}
+.pg .news{padding:0 14px 14px}.pg .news ul{margin:4px 0 0;padding-left:18px}
+[data-k]{cursor:pointer;border-radius:2px;position:relative}
+.live [data-k]:hover{outline:2px dashed #0B4550;outline-offset:2px}
+.sel{outline:3px solid #0B4550!important;outline-offset:2px;background-color:#ffb71b4d}
+.pic.sel{box-shadow:inset 0 0 0 999px #ffb71b4d}
+.w1{outline:2px solid #0B4550;outline-offset:2px}
+.tag{position:absolute;left:calc(100% + 6px);top:0;background:#0B4550;color:#fff;font:700 11px/1 Arial;padding:4px 6px;border-radius:4px;z-index:2;white-space:nowrap}
+.q{font-weight:600}.val{font-size:17px;font-weight:700;overflow-wrap:anywhere}.mut{color:var(--mut);font-size:13px}
+.op{display:flex;gap:9px;align-items:flex-start;padding:7px 0;cursor:pointer}.op input[type=radio]{width:18px;height:18px;margin:1px 0 0;accent-color:var(--pr);flex:none}
+.op small{display:block;color:var(--mut);font-size:12.5px}
+.in{width:96px;border:1px solid #7C9095;border-radius:7px;padding:3px 7px;background:#fff;margin-top:3px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.it{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--ln);padding:8px 0;font-size:13px}.it b{display:block}
+.tools{display:flex;gap:6px;flex-wrap:wrap;padding:9px 12px;background:var(--soft);border-bottom:1px solid var(--ln)}
+.tools span{background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:6px 10px;font-weight:600;font-size:13px}.tools .on{background:var(--pr);color:#fff;border-color:var(--pr)}
+.num{position:absolute;left:calc(100% - 9px);top:-11px;background:#FFB71B;color:#102A30;border:2px solid #0B4550;font:700 12px/18px Arial;width:22px;height:22px;border-radius:50%;text-align:center;z-index:2}
+.ck{display:flex;gap:9px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--ln)}.ck i{width:18px;height:18px;border-radius:4px;border:2px solid #7C9095;flex:none;margin-top:1px}.ck .y{background:var(--pr);border-color:var(--pr)}
+#B .pg{max-width:440px;margin:auto}#B h3{width:max-content}
+.phones{display:flex;flex-wrap:wrap;gap:24px;justify-content:center}.phones figure{margin:0;width:280px}figcaption{font-size:14px;font-weight:600;margin-bottom:8px}
+.ph{height:560px;display:flex;flex-direction:column}.ph .stage{flex:1;overflow:hidden;padding:0;min-height:0}.ph .pg{border:0;width:360px}
+.sheet{background:var(--sf);border-top:1px solid var(--ln);border-radius:16px 16px 0 0;padding:12px 14px;box-shadow:0 -6px 18px #0002;display:grid;gap:8px;z-index:3}
+.box{position:absolute;border:3px dashed #0B4550;background:#ffb71b40;z-index:2}
+@media(max-width:620px){.two{grid-template-columns:minmax(0,1fr)}.panel{border-left:0;border-top:1px solid var(--ln)}}
+
+.seg{display:flex;background:var(--soft);border-radius:10px;padding:3px;gap:3px}.seg button{border:0;background:none;border-radius:8px;padding:8px 12px;font-weight:600;cursor:pointer}.seg .on{background:var(--pr);color:#fff}
+.over{position:absolute;inset:0;background:#0009;z-index:3;display:grid;place-items:center}
+.dlg{background:#fff;padding:16px;width:78%;max-width:250px;text-align:center;font:13px/1.4 Arial}.dlg b{display:block;font-size:15px;margin-bottom:4px}.dlg button,.ckb button{border:0;background:#c4572e;color:#fff;padding:7px 12px;margin-top:9px;cursor:pointer;font:700 13px Arial}
+.dlg button.x{background:none;color:#555;font-weight:400;text-decoration:underline}
+.ckb{position:absolute;left:0;right:0;bottom:0;background:#222;color:#fff;padding:9px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;z-index:2;font-size:12px}.ckb button{margin:0}
+.more{margin:0 14px 14px;padding:7px 12px;border:1px solid #999;background:#fff;font:13px Arial;cursor:pointer}
+.stp{border-top:1px solid var(--ln);padding:9px 0;display:flex;gap:8px;justify-content:space-between;align-items:flex-start}.stp button{border:0;background:none;text-decoration:underline;cursor:pointer;color:var(--mut);padding:0}
+.stage .pg{overflow:hidden;min-height:330px}
+</style></head><body>
+<h2>First get the page ready, then choose</h2>
+<p class="sub">Close the popup, accept the cookies and press &ldquo;Show more&rdquo;. The app writes down each step and repeats it before every check. Then switch to Choose.</p>
+<div class="app"><div class="bar"><div class="seg" id="seg"><button data-m="use">Get it ready</button><button data-m="pick">Choose</button></div><span class="u">shop.example/lamps/vega</span></div>
+<div class="two"><div class="stage" id="S"></div><div class="panel" id="P"></div></div></div>
+<script>
+const lamp='<svg viewBox="0 0 100 105"><path d="M30 92h40" stroke="#444" stroke-width="6" stroke-linecap="round"/><path d="M50 90V62L34 40l18-16" fill="none" stroke="#444" stroke-width="4"/><path d="M46 14l24 20-6 9-28-14z" fill="#c4572e"/><path d="M52 38l-6 24h34L64 43z" fill="#ffe9a8" opacity=".8"/></svg>';
+const page=()=>`<div class="pg"><div class="hd"><span>Lamps</span><span>Chairs</span><span>Contact</span></div><div class="main"><div class="pic" data-k="pic">${lamp}</div><div><h3 data-k="title">Desk lamp Vega</h3><div><span class="pr" data-k="price">€49.00</span></div><div><span class="st" data-k="stock">Out of stock</span></div><div class="buy">Add to basket</div></div></div><div class="news"><div data-k="news"><b>News</b><ul><li>Vega now in green</li><li>Closed on 1 January</li></ul></div></div></div>`;
+
+const S=document.getElementById('S'),P=document.getElementById('P');let mode='use',steps=[],sel=null;
+const did=k=>steps.some(s=>s.k===k);
+const T={pop:['Tap \u201cNo thanks\u201d','if it\u2019s there'],cook:['Tap \u201cAccept\u201d','if it\u2019s there'],more:['Tap \u201cShow more\u201d','has to be there']};
+const what={pic:'Picture',title:'Desk lamp Vega',price:'\u20ac49.00',stock:'Out of stock',news:'News'};
+function draw(){
+ document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('on',b.dataset.m===mode));
+ S.innerHTML=page();S.classList.toggle('live',mode==='pick');const pg=S.querySelector('.pg');
+ if(did('more'))pg.querySelector('ul').insertAdjacentHTML('beforeend','<li>New lamps in March</li><li>We are hiring</li>');
+ else pg.insertAdjacentHTML('beforeend','<button class="more" data-s="more">Show more</button>');
+ if(!did('cook'))pg.insertAdjacentHTML('beforeend','<div class="ckb"><span>We use cookies.</span><button data-s="cook">Accept</button></div>');
+ if(!did('pop'))pg.insertAdjacentHTML('beforeend','<div class="over"><div class="dlg"><b>10% off!</b>Get our newsletter.<br><button>Sign up</button> <button class="x" data-s="pop">No thanks</button></div></div>');
+ if(mode==='pick'&&sel)pg.querySelector(`[data-k=${sel}]`)?.classList.add('sel');
+ P.innerHTML=mode==='use'?`<div><div class="q">Before every check</div><div class="mut">${steps.length?'The app does this each time:':'Nothing yet. Use the page as you normally would.'}</div></div><div>${steps.map((s,i)=>`<div class="stp"><span><b>${i+1}. ${T[s.k][0]}</b><br><span class="mut">${T[s.k][1]}</span></span><button data-r="${s.k}">Remove</button></div>`).join('')}</div><div class="row"><button class="btn">Scroll to the end</button><button class="btn">Hide a part</button></div><button class="btn p" id="go">Choose what to watch</button>`
+ :sel?`<div><span class="mut">Selected</span><div class="val">${what[sel]}</div></div><div class="q">Tell me when</div><div class="mut">The choices from layout A come here.</div><button class="btn p">Add</button>`:`<div class="q">Tap on what you want to watch</div><div class="mut">${steps.length} step${steps.length===1?'':'s'} before every check</div>`;
+ const g=document.getElementById('go');if(g)g.onclick=()=>{mode='pick';draw()};
+}
+S.onclick=e=>{const b=e.target.closest('[data-s]'),k=e.target.closest('[data-k]');if(mode==='use'&&b){steps.push({k:b.dataset.s});draw()}else if(mode==='pick'&&k){sel=k.dataset.k;draw()}};
+P.onclick=e=>{const r=e.target.dataset.r;if(r){steps=steps.filter(s=>s.k!==r);draw()}};
+document.getElementById('seg').onclick=e=>{if(e.target.dataset.m){mode=e.target.dataset.m;draw()}};
+window.demo=()=>{steps=[{k:'pop'},{k:'cook'}];draw()};
+draw();
+</script></body></html>

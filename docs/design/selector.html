@@ -1,0 +1,104 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Selector mockups</title><style>
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font-sans,system-ui,sans-serif);color:var(--foreground)}
+h2{font-size:17px;margin:34px 0 4px}h2:first-of-type{margin-top:0}
+.sub{margin:0 0 12px;font-size:14px;line-height:1.5;color:var(--muted-foreground);max-width:66ch}
+.app{color-scheme:light;--bg:#F4F7F7;--sf:#fff;--ink:#102A30;--mut:#54696E;--ln:#D8E1E2;--pr:#0B4550;--hl:#FFD166;--soft:#E3EDEE;background:var(--bg);color:var(--ink);border:1px solid #9fb0b3;border-radius:12px;overflow:hidden;font-size:14px;line-height:1.4}
+.app button,.app input{font:inherit;color:inherit}
+.bar{display:flex;align-items:center;gap:10px;padding:9px 12px;background:var(--sf);border-bottom:1px solid var(--ln);flex-wrap:wrap}
+.bar b{font-size:15px}.bar .u{color:var(--mut);font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{border:1px solid var(--ln);background:var(--sf);border-radius:9px;padding:8px 12px;font-weight:600;cursor:pointer;text-align:center}
+.btn.p{background:var(--pr);color:#fff;border-color:var(--pr)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 270px}
+.stage{padding:14px;position:relative}
+.panel{background:var(--sf);border-left:1px solid var(--ln);padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0}
+/* the pretend page */
+.pg{background:#fff;border:1px solid #cfd8d9;font:13px/1.4 Arial,sans-serif;color:#222;position:relative;user-select:none}
+.pg .hd{display:flex;gap:14px;padding:9px 12px;background:#36454f;color:#fff;font-size:12px}
+.pg .main{display:grid;grid-template-columns:44% 1fr;gap:14px;padding:14px}
+.pg .pic{background:#efe7da;aspect-ratio:1/1.05;display:block;width:100%}
+.pg .pic svg{width:100%;height:100%;display:block}
+.pg h3{font-size:17px;margin:0 0 6px}.pg .pr{font-size:20px;font-weight:700;display:inline-block;margin:2px 0}
+.pg .st{color:#a33;display:inline-block;margin:4px 0}.pg .buy{background:#ddd;color:#777;padding:8px;text-align:center;margin-top:8px}
+.pg .news{padding:0 14px 14px}.pg .news ul{margin:4px 0 0;padding-left:18px}
+[data-k]{cursor:pointer;border-radius:2px;position:relative}
+.live [data-k]:hover{outline:2px dashed #0B4550;outline-offset:2px}
+.sel{outline:3px solid #0B4550!important;outline-offset:2px;background-color:#ffb71b4d}
+.pic.sel{box-shadow:inset 0 0 0 999px #ffb71b4d}
+.w1{outline:2px solid #0B4550;outline-offset:2px}
+.tag{position:absolute;left:calc(100% + 6px);top:0;background:#0B4550;color:#fff;font:700 11px/1 Arial;padding:4px 6px;border-radius:4px;z-index:2;white-space:nowrap}
+.q{font-weight:600}.val{font-size:17px;font-weight:700;overflow-wrap:anywhere}.mut{color:var(--mut);font-size:13px}
+.op{display:flex;gap:9px;align-items:flex-start;padding:7px 0;cursor:pointer}.op input[type=radio]{width:18px;height:18px;margin:1px 0 0;accent-color:var(--pr);flex:none}
+.op small{display:block;color:var(--mut);font-size:12.5px}
+.in{width:96px;border:1px solid #7C9095;border-radius:7px;padding:3px 7px;background:#fff;margin-top:3px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.it{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--ln);padding:8px 0;font-size:13px}.it b{display:block}
+.tools{display:flex;gap:6px;flex-wrap:wrap;padding:9px 12px;background:var(--soft);border-bottom:1px solid var(--ln)}
+.tools span{background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:6px 10px;font-weight:600;font-size:13px}.tools .on{background:var(--pr);color:#fff;border-color:var(--pr)}
+.num{position:absolute;left:calc(100% - 9px);top:-11px;background:#FFB71B;color:#102A30;border:2px solid #0B4550;font:700 12px/18px Arial;width:22px;height:22px;border-radius:50%;text-align:center;z-index:2}
+.ck{display:flex;gap:9px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--ln)}.ck i{width:18px;height:18px;border-radius:4px;border:2px solid #7C9095;flex:none;margin-top:1px}.ck .y{background:var(--pr);border-color:var(--pr)}
+#B .pg{max-width:440px;margin:auto}#B h3{width:max-content}
+.phones{display:flex;flex-wrap:wrap;gap:24px;justify-content:center}.phones figure{margin:0;width:280px}figcaption{font-size:14px;font-weight:600;margin-bottom:8px}
+.ph{height:560px;display:flex;flex-direction:column}.ph .stage{flex:1;overflow:hidden;padding:0;min-height:0}.ph .pg{border:0;width:360px}
+.sheet{background:var(--sf);border-top:1px solid var(--ln);border-radius:16px 16px 0 0;padding:12px 14px;box-shadow:0 -6px 18px #0002;display:grid;gap:8px;z-index:3}
+.box{position:absolute;border:3px dashed #0B4550;background:#ffb71b40;z-index:2}
+@media(max-width:620px){.two{grid-template-columns:minmax(0,1fr)}.panel{border-left:0;border-top:1px solid var(--ln)}}
+</style></head><body>
+
+<h2>A. Tap first, then say what matters</h2>
+<p class="sub">Tap the picture, the price, the stock text or the news. The panel offers only what fits. You can try it: tapping, drawing a box and Add work.</p>
+<div class="app"><div class="bar"><b>Choose what to watch</b><span class="u">shop.example/lamps/vega</span><button class="btn" id="draw">Draw a box</button></div>
+<div class="two"><div class="stage live" id="A"></div><div class="panel" id="pa"></div></div></div>
+
+<h2>A on a folded phone</h2>
+<p class="sub">The page fills the screen, and the same questions come up from the bottom.</p>
+<div class="phones">
+<figure><figcaption>A picture was tapped</figcaption><div class="app ph"><div class="bar"><b style="flex:1">Choose what to watch</b></div><div class="stage" id="P1"></div>
+<div class="sheet"><div><span class="mut">Picture</span><div class="val">Desk lamp Vega</div></div><div class="q">Tell me when</div><div><label class="op"><input type="radio" name="p1" checked><span>it's a different picture</span></label><label class="op"><input type="radio" name="p1"><span>it looks different</span></label><label class="op"><input type="radio" name="p1"><span>it disappears</span></label></div><div class="row"><span class="btn">Larger</span><span class="btn p">Add</span></div></div></div></figure>
+<figure><figcaption>A box was drawn</figcaption><div class="app ph"><div class="bar"><b style="flex:1">Choose what to watch</b></div><div class="stage" id="P2"></div>
+<div class="sheet"><div><span class="mut">Box on the page</span><div class="val">Tell me when it looks different</div></div><div class="mut">How much has to change?</div><div class="row"><span class="btn" style="padding:8px 4px">A little</span><span class="btn p" style="padding:8px 4px">Clearly</span><span class="btn" style="padding:8px 4px">A lot</span></div><div class="mut">Things that always move, such as adverts, can be left out.</div><div class="row"><span class="btn">Draw again</span><span class="btn p">Add</span></div></div></div></figure>
+</div>
+
+<h2>B. Choose the tool first, then tap</h2>
+<p class="sub">Closest to an image editor. Quick for many parts of the same kind, but you need to know the tools before you start.</p>
+<div class="app"><div class="bar"><b>Choose what to watch</b><span class="u">shop.example/lamps/vega</span><span class="btn p">Done</span></div><div class="tools"><span class="on">Text</span><span>Number</span><span>Picture</span><span>Appears or disappears</span><span>Box</span><span>Leave out</span></div><div class="stage" id="B"></div></div>
+
+<h2>C. The app marks what it found</h2>
+<p class="sub">Numbers on the page match a list you tick. The least work when the app guesses right, crowded when a page has a lot on it.</p>
+<div class="app"><div class="bar"><b>Choose what to watch</b><span class="u">shop.example/lamps/vega</span></div><div class="two"><div class="stage" id="C"></div><div class="panel"><div class="q">Found on the page</div><div>
+<div class="ck"><i class="y"></i><span><b>1. Picture</b><br><span class="mut">a different picture</span></span></div><div class="ck"><i class="y"></i><span><b>2. €49.00</b><br><span class="mut">the price changes</span></span></div><div class="ck"><i></i><span><b>3. Out of stock</b><br><span class="mut">the text changes</span></span></div><div class="ck"><i></i><span><b>4. News, 2 entries</b><br><span class="mut">something new is added</span></span></div></div><span class="btn">Something else</span><span class="btn p">Start watching</span></div></div></div>
+
+<script>
+const lamp='<svg viewBox="0 0 100 105"><path d="M30 92h40" stroke="#444" stroke-width="6" stroke-linecap="round"/><path d="M50 90V62L34 40l18-16" fill="none" stroke="#444" stroke-width="4"/><path d="M46 14l24 20-6 9-28-14z" fill="#c4572e"/><path d="M52 38l-6 24h34L64 43z" fill="#ffe9a8" opacity=".8"/></svg>';
+const page=()=>`<div class="pg"><div class="hd"><span>Lamps</span><span>Chairs</span><span>Contact</span></div><div class="main"><div class="pic" data-k="pic">${lamp}</div><div><h3 data-k="title">Desk lamp Vega</h3><div><span class="pr" data-k="price">€49.00</span></div><div><span class="st" data-k="stock">Out of stock</span></div><div class="buy">Add to basket</div></div></div><div class="news"><div data-k="news"><b>News</b><ul><li>Vega now in green</li><li>Closed on 1 January</li></ul></div></div></div>`;
+for(const id of ['A','P1','P2','B','C'])document.getElementById(id).innerHTML=page();
+const $=(r,k)=>document.querySelector(`#${r} [data-k=${k}]`);
+const lab=(e,t,c='tag')=>e.insertAdjacentHTML('beforeend',`<span class="${c}">${t}</span>`);
+$('P1','pic').classList.add('sel');
+document.querySelector('#P2 .pg').insertAdjacentHTML('beforeend','<div class="box" style="left:10px;top:42px;width:240px;height:158px"></div>');
+$('B','title').classList.add('w1');$('B','stock').classList.add('sel');lab($('B','title'),'Text');lab($('B','stock'),'Text');
+
+['pic','price','stock','news'].forEach((k,i)=>{$('C',k).classList.add('w1');lab($('C',k),i+1,'num')});
+const K={
+pic:['Picture','Desk lamp Vega',[["it's a different picture",'The site shows another image here'],['it looks different','Compares what you can see'],['it disappears']]],
+title:['Text','Desk lamp Vega',[['the text changes'],['it contains a word','<input class="in" placeholder="Sale">'],['it disappears']]],
+price:['Number','€49.00',[['the number changes'],['it falls below','<input class="in" value="45">'],['it rises above','<input class="in">'],['it disappears']]],
+stock:['Text','Out of stock',[['the text changes'],['it contains a word','<input class="in" placeholder="In stock">'],['it no longer contains','<input class="in" value="Out of stock">'],['it disappears']]],
+news:['List','News, 2 entries',[['something new is added'],['anything in it changes'],['a word appears in it','<input class="in" placeholder="Sale">'],['a picture appears in it']]],
+box:['Box on the page','Drawn by you',[['it looks a little different'],['it looks clearly different'],['it looks very different']]]};
+let cur='pic',list=[['price','€49.00','falls below 45']];
+const pa=document.getElementById('pa');
+function show(){
+ document.querySelectorAll('#A [data-k]').forEach(e=>{e.classList.toggle('sel',e.dataset.k===cur);e.classList.toggle('w1',list.some(l=>l[0]===e.dataset.k))});
+ document.querySelector('#A .box')?.remove();
+ if(cur==='box')document.querySelector('#A .pg').insertAdjacentHTML('beforeend','<div class="box" style="left:8%;top:22%;width:60%;height:40%"></div>');
+ const c=K[cur];
+ pa.innerHTML=(c?`<div><span class="mut">${c[0]}</span><div class="val">${c[1]}</div></div><div class="row"><button class="btn">Smaller</button><button class="btn">Larger</button></div><div><div class="q">Tell me when</div>${c[2].map((o,i)=>`<label class="op"><input type="radio" name="a" value="${i}" ${i?'':'checked'}><span>${o[0]}${o[1]?`<small>${o[1]}</small>`:''}</span></label>`).join('')}</div><button class="btn p" id="add">Add</button>`:'<div class="q">Tap on what you want to watch</div>')+
+ `<div><div class="q" style="margin-bottom:6px">Watching ${list.length}</div>${list.map(l=>`<div class="it"><span><b>${l[1]}</b><span class="mut">${l[2]}</span></span></div>`).join('')}</div>`;
+ const add=document.getElementById('add');
+ if(add)add.onclick=()=>{const r=pa.querySelector('input[name=a]:checked'),v=r.closest('.op').querySelector('.in');list=list.filter(l=>l[0]!==cur);list.push([cur,c[0]==='Picture'?'Picture':c[1]==='Drawn by you'?'Box':c[1],c[2][r.value][0]+(v&&v.value?' '+v.value:'')]);cur=null;show()};
+}
+document.getElementById('A').onclick=e=>{const t=e.target.closest('[data-k]');if(t){cur=t.dataset.k;show()}};
+document.getElementById('draw').onclick=()=>{cur='box';show()};
+show();
+</script></body></html>
