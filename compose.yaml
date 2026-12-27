@@ -71,9 +71,10 @@ services:
       DATABASE_URL: postgresql+asyncpg://megoo:${POSTGRES_PASSWORD:?Run make setup first}@db/megoo
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Run make setup first}
       BROWSER_URL: ws://browser:3000/${BROWSER_KEY:?Run make setup first}
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}  # whether FlareSolverr is on
     volumes:
       - pictures:/data/pictures
-    networks: [data, pages]
+    networks: [data, pages, solver]
     depends_on:
       api: {condition: service_healthy}  # it brings the database up to date
       browser: {condition: service_healthy}
@@ -99,6 +100,25 @@ services:
       start_period: 30s
       start_interval: 1s
 
+  # Tries to pass Cloudflare's check. Only there with COMPOSE_PROFILES=cloudflare in .env.
+  flaresolverr:
+    <<: *defaults
+    # What this version's browser says about itself is in backend/app/cloudflare/solver.py.
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    profiles: [cloudflare]
+    init: true
+    mem_limit: 1gb
+    environment:
+      LOG_LEVEL: warning  # below that, it logs every cookie
+      TEST_URL: about:blank  # or it calls Google when it starts
+    # It has no password, so nothing else may be on this network except the checker.
+    networks: [solver]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8191/health')"]
+      interval: 10s
+      start_period: 60s
+      start_interval: 2s
+
   db:
     <<: *defaults
     image: postgres:18-alpine
@@ -123,6 +143,7 @@ networks:
   data:
     internal: true
   pages:
+  solver:
 
 volumes:
   db-data:

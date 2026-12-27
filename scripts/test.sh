@@ -9,13 +9,25 @@ group() { docker compose --progress quiet -p "megoo-test-$1" "${@:2}"; }
 
 run_backend() { group backend -f compose.test.yaml run --rm --build -T backend-tests; }
 run_pages() { group pages -f compose.test.yaml up -d --build --wait browser testsite db && group pages -f compose.test.yaml run --rm --build -T page-tests; }
+# With the real FlareSolverr. Its log must not contain what it was given.
+run_solver() {
+  [ "$(grep -h "image: .*flaresolverr" compose.yaml compose.test.yaml | sort -u | wc -l)" = 1 ] ||
+    { echo "FAILED: compose.yaml and compose.test.yaml have different versions of FlareSolverr"; return 1; }
+  group solver -f compose.test.yaml up -d --build --wait browser testsite db flaresolverr &&
+    group solver -f compose.test.yaml run --rm --build -T --no-deps solver-tests || return 1
+  if group solver -f compose.test.yaml logs flaresolverr | grep -F -e secret- -e demo- -e cf_clearance > /dev/null; then
+    echo "FAILED: a cookie is in FlareSolverr's log"; return 1
+  fi
+}
 run_frontend() { group frontend -f compose.test.yaml run --rm --build -T frontend-tests; }
 run_testsite() { group testsite -f compose.test.yaml run --rm --build -T testsite-tests; }
 run_setup() { scripts/test-setup.sh; }
 
+# No grep -q on logs: it stops reading at the first find, and with pipefail that counts as finding nothing.
+
 # The setup screen sends people to `make logs`, which shows the last 100 lines.
 setup_code_is_easy_to_find() {
-  group e2e "$@" logs --tail 100 api | grep -q "Setup code: " && return
+  group e2e "$@" logs --tail 100 api | grep "Setup code: " > /dev/null && return
   echo "FAILED: the setup code is no longer in the last 100 lines of the log"; return 1
 }
 
@@ -34,18 +46,22 @@ run_e2e_watching() { e2e_tests e2e_watching watching; }
 run_e2e_watches() { e2e_tests e2e_watches watches; }
 run_e2e_changes() { e2e_tests e2e_changes changes; }
 run_e2e_alerts() { e2e_tests e2e_alerts alerts; }
+run_e2e_cloudflare() {
+  export COMPOSE_PROFILES=cloudflare  # as in .env
+  group e2e_cloudflare "${E2E[@]}" up -d --wait flaresolverr && e2e_tests e2e_cloudflare cloudflare
+}
 run_e2e_logins() { e2e_tests e2e_logins logins && logs_have_no_secrets e2e_logins; }
 
 # "correct horse" is also the password of the test site, and "demo-…" are its users and cookies.
 logs_have_no_secrets() {
   group "$1" "${E2E[@]}" logs api checker browser frontend caddy db |
-    grep -qF -e only-for-tests -e "correct horse" -e "correct%20horse" -e demo- || return 0
+    grep -F -e only-for-tests -e "correct horse" -e "correct%20horse" -e demo- > /dev/null || return 0
   echo "FAILED: a password, session or key is in the logs"; return 1
 }
 
 run_e2e() {
   # Only Caddy may be reachable from outside.
-  docker compose --env-file e2e/test.env -f compose.yaml config --format json |
+  docker compose --env-file e2e/test.env -f compose.yaml --profile cloudflare config --format json |
     docker run --rm -i node:24-slim node -e '
       const { services } = JSON.parse(require("fs").readFileSync(0));
       const open = Object.keys(services).filter((name) => services[name].ports?.length);
@@ -54,6 +70,8 @@ run_e2e() {
       const mounted = Object.keys(services).filter((name) => services[name].volumes?.some((v) => v.type === "bind"));
       // A page being watched could reach whatever shares a network with the browser.
       const near = Object.keys(services).filter((name) => "pages" in (services[name].networks ?? {}) && !["browser", "checker"].includes(name));
+      const helpers = Object.keys(services).filter((name) => "solver" in (services[name].networks ?? {}));
+      if (helpers.sort().join() !== "checker,flaresolverr" || Object.keys(services.flaresolverr.networks).join() !== "solver") { console.log("FAILED: within reach of FlareSolverr:", helpers); process.exit(1); }
       if (near.length || Object.keys(services.browser.networks).join() !== "pages") { console.log("FAILED: within reach of the browser:", near); process.exit(1); }
       if (mounted.length) { console.log("FAILED: updates would not reach files mounted into:", mounted); process.exit(1); }' || return 1
   e2e_tests e2e account &&
@@ -65,17 +83,26 @@ run_e2e() {
 
 clean_up() {
   case $1 in
-    e2e*) group "$1" "${E2E[@]}" --profile test down -v ;;
+    e2e*) group "$1" "${E2E[@]}" --profile test --profile cloudflare down -v ;;
     setup) ;;
     *) group "$1" -f compose.test.yaml down -v ;;
   esac
 }
 
-groups=("$@"); [ $# -gt 0 ] || groups=(backend pages frontend testsite setup e2e e2e_watching e2e_watches e2e_changes e2e_alerts e2e_logins)
+groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages frontend testsite setup e2e e2e_watching e2e_watches e2e_changes e2e_alerts e2e_logins e2e_cloudflare)
 logs=$(mktemp -d)
+# Each e2e group needs four networks, and Docker has room for about 30 in all. So two at a time.
+mkfifo "$logs/.slots"; exec 9<> "$logs/.slots"; printf 'xx' >&9
+one_group() {
+  case $1 in e2e*) read -r -n 1 -u 9 ;; esac
+  "run_$1"; local result=$?
+  clean_up "$1" > /dev/null 2>&1
+  case $1 in e2e*) printf 'x' >&9 ;; esac
+  return $result
+}
 pids=()
 for name in "${groups[@]}"; do
-  ("run_$name"; result=$?; clean_up "$name" > /dev/null 2>&1; exit $result) > "$logs/$name" 2>&1 &
+  one_group "$name" > "$logs/$name" 2>&1 &
   pids+=($!)
 done
 

@@ -140,6 +140,7 @@ class WatchOut(BaseModel):
     push: bool | None
     telegram: bool | None
     login: LoginName | None
+    by_flaresolverr: bool  # the site only shows the page to its browser
     areas: list[AreaOut]
     last_checked_at: datetime | None
     next_check_at: datetime | None

@@ -50,6 +50,7 @@ services:
     build: {context: testsite, target: production}
     networks:
       pages: {aliases: [accounts.testsite]}  # for a frame that comes from somewhere else
+      solver: {aliases: [accounts.testsite]}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/control/state')"]
       interval: 1s
@@ -70,5 +71,26 @@ services:
       browser: {condition: service_healthy}
       testsite: {condition: service_healthy}
 
+  flaresolverr:
+    # The same as in compose.yaml, which run_solver in scripts/test.sh checks.
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3gb
+    environment: {LOG_LEVEL: warning, TEST_URL: "about:blank"}
+    networks: [solver]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8191/health')"]
+      interval: 1s
+      retries: 90
+
+  # With the real FlareSolverr
+  solver-tests:
+    extends: page-tests
+    command: pytest -q -n 3 tests/solver
+    networks: [default, pages, solver]
+
 networks:
   pages:
+  solver:

@@ -1,13 +1,16 @@
 from collections.abc import Sequence
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.changes.schemas import LastChange
 from app.changes.service import latest
 from app.checks.problems import ProblemOut
+from app.cloudflare.models import Clearance
 from app.db import Db
 from app.watches import service
 from app.watches.models import Watch
@@ -23,6 +26,7 @@ async def _out(request: Request, db: AsyncSession, watches: Sequence[Watch]) -> 
     jobs = await service.jobs(db, watches)
     changes = await latest(db, [watch.id for watch in watches])
     logins = await service.logins(db, watches)
+    solved = set(await db.scalars(select(Clearance.host).where(Clearance.way == "page")))
     result = []
     for watch in watches:
         job, last = jobs.get(watch.id), changes.get(watch.id)
@@ -40,6 +44,7 @@ async def _out(request: Request, db: AsyncSession, watches: Sequence[Watch]) -> 
                 after=last.after,
             ),
             "login": login,
+            "by_flaresolverr": urlsplit(watch.url).netloc in solved,
             "problem": (
                 watch.problem
                 and not waits

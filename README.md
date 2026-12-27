@@ -2,7 +2,7 @@
 
 Watches web pages for you, including pages behind a login, and tells you when something you care about changes. It's installed on your own computer or server, for one person.
 
-> **Being built.** It watches public pages, shows every change with the text and a picture from before and after, and alerts you on your phone or in Telegram. It can also watch pages behind a login. Passing Cloudflare and filtering with AI come next. See the [plan](docs/PRD.md).
+> **Being built.** It watches public pages, shows every change with the text and a picture from before and after, and alerts you on your phone or in Telegram. It can also watch pages behind a login. For sites behind Cloudflare it can ask FlareSolverr for help, which hasn't been tried on real sites yet. Filtering with AI comes next. See the [plan](docs/PRD.md).
 
 ## Install
 
@@ -32,6 +32,19 @@ Changes appear on the home screen by themselves.
 3. Choose this login when you add a watch.
 
 Your session is stored encrypted, and renewed with every check. When the site ends it, the watches wait and you get one alert, with a link to sign in again. With **Sign in for me**, the app tries that once by itself. It can't enter codes, and passkeys don't work.
+
+## Watch sites behind Cloudflare
+
+Some sites let nobody in until a check by Cloudflare has passed. The app can ask [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) for help. It's off by default, because it downloads 1 GB and needs up to 600 MB more memory while it's working.
+
+To turn it on, set `COMPOSE_PROFILES=cloudflare` in `.env` and run `make up`. Empty it to turn it off again. **Settings** shows whether it's running.
+
+> **Not tried with real sites yet.** It works on our own test site, which only pretends to be Cloudflare.
+
+- It won't work everywhere. Where it doesn't, the watch says **Blocked by Cloudflare**, and the app asks that site less and less often.
+- A server in a data centre is refused more often than a computer at home.
+- It works together with logins that only need cookies. Sometimes you can pass the check yourself while you sign in; the app then keeps that for its watches.
+- The app doesn't solve captchas, use other people's addresses, or hide that it's a program.
 
 ## Get alerts
 
@@ -77,5 +90,4 @@ Keep a copy of `ENCRYPTION_KEY` from `.env` somewhere safe.
 | `e2e/` | Tests of the whole app in a real browser |
 | `browser/` | The browser that opens the pages, kept away from everything else |
 | `testsite/` | A pretend website with sign-ins, for tests |
-| `spikes/` | Throwaway experiments |
 | `docs/` | Requirements, designs, plans and findings |

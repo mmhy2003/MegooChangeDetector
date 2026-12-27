@@ -16,13 +16,14 @@ from playwright.async_api import Error as PlaywrightError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.clock import Clock
+from app.cloudflare.ways import Doors, MoreTime, more_of
 from app.logins import service
 from app.logins.service import Credentials
 from app.logins.sessions import Session, SessionTooLarge, capture, new_page, open_context
 from app.logins.signed_in import Verdict, check
 from app.logins.visits import Access
 from app.pages.browser import Chrome
-from app.pages.loading import LIMIT, PageError, explain_error, go
+from app.pages.loading import PageError, explain_error
 from app.vault import VaultError
 
 log = logging.getLogger("checker")
@@ -71,17 +72,19 @@ class DidNotWork(Exception):
         self.message = REASONS[reason]
 
 
-async def sign_in(browser: Browser, login: Access, credentials: Credentials) -> tuple[Session, str]:
+async def sign_in(
+    browser: Browser, login: Access, credentials: Credentials, doors: Doors
+) -> tuple[Session, str]:
     """Gives back the session, and where the password was typed.
 
     Raises DidNotWork, or PageError if the site has a problem and nothing was typed yet.
     """
     context, typed = None, False
     try:
-        async with asyncio.timeout(LONGEST):
+        async with asyncio.timeout(LONGEST) as time_left:
             context = await open_context(browser, None)
             page = await new_page(context, None)
-            await _open_form(page, login.sign_in_url)
+            await _open_form(page, login.sign_in_url, doors, more_of(time_left))
             password = await _password_field(page, 0)
             if password is None:
                 name = await _find(page, NAME_ALONE)
@@ -124,10 +127,10 @@ async def sign_in(browser: Browser, login: Access, credentials: Credentials) -> 
                 await context.close()
 
 
-async def _open_form(page: Page, url: str) -> None:
+async def _open_form(page: Page, url: str, doors: Doors, more_time: MoreTime) -> None:
     """Waits until there's something to fill in."""
     try:
-        await go(page, url, LIMIT)
+        await doors.open_in(page, url, more_time=more_time)
     except PageError as error:
         if error.detail != "401":  # some sites show their form with that
             raise
@@ -187,7 +190,10 @@ async def _wait_for_answer(page: Page) -> None:
 class Automatic:
     """Uses it when a visit finds that the session has ended."""
 
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], chrome: Chrome, clock: Clock):
+    def __init__(
+        self, sessions: async_sessionmaker[AsyncSession], chrome: Chrome, clock: Clock, doors: Doors
+    ):
+        self._doors = doors
         self._sessions = sessions
         self._chrome = chrome
         self._clock = clock
@@ -211,7 +217,7 @@ class Automatic:
         try:
             if login.marks is None:
                 return False
-            session, _ = await sign_in(await self._chrome.browser(), login, credentials)
+            session, _ = await sign_in(await self._chrome.browser(), login, credentials, self._doors)
             async with self._sessions.begin() as db:
                 await service.signed_in(db, login.id, session, None, None, self._clock())
         except PageError:

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -69,4 +69,14 @@ test("typing goes to the site, and Escape gets out", async () => {
   ]);
   await userEvent.keyboard("{Escape}");
   expect(screen.getByRole("button", { name: /^The site/ })).toHaveFocus();
+});
+
+test("a tap lands on what the user sees, also while the picture is stretched", async () => {
+  // The area has just grown from 400 to 500 px, and the picture is still the one from before.
+  const site = screen.getByRole("button", { name: /^The site/ });
+  const image = site.querySelector("img")!;
+  Object.defineProperties(image, { naturalWidth: { value: 560 }, naturalHeight: { value: 800 } }); // twice the pixels
+  site.getBoundingClientRect = () => ({ left: 10, top: 100, width: 280, height: 500 }) as DOMRect;
+  fireEvent.click(site, { clientX: 150, clientY: 350, detail: 1 });
+  expect(Socket.last.sent).toContainEqual({ t: "tap", x: 140, y: 200 });
 });

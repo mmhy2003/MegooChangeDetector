@@ -2,10 +2,13 @@ import asyncio
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 
 from playwright.async_api import Browser, Page, Response, Route
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
+
+from app.pages.identity import Identity, new_context, new_tab
 
 LIMIT = 45  # seconds
 WIDTH, HEIGHT = 1280, 800
@@ -21,23 +24,61 @@ class PageError(Exception):
         self.detail = detail
 
 
-@asynccontextmanager
-async def open_page(browser: Browser, url: str, quickly: bool, limit: float = LIMIT) -> AsyncIterator[Page]:
-    """Opens a page as a new visitor. `quickly` loads only its HTML, and runs no scripts."""
-    from app.pages.browser import identity
+@dataclass(frozen=True)
+class Pass:
+    """What gets us through Cloudflare's check, see cloudflare/ways.py."""
 
+    identity: Identity | None  # the clearance only works together with it. None: our own
+    cookies: list[dict]
+    html: str | None = None  # the page itself, if the site only gives it to FlareSolverr's browser
+    address: str | None = None  # where that ended
+    # Of the site itself. It may have renewed the session while FlareSolverr was there.
+    fresh: list[dict] = field(default_factory=list)
+
+    def __repr__(self) -> str:
+        return "Pass(…)"
+
+    async def use(self, page: Page, url: str) -> str:
+        """Prepares the page, and gives back which address to open."""
+        await page.context.add_cookies(self.cookies)
+        if self.html is None:
+            return url
+        # Our browser has scripts switched off, and would show what is meant for browsers without them.
+        html = re.sub(r"<noscript\b.*?</noscript>", "", self.html, flags=re.DOTALL | re.IGNORECASE)
+
+        async def give(route: Route) -> None:
+            request = route.request
+            if request.is_navigation_request() and request.frame.parent_frame is None:
+                # Every time: a check that misses something loads the page once more.
+                await route.fulfill(content_type="text/html; charset=utf-8", body=html)
+            else:
+                await route.fallback()  # styles, pictures and frames
+
+        await page.route("**/*", give)
+        return self.address or url
+
+
+@asynccontextmanager
+async def open_page(
+    browser: Browser, url: str, quickly: bool, limit: float = LIMIT, with_: Pass | None = None
+) -> AsyncIterator[Page]:
+    """Opens a page as a new visitor. `quickly` loads only its HTML, and runs no scripts."""
     context = None
     try:
-        context = await browser.new_context(
-            user_agent=identity(browser),
+        context = await new_context(
+            browser,
+            with_.identity if with_ else None,
             viewport={"width": WIDTH, "height": HEIGHT},
-            java_script_enabled=not quickly,
+            # FlareSolverr's page has been through its scripts already.
+            java_script_enabled=not quickly and not (with_ and with_.html),
             accept_downloads=False,
             service_workers="block",
         )
-        page = await context.new_page()
+        page = await new_tab(context)
         if quickly:
             await context.route("**/*", _only_the_page)
+        if with_:
+            url = await with_.use(page, url)
         await go(page, url, limit, quickly)
         yield page
     except PlaywrightError as error:
@@ -71,7 +112,13 @@ async def go(page: Page, url: str, limit: float, quickly: bool = False) -> None:
             answers.append(response)
 
     page.on("response", keep)
-    response = await page.goto(url, wait_until="domcontentloaded", timeout=limit * 1000)
+    try:
+        response = await page.goto(url, wait_until="domcontentloaded", timeout=limit * 1000)
+    except PlaywrightError as error:
+        # An error without a page, for which the browser shows one of its own.
+        if "ERR_HTTP_RESPONSE_CODE_FAILURE" not in error.message or not answers:
+            raise
+        response = answers[-1]
     if response is None:
         raise PageError("no_answer")
     problem = _problem(response)

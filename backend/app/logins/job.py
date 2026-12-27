@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.checks.problems import explain
 from app.clock import Clock
+from app.cloudflare.ways import Doors, make_doors
 from app.jobs import queue
 from app.jobs.models import Job
 from app.logins import service
@@ -38,7 +39,9 @@ class SignIns:
         api_address: str,
         idle: float = IDLE,
         look_every: float = 5,
+        doors: Doors | None = None,
     ):
+        self._doors = doors or make_doors(sessions, clock)
         self._sessions = sessions
         self._chrome = chrome
         self._clock = clock
@@ -90,7 +93,14 @@ class SignIns:
                 await send({"t": "closed", "code": "no_browser", "message": message})
                 return
             self.open = LoginBrowser(
-                chrome, login.sign_in_url, login.test_url, _old_session(login), send, save, self._idle
+                chrome,
+                login.sign_in_url,
+                login.test_url,
+                _old_session(login),
+                send,
+                save,
+                self._doors,
+                self._idle,
             )
             try:
                 reading = asyncio.create_task(self._read(socket, self.open))
@@ -131,7 +141,14 @@ def _old_session(login) -> Session | None:
 class Tries:
     """Does jobs of the kind "try_sign_in": the first time that the app signs in for the user."""
 
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], chrome: Chrome, clock: Clock):
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        chrome: Chrome,
+        clock: Clock,
+        doors: Doors | None = None,
+    ):
+        self._doors = doors or make_doors(sessions, clock)
         self._sessions = sessions
         self._chrome = chrome
         self._clock = clock
@@ -147,7 +164,7 @@ class Tries:
                 raise DidNotWork("stopped")  # it may have typed the password already
             if login.marks is None:
                 raise DidNotWork("sign_in_first")  # ENCRYPTION_KEY has changed
-            session, origin = await sign_in(await self._chrome.browser(), login, credentials)
+            session, origin = await sign_in(await self._chrome.browser(), login, credentials, self._doors)
         except DidNotWork as error:
             message = error.message
         except PageError as error:

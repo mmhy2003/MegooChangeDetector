@@ -40,6 +40,14 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
                 </Link>
               </Button>
             ))}
+            {watch.problem.code === "cloudflare_blocked" && watch.login && (
+              <>
+                <p className="mb-2 text-sm">Passing the check yourself while signing in can help.</p>
+                <SignInLink login={watch.login.id} back={`/watches/${watch.id}`}>
+                  Sign in again
+                </SignInLink>
+              </>
+            )}
           </ProblemPanel>
         )}
 
@@ -62,6 +70,7 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
           {watch.shortened && <p>Only the first 200,000 characters are compared.</p>}
           <p>{checkedText(watch, timezone)}</p>
           <p>Checks {everyText(watch)}.</p>
+          {watch.by_flaresolverr && <p>Read with FlareSolverr.</p>}
           {watch.login && (
             <p className="wrap-anywhere">
               Signs in with{" "}

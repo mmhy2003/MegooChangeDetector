@@ -19,6 +19,7 @@ type Message =
   | ({ t: "question" } & Question)
   | { t: "problem"; title: string; advice: string }
   | { t: "saving" }
+  | { t: "passing"; busy: boolean } // Cloudflare's check
   | { t: "saved"; watches: number }
   | { t: "not_saved" | "closed"; code: string; message: string };
 
@@ -46,6 +47,7 @@ export function useLoginBrowser(login: string, { onFocus }: Listeners) {
   const [question, setQuestion] = useState<Question>();
   const [notice, setNotice] = useState<string>();
   const [slow, setSlow] = useState(false);
+  const [passing, setPassing] = useState(false);
   const [attempt, setAttempt] = useState({ number: 0, instead: false });
 
   const send = useCallback((message: object) => {
@@ -64,6 +66,7 @@ export function useLoginBrowser(login: string, { onFocus }: Listeners) {
       else if (message.t === "options") setOptions(message.options);
       else if (message.t === "question") setQuestion(message);
       else if (message.t === "problem") setNotice(`${message.title}. ${message.advice}`);
+      else if (message.t === "passing") setPassing(message.busy);
       else if (message.t === "saving") setPhase({ name: "saving" });
       else if (message.t === "saved") end({ name: "saved", watches: message.watches });
       else if (message.t === "closed") end({ name: "ended", message: message.message });
@@ -155,6 +158,7 @@ export function useLoginBrowser(login: string, { onFocus }: Listeners) {
     question,
     notice,
     slow, // it takes longer than usual
+    passing, // Cloudflare's check
     send,
     resize: useCallback(
       (w: number, h: number) => {
@@ -189,6 +193,7 @@ export function useLoginBrowser(login: string, { onFocus }: Listeners) {
       setPhase({ name: "opening" });
       setNotice(undefined);
       setSlow(false);
+      setPassing(false);
       setAttempt(({ number }) => ({ number: number + 1, instead }));
     },
     close: useCallback(() => {

@@ -98,7 +98,7 @@ The login browser must handle pop-up windows, dropdowns and the on-screen keyboa
 - Each check opens with the login's latest session and saves the updated session afterwards, so renewed cookies are kept.
 - Nothing from a check counts until the app is sure that it was signed in: no change, no first text, no renewed session. When something is new or the site has renewed the session, the app looks at the test page to make sure. A signed-out page must never overwrite a good session **(proposed)**.
 - Checks that share a login run one at a time, so two checks can't overwrite each other's renewed cookies **(proposed)**.
-- Some sites end a session when the browser identity changes, and Cloudflare clearance only works with FlareSolverr's. For now the app's browser uses its own identity, because FlareSolverr's would claim a much older version on every site. Milestone 6 decides whether it takes over FlareSolverr's; some sites may then ask to sign in again **(proposed)**.
+- Some sites end a session when the browser identity changes, and Cloudflare clearance only works with FlareSolverr's. So the app's browser uses its own identity everywhere, and FlareSolverr's only on sites where its clearance is needed. Some of those may ask to sign in again **(proposed)**.
 
 **Noticing that a session has expired**
 
@@ -171,25 +171,25 @@ Schedule, tags, alert channels and AI options sit in a closed "More options" sec
 
 ### 4.5 Cloudflare
 
-FlareSolverr runs as its own container. It is used only when a check meets a Cloudflare challenge. It must not be reachable from outside the server.
+FlareSolverr runs as its own container. It is off until the user turns it on in `.env`, because it needs a download of 1 GB and up to 600 MB of memory **(proposed)**. It is used only when a check meets a Cloudflare challenge. It must not be reachable from outside the server.
 
 **How it works**
 
 1. The app recognises the challenge page.
 2. It asks FlareSolverr to open the address. FlareSolverr returns the page, the cookies and the browser identity it used.
 3. The app adds those cookies to its own browser, uses the same browser identity and the same outgoing internet address, and loads the page with the login's session.
-4. It keeps the clearance for that site and reuses it until Cloudflare challenges it again.
+4. It keeps the clearance for that site and reuses it until Cloudflare challenges it again. A site that never lets the app in is asked less and less often, at most once a day in the end **(proposed)**.
 
 **This is the biggest technical risk in the project.** FlareSolverr's documentation says its cookies work elsewhere if the browser identity matches. Cloudflare's documentation says clearance is tied to the device it was issued to, to prevent reuse across machines. Some sites will probably refuse step 3. FlareSolverr also accepts only cookies, so it can't carry a session kept in other browser storage.
 
 If step 3 is refused, the app tries these in order **(proposed)**:
 
-1. Let FlareSolverr load the page itself, passing the login's cookies if there are any, and use the page it returns.
+1. Let FlareSolverr load the page itself, passing the login's cookies if there are any, and use the page it returns. It is shown in the app's own browser with scripts off, so that areas and pictures work as always. A session that needs more than cookies doesn't work this way.
 2. Report **Blocked by Cloudflare** and say why. If the watch has a login, the app offers to open the login browser, where the user can pass the challenge while signing in.
 
-For a page without a login, "blocked" is the end of the road in version 1. The app doesn't offer to pass the challenge by hand, because that clearance may not last and the user could be asked again and again **(proposed)**.
+For a page without a login, "blocked" is the end of the road in version 1. The app doesn't offer to pass the challenge by hand, because that clearance may not last and the user could be asked again and again **(proposed)**. When the user passes one anyway while signing in, the app keeps it for its watches.
 
-Results also depend on where the app runs, because sites are often stricter with data-centre addresses than home ones. Milestone 1 tests all of this against real sites before anything depends on it. The app never promises that a site will work.
+Results also depend on where the app runs, because sites are often stricter with data-centre addresses than home ones. This hasn't been tested with real sites yet, and the README says so. The app never promises that a site will work.
 
 ### 4.6 AI
 
@@ -353,7 +353,7 @@ checker (same code as api) ─┬─→ db
 | `api` | FastAPI: accounts, data, live updates. Passes the login browser's pictures and touches on |
 | `checker` | Schedule, checks, AI, alerts, login browser |
 | `browser` | Chromium for checks and the login browser |
-| `flaresolverr` | Cloudflare challenges |
+| `flaresolverr` | Cloudflare challenges, if it's turned on |
 | `db` | PostgreSQL, with Alembic migrations |
 
 ### Requirements
@@ -367,8 +367,8 @@ checker (same code as api) ─┬─→ db
 
 - **One domain.** Caddy sends `/api/*`, including live connections, to FastAPI and everything else to Next.js. The address is a setting. Caddy can also serve plain http, for home networks or behind another proxy **(proposed)**.
 - **Jobs in PostgreSQL.** A job whose checker stops is picked up again. Two checkers must never run the same job, so that more can be added later.
-- **Browser limits.** Two pages at a time by default, with a memory limit and a time limit per check **(proposed)**. A crashed browser restarts by itself.
-- **Matching versions.** Playwright needs the same major and minor version in the browser container and the Python code. Pin both together, and choose the release whose Chromium version is closest to FlareSolverr's **(proposed)**.
+- **Browser limits.** Two pages at a time by default, with a memory limit and a time limit per check. A check that waits for FlareSolverr lets another one go first **(proposed)**. A crashed browser restarts by itself.
+- **Matching versions.** Playwright needs the same major and minor version in the browser container and the Python code. Pin both together. FlareSolverr's version is pinned as well, and a test makes sure that the app claims the same as its browser says **(proposed)**.
 - **Only the checker talks to the browser.** The API isn't on the browser's network, where the pages being watched could reach it. The checker connects to the API, never the other way round.
 - **Login browser.** It shows a live picture of the page and passes input back. It is not a remote desktop (VNC) view, which would be unusable at 280 px.
 
@@ -423,7 +423,7 @@ Checked by hand before release:
 
 ### What milestone 1 must show **(proposed)**
 
-**Outcome:** the tests on our own test site passed. The product owner chose to skip the real phone and real sites, also at the start of milestone 5. So the rows about sessions and the login browser are still open, and those about Cloudflare are checked at the start of milestone 6. See the findings of [milestone 1](findings/milestone-1.md) and [milestone 5](findings/milestone-5.md).
+**Outcome:** the tests on our own test site passed. The product owner chose to skip the real phone and real sites, also at the start of milestones 5 and 6. So the rows about sessions, the login browser and Cloudflare are all still open. See the findings of [milestone 1](findings/milestone-1.md), [milestone 5](findings/milestone-5.md) and [milestone 6](findings/milestone-6.md).
 
 Before those checks, the product owner names two or three real sites, ideally one with a login and one behind Cloudflare. **These haven't been chosen yet.** Tests run from a home address and from a rented server where possible.
 

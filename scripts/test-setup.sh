@@ -30,5 +30,5 @@ printf 'SITE_ADDRESS=example.com\nPOSTGRES_PASSWORD=mine\nSECRET_KEY=' > .env  #
 [ "$(value ENCRYPTION_KEY | wc -c)" -gt 32 ] || fail "it didn't add a secret that's new in this version"
 [ "$(ls -A | wc -l)" = 3 ] || fail "it left files behind: $(ls -A | xargs)"
 
-"$repo/scripts/setup.sh" "$folder" | grep -qF "$(value SECRET_KEY)" && fail "it prints secrets"
+"$repo/scripts/setup.sh" "$folder" | grep -F "$(value SECRET_KEY)" > /dev/null && fail "it prints secrets"
 echo "setup.sh: all checks passed"

@@ -1,5 +1,6 @@
 """HTML for each page of the test site."""
 
+import json
 from html import escape
 
 from testsite.store import Order
@@ -145,15 +146,16 @@ def token_orders(kind: str) -> str:
 </script>""")
 
 
-def challenge() -> str:
-    """Passes itself after a second, unless the browser says it is automated."""
-    return _page("Just a moment...", """<p>Checking your browser</p>
+def gate(name: str) -> str:
+    """The title is how FlareSolverr recognises it."""
+    return _page("Just a moment...", f"""<p>Checking your browser</p>
+<button onclick="fetch('/gate/{escape(name)}/solve?by_hand', {{method: 'POST'}}).then(() => location.reload())">I'm a person</button>
 <script>
-setTimeout(async () => {
+setTimeout(async () => {{
   if (navigator.webdriver) return;
-  await fetch('/challenge/solve', {method: 'POST'});
+  await fetch('/gate/{escape(name)}/solve', {{method: 'POST'}});
   location.reload();
-}, 1000);
+}}, 1000);
 </script>""")
 
 
@@ -217,3 +219,24 @@ def frame_form() -> str:
 <label for="region">Region</label><select id="region" name="region">
 <option value="">Choose a region</option><option value="eu">Europe</option></select>
 {_CREDENTIAL_FIELDS}</form>""")
+
+
+def whoami(headers: dict, with_frame: bool) -> str:
+    # One from here, and one from another site, which browsers may keep in a process of its own.
+    frames = "/whoami?inside=frame", "https://accounts.testsite:8443/whoami?inside=frame"
+    frame = "".join(f'<iframe src="{address}"></iframe>' for address in frames) if with_frame else ""
+    return _page("Who am I", f"""<pre id="headers">{escape(json.dumps(headers))}</pre>
+<pre id="script"></pre><pre id="worker"></pre>{frame}
+<button onclick="window.open('/whoami?inside=popup')">Open</button>
+<script>
+const say = async () => JSON.stringify({{
+  agent: navigator.userAgent,
+  brands: navigator.userAgentData?.brands.map(({{brand, version}}) => [brand, version]),
+  more: await navigator.userAgentData?.getHighEntropyValues(['architecture', 'bitness', 'formFactors',
+    'fullVersionList', 'model', 'platformVersion', 'uaFullVersion', 'wow64']).then(({{brands, ...more}}) => more),
+}});
+say().then((said) => {{ document.getElementById('script').textContent = said; }});
+const code = `const say = ${{say}}; say().then((said) => postMessage(said))`;
+const worker = new Worker(URL.createObjectURL(new Blob([code])));
+worker.onmessage = ({{data}}) => {{ document.getElementById('worker').textContent = data; }};
+</script>""")

@@ -26,6 +26,7 @@ export type Watch = {
   active_days: number[];
   loading: Loading;
   login: LoginName | null;
+  by_flaresolverr: boolean; // the site only shows the page to its browser
   areas: Area[];
   last_checked_at: string | null;
   next_check_at: string | null;
@@ -114,3 +115,6 @@ export type Login = LoginName & {
   username: string | null;
   watches: { id: string; name: string }[];
 };
+
+/** Of FlareSolverr, which tries to pass Cloudflare's check. */
+export type CloudflareState = { state: "off" | "ready" | "not_answering" };

@@ -11,9 +11,12 @@ from playwright.async_api import Browser, BrowserContext, Dialog, ElementHandle,
 from playwright.async_api import Error as PlaywrightError
 
 from app.checks.problems import explain
-from app.logins.sessions import Session, SessionTooLarge, capture, new_page, open_context
+from app.cloudflare.solver import cookies_for
+from app.cloudflare.ways import Doors
+from app.logins.sessions import EMPTY, Session, SessionTooLarge, capture, new_page, open_context, with_cookies
 from app.logins.signed_in import Marks, Seen, compare, lines_of, look
-from app.pages.loading import PageError, explain_error
+from app.pages.identity import has_taken_over, new_tab
+from app.pages.loading import LIMIT, PageError, Pass, explain_error, open_page
 
 log = logging.getLogger("checker")
 
@@ -81,6 +84,7 @@ class LoginBrowser:
         session: Session | None,
         send: Callable[[dict | bytes], Awaitable[None]],
         save: Callable[[Result], Awaitable[int]],
+        doors: Doors,
         idle: float = IDLE,
     ):
         self._browser = browser
@@ -89,6 +93,7 @@ class LoginBrowser:
         self._session = session
         self._send = send
         self._store = save
+        self._doors = doors
         self._idle = idle
         self.over = asyncio.Event()
         self._context: BrowserContext | None = None
@@ -214,6 +219,8 @@ class LoginBrowser:
     async def _find_test_page(self, page: Page) -> Result:
         """Makes sure that the session works in a new browser, and learns what its test page looks like."""
         session, live = await capture(self._context, self._session), await lines_of(page)
+        if not has_taken_over(self._context):
+            await self._doors.passed_by_hand(page.url, await self._context.cookies(page.url))
         reason = None
         for url in dict.fromkeys(filter(None, (self._test_url, page.url))):
             is_live = url == page.url
@@ -235,7 +242,21 @@ class LoginBrowser:
         raise reason
 
     async def _visit(self, url: str, session: Session | None) -> tuple[Seen, Session]:
-        context = await open_context(self._browser, session)
+        cookies = session.storage_state["cookies"] if session else []
+
+        async def enter(with_: Pass | None) -> tuple[Seen, Session]:
+            return await self._look(url, session, with_)
+
+        return await self._doors.through(url, enter, cookies=lambda: cookies_for(cookies, url))
+
+    async def _look(self, url: str, session: Session | None, with_: Pass | None) -> tuple[Seen, Session]:
+        if with_ and with_.html is not None:
+            async with open_page(self._browser, url, False, LIMIT, with_) as page:
+                seen = Seen(200, page.url, await lines_of(page))
+            return seen, with_cookies(session or EMPTY, with_.fresh)
+        if session and with_:
+            session = with_cookies(session, with_.fresh)
+        context = await open_context(self._browser, session, with_=with_)
         try:
             page = await new_page(context, session)
             seen = await look(page, url)
@@ -266,7 +287,7 @@ class LoginBrowser:
     async def _open(self, width: int, height: int) -> None:
         self._size = (width, height)
         self._context = await open_context(
-            self._browser, self._session, width=width, height=height, scale=SCALE
+            self._browser, self._session, width=width, height=height, scale=SCALE, popups=True
         )
         self._context.set_default_timeout(10_000)
         page = await new_page(self._context, self._session)
@@ -276,12 +297,30 @@ class LoginBrowser:
         self._start(self._go(page))
 
     async def _go(self, page: Page) -> None:
+        passing = False
+
+        def asks_cloudflare(_: float) -> None:
+            nonlocal passing
+            passing = True
+            self._start(self._send({"t": "passing", "busy": True}))
+
+        cookies = self._session.storage_state["cookies"] if self._session else []
         try:
-            await page.goto(self._sign_in_url, wait_until="domcontentloaded", timeout=45_000)
-        except PlaywrightError as error:
-            problem = explain_error(error, self._browser)
-            title, advice = explain(problem.code, problem.detail)
-            await self._send({"t": "problem", "title": title, "advice": advice})
+            await self._doors.open_in(
+                page,
+                self._sign_in_url,
+                more_time=asks_cloudflare,
+                cookies=cookies_for(cookies, self._sign_in_url),
+            )
+        except (PageError, PlaywrightError) as error:
+            problem = error if isinstance(error, PageError) else explain_error(error, self._browser)
+            # Otherwise there's something to see: a page of the site, or Cloudflare's, which the user can try.
+            if problem.code in ("no_answer", "too_slow", "not_a_page"):
+                title, advice = explain(problem.code, problem.detail)
+                await self._send({"t": "problem", "title": title, "advice": advice})
+        finally:
+            if passing:
+                await self._send({"t": "passing", "busy": False})
 
     def _add(self, page: Page) -> None:
         self._pages.append(page)
@@ -306,7 +345,7 @@ class LoginBrowser:
             if self.page:
                 await self._show()
             elif self._context and not self.over.is_set():
-                await self._context.new_page()  # comes back through _page_opened
+                await new_tab(self._context)  # comes back through _page_opened
 
     async def _moved(self, page: Page, frame: Frame) -> None:
         if page is self.page and frame is page.main_frame:

@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 
 const WIDEST = 1280;
 const TALLEST = 800;
+const PIXELS = 2; // of the picture for each of the page, see SCALE in backend/app/logins/browser.py
 const KEYS = ["Enter", "Tab", "Delete", "Home", "End", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 const EMPTY = " "; // so that Backspace has something to delete
 
@@ -77,7 +78,11 @@ export function LoginBrowser({ login, level = 1, onSaved, onClose }: Props) {
 
   function place({ clientX, clientY }: { clientX: number; clientY: number }) {
     const box = picture.current!.getBoundingClientRect();
-    return { x: clientX - box.left, y: clientY - box.top };
+    // Measured in the picture that's shown. For a moment after a change of size, it's stretched.
+    const image = picture.current!.querySelector("img");
+    const across = image?.naturalWidth ? image.naturalWidth / PIXELS / box.width : 1;
+    const down = image?.naturalHeight ? image.naturalHeight / PIXELS / box.height : 1;
+    return { x: Math.round((clientX - box.left) * across), y: Math.round((clientY - box.top) * down) };
   }
 
   function onClick(event: MouseEvent) {
@@ -207,6 +212,7 @@ export function LoginBrowser({ login, level = 1, onSaved, onClose }: Props) {
       <footer className="border-t bg-card px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)]">
         <p role="status" className="pb-2 text-sm empty:hidden">
           {phase.name === "saving" && "Making sure that the session works. This can take a minute…"}
+          {phase.name === "open" && browser.passing && "Passing Cloudflare's check…"}
         </p>
         <div className="flex gap-2">
           <Button variant="outline" className="flex-1 pointer-fine:hidden" disabled={!isOpen} onClick={startTyping}>

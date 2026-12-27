@@ -19,8 +19,12 @@ from app.alerts.setup import make_channels
 from app.checks.clean_up import CleanUp
 from app.checks.run import Checks
 from app.clock import Clock
+from app.cloudflare.solver import make_solver
+from app.cloudflare.state import watch_helper
+from app.cloudflare.ways import make_doors
 from app.config import get_settings
 from app.jobs import queue
+from app.jobs.lane import Lane, Place
 from app.jobs.models import Job
 from app.logins.job import SignIns, Tries
 from app.pages.browser import Chrome
@@ -28,7 +32,8 @@ from app.pages.preview import Previews
 
 log = logging.getLogger("checker")
 
-LANES = {queue.PAGES: 2, queue.ALERTS: 4, queue.SIGN_INS: 1}  # how many at once
+# How many at once, and how many more while they wait for FlareSolverr. It does one page at a time.
+LANES = {queue.PAGES: (2, 2), queue.ALERTS: (4, 0), queue.SIGN_INS: (1, 0)}
 ALIVE = Path("/tmp/alive")  # noqa: S108  (the health check looks at its age)
 
 Work = Callable[[Job], Awaitable[None]]
@@ -61,40 +66,40 @@ class Checker:
     async def run(self) -> None:
         tasks: set[asyncio.Task] = set()
         async with asyncio.TaskGroup() as lanes:
-            for kinds, at_once in LANES.items():
-                lanes.create_task(self._run_lane(kinds, at_once, tasks))
+            for kinds, sizes in LANES.items():
+                lanes.create_task(self._run_lane(kinds, Lane(*sizes), tasks))
         if tasks:
             _, late = await asyncio.wait(tasks, timeout=self._patience)
             for task in late:
                 task.cancel()
             await asyncio.gather(*late, return_exceptions=True)
 
-    async def _run_lane(self, kinds: Collection[str], at_once: int, tasks: set[asyncio.Task]) -> None:
+    async def _run_lane(self, kinds: Collection[str], lane: Lane, tasks: set[asyncio.Task]) -> None:
         """Does jobs of these kinds until it's time to stop. Leaves what's still running in `tasks`."""
-        free = asyncio.Semaphore(at_once)
         while not self._stopping.is_set():
             self._alive.touch()
-            if not await self._wait(free.acquire()):
+            place = await self._wait(lane.enter())
+            if place is None:
                 continue
             job = await self._take(kinds)
             if job is None:
-                free.release()
+                place.leave()
                 await self._wait(asyncio.sleep(self._pause))
                 continue
-            task = asyncio.create_task(self._do(job))
+            task = asyncio.create_task(self._do(job, place))
             tasks.add(task)
             task.add_done_callback(tasks.discard)
-            task.add_done_callback(lambda _: free.release())
+            task.add_done_callback(lambda _, place=place: place.leave())
 
-    async def _wait(self, waiting: Awaitable) -> bool:
-        """Waits for something, but not when it's time to stop, and never for long."""
+    async def _wait[T](self, waiting: Awaitable[T]) -> T | None:
+        """Waits for something, but not when it's time to stop, and never for long. None: it didn't come."""
         task, stop = asyncio.ensure_future(waiting), asyncio.create_task(self._stopping.wait())
         done, _ = await asyncio.wait({task, stop}, timeout=10, return_when=asyncio.FIRST_COMPLETED)
         stop.cancel()
         if task in done:
-            return True
+            return task.result()
         task.cancel()
-        return False
+        return None
 
     async def _take(self, kinds: Collection[str]) -> Job | None:
         try:
@@ -104,7 +109,8 @@ class Checker:
             log.warning("The database isn't answering (%s)", type(error).__name__)
             return None
 
-    async def _do(self, job: Job) -> None:
+    async def _do(self, job: Job, place: Place) -> None:
+        place.take()
         work = asyncio.create_task(self._work[job.kind](job))
         keep = asyncio.create_task(self._keep(job, work))
         try:
@@ -152,27 +158,30 @@ async def main() -> None:
     engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     channels = make_channels(sessions, clock)
+    doors = make_doors(sessions, clock)
     async with Chrome(settings.browser_url) as chrome:
         checker = Checker(
             sessions,
             clock,
             {
-                "check": Checks(sessions, chrome, clock, channels).run,
-                "preview": Previews(sessions, chrome, clock).run,
+                "check": Checks(sessions, chrome, clock, channels, doors).run,
+                "preview": Previews(sessions, chrome, clock, doors).run,
                 "clean_up": CleanUp(sessions, clock).run,
                 "deliver": Deliveries(sessions, channels, clock).run,
-                "try_sign_in": Tries(sessions, chrome, clock).run,
-                "sign_in": SignIns(sessions, chrome, clock, settings.api_address).run,
+                "try_sign_in": Tries(sessions, chrome, clock, doors).run,
+                "sign_in": SignIns(sessions, chrome, clock, settings.api_address, doors=doors).run,
             },
         )
         for name in (signal.SIGTERM, signal.SIGINT):
             asyncio.get_running_loop().add_signal_handler(name, checker.stop)
         await plan_clean_up(sessions, clock)
+        looking = asyncio.create_task(watch_helper(sessions, make_solver()))
         listening = asyncio.create_task(Bot(sessions, clock, channels["telegram"], engine).run())
         log.info("Checking pages")
         await checker.run()
-        listening.cancel()
-        await asyncio.gather(listening, return_exceptions=True)
+        for task in (listening, looking):
+            task.cancel()
+        await asyncio.gather(listening, looking, return_exceptions=True)
     await engine.dispose()
 
 

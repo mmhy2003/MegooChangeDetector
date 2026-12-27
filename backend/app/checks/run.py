@@ -1,5 +1,6 @@
 import asyncio
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from uuid import UUID
 
 from playwright.async_api import Page
@@ -12,6 +13,7 @@ from app.changes.describe import describe
 from app.changes.models import Change, ChangedText
 from app.checks.decide import AreaBefore, Decision, decide
 from app.clock import Clock
+from app.cloudflare.ways import Doors, MoreTime, make_doors, more_of
 from app.events import tell
 from app.jobs import queue
 from app.jobs.models import Job
@@ -20,7 +22,7 @@ from app.logins.automatic import Automatic
 from app.logins.sessions import Session
 from app.logins.visits import Access, SignedOut, access, keep, visit
 from app.pages.browser import Chrome
-from app.pages.loading import PageError, go, open_page
+from app.pages.loading import PageError, go
 from app.pages.reading import Snapshot, Target, read
 from app.pictures import store
 from app.watches.models import Watch
@@ -28,6 +30,7 @@ from app.watches.schedule import Schedule, next_check
 
 LIMIT = 90  # seconds for one check
 LIMIT_WITH_LOGIN = 150  # it may have to make sure that it was signed in, and twice
+HELPER_AGAIN_AFTER = timedelta(minutes=5)
 MOST_TRIES = 3  # before something that goes wrong on our side is shown as a problem
 
 
@@ -72,11 +75,14 @@ class Checks:
         chrome: Chrome,
         clock: Clock,
         channels: Channels | None = None,
+        doors: Doors | None = None,
     ):
         self.sessions = sessions
         self.chrome = chrome
         self.clock = clock
         self.channels = channels or {}
+        self.doors = doors or make_doors(sessions, clock)
+        self.automatic = Automatic(sessions, chrome, clock, self.doors)
 
     async def run(self, job: Job) -> None:
         watch = await self._load(job)
@@ -86,16 +92,16 @@ class Checks:
             if job.tries > MOST_TRIES:
                 raise PageError("browser_stopped")  # nobody ever got to the end of this check
             if watch.login:
-                async with asyncio.timeout(LIMIT_WITH_LOGIN):
-                    outcome = await self._look_with_login(watch)
+                async with asyncio.timeout(LIMIT_WITH_LOGIN) as time:
+                    outcome = await self._look_with_login(watch, more_of(time))
             else:
-                async with asyncio.timeout(LIMIT):
-                    outcome = _Outcome(await self._look(watch))
+                async with asyncio.timeout(LIMIT) as time:
+                    outcome = _Outcome(await self._look(watch, more_of(time)))
         except TimeoutError:
             outcome = _Outcome(problem=PageError("too_slow"))
         except SignedOut:
             try:
-                if await Automatic(self.sessions, self.chrome, self.clock).recover(watch.login):
+                if await self.automatic.recover(watch.login):
                     return  # the watches of this login have new jobs, and so has this one
                 outcome = _Outcome(signed_out=True)
             except PageError as error:
@@ -134,14 +140,14 @@ class Checks:
 
     # Looking at the page
 
-    async def _look(self, watch: _Watch) -> _Result:
+    async def _look(self, watch: _Watch, more_time: MoreTime) -> _Result:
         if watch.quickly is None:
-            result = await self._compare_ways(watch)
+            result = await self._compare_ways(watch, more_time)
         else:
-            result = await self._look_the_usual_way(watch)
+            result = await self._look_the_usual_way(watch, more_time)
 
         if result.decision.look_again:
-            snapshot = await self._visit(watch, quickly=False if watch.automatic else bool(result.quickly))
+            snapshot = await self._visit(watch, False if watch.automatic else bool(result.quickly), more_time)
             decision = decide(watch.areas, snapshot.readings)
             quickly = result.quickly
             if watch.automatic:
@@ -152,28 +158,30 @@ class Checks:
 
         needs_picture = result.decision.changed or not watch.has_picture
         if needs_picture and result.snapshot.picture is None:
-            result = await self._add_picture(watch, result)
+            result = await self._add_picture(watch, result, more_time)
         return result
 
-    async def _look_the_usual_way(self, watch: _Watch) -> _Result:
+    async def _look_the_usual_way(self, watch: _Watch, more_time: MoreTime) -> _Result:
         quickly = bool(watch.quickly)
         try:
-            snapshot = await self._visit(watch, quickly)
+            snapshot = await self._visit(watch, quickly, more_time)
         except PageError as error:
-            if not (quickly and watch.automatic and error.code in ("refused", "cloudflare")):
+            # Only a browser gets through Cloudflare's check, whatever the user has chosen.
+            helps = error.code == "cloudflare" or (watch.automatic and error.code == "refused")
+            if not (quickly and helps):
                 raise
             quickly = False
-            snapshot = await self._visit(watch, quickly)
+            snapshot = await self._visit(watch, quickly, more_time)
         return _Result(snapshot, decide(watch.areas, snapshot.readings), quickly)
 
-    async def _compare_ways(self, watch: _Watch) -> _Result:
+    async def _compare_ways(self, watch: _Watch, more_time: MoreTime) -> _Result:
         """Reads the page both ways, to find out if the quick one is good enough."""
-        snapshot = await self._visit(watch, quickly=False)
+        snapshot = await self._visit(watch, False, more_time)
         decision = decide(watch.areas, snapshot.readings)
         if decision.missing:
             return _Result(snapshot, decision, None)
         try:
-            quick = await self._visit(watch, quickly=True)
+            quick = await self._visit(watch, True, more_time)
             same = [r.text for r in quick.readings] == [r.text for r in snapshot.readings]
         except PageError as error:
             if error.code == "browser_stopped":
@@ -181,10 +189,10 @@ class Checks:
             same = False
         return _Result(snapshot, decision, same)
 
-    async def _add_picture(self, watch: _Watch, result: _Result) -> _Result:
+    async def _add_picture(self, watch: _Watch, result: _Result, more_time: MoreTime) -> _Result:
         """The quick way has no pictures, so the page is opened once more for one."""
         try:
-            snapshot = await self._visit(watch, quickly=False)
+            snapshot = await self._visit(watch, False, more_time)
         except PageError:
             return result  # a change without a picture is better than no change
         # The texts stay the ones that were compared.
@@ -200,7 +208,7 @@ class Checks:
         )
         return replace(result, snapshot=pictured)
 
-    async def _look_with_login(self, watch: _Watch) -> _Outcome:
+    async def _look_with_login(self, watch: _Watch, more_time: MoreTime) -> _Outcome:
         """In one browser window from start to end, because some sites renew the session on every page."""
 
         async def look(page: Page) -> _Result:
@@ -216,13 +224,15 @@ class Checks:
         def matters(result: _Result) -> bool:
             return bool(result.decision.new_texts or result.decision.missing)
 
-        visited = await visit(await self.chrome.browser(), watch.login, watch.url, look, matters)
+        browser = await self.chrome.browser()
+        visited = await visit(browser, watch.login, watch.url, look, matters, self.doors, more_time)
         if isinstance(visited.found, PageError):
             return _Outcome(problem=visited.found, session=visited.session)
         return _Outcome(visited.found, session=visited.session)
 
-    async def _visit(self, watch: _Watch, quickly: bool) -> Snapshot:
-        async with open_page(await self.chrome.browser(), watch.url, quickly) as page:
+    async def _visit(self, watch: _Watch, quickly: bool, more_time: MoreTime) -> Snapshot:
+        browser = await self.chrome.browser()
+        async with self.doors.open(browser, watch.url, quickly=quickly, more_time=more_time) as page:
             known = [area.text for area in watch.areas]
             return await read(page, watch.targets, picture=not quickly, wait=not quickly, known=known)
 
@@ -247,6 +257,8 @@ class Checks:
             account = await get_account(db)
             schedule = Schedule(watch.every_minutes, watch.active_from, watch.active_to, watch.active_days)
             next_time = next_check(now, schedule, account.timezone if account else "UTC")
+            if outcome.problem and outcome.problem.code == "cloudflare_helper":
+                next_time = min(next_time, now + HELPER_AGAIN_AFTER)
             if not await queue.put_back(db, job, next_time):
                 await transaction.rollback()  # another checker has it by now
                 return

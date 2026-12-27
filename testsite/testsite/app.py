@@ -5,16 +5,17 @@ from dataclasses import asdict
 from typing import Annotated, Literal
 
 from fastapi import Cookie, FastAPI, Form, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 
 from testsite import pages
+from testsite.challenge import add_challenge
 from testsite.logins import add_logins
 from testsite.push import add_push
 from testsite.store import Order, Page, Store
 from testsite.telegram import add_telegram
 
-CookieKind = Literal["cookie", "renewing", "tricky", "guarded", "same", "two-step", "codes", "framed"]
+CookieKind = Literal["cookie", "renewing", "tricky", "same", "two-step", "codes", "framed"]
 TokenKind = Literal["local", "indexeddb", "session", "session-renewing"]
 
 
@@ -48,26 +49,8 @@ def create_app() -> FastAPI:
     def store() -> Store:
         return app.state.store
 
-    @app.middleware("http")
-    async def challenge(request: Request, call_next):
-        path = request.url.path
-        behind_challenge = path == "/challenge/orders" or path.startswith("/guarded/")
-        user_agent = request.headers.get("user-agent", "")
-        if behind_challenge and not store().has_clearance(request.cookies.get("cf_clearance"), user_agent):
-            return HTMLResponse(pages.challenge(), 403, {"cf-mitigated": "challenge"})
-        return await call_next(request)
-
-    @app.post("/challenge/solve", status_code=204)
-    def solve_challenge(user_agent: Annotated[str, Header()] = ""):
-        response = Response(status_code=204)
-        response.set_cookie("cf_clearance", store().clear_challenge(user_agent), httponly=True)
-        return response
-
-    @app.get("/challenge/orders", response_class=HTMLResponse)
-    def public_orders():
-        return pages.orders(store().order)
-
     add_logins(app)
+    add_challenge(app)  # last, so that it stands in front of everything
     add_push(app)
     add_telegram(app)
 
@@ -156,9 +139,11 @@ def create_app() -> FastAPI:
 
     # For tests
 
-    @app.get("/whoami")
-    def whoami(request: Request):
-        return {"user-agent": request.headers.get("user-agent")}
+    @app.get("/whoami", response_class=HTMLResponse)
+    def whoami(request: Request, inside: str = ""):
+        """What the visitor says about itself: in its headers, in scripts, in a frame and in a worker."""
+        said = {name: request.headers.get(name) for name in ("user-agent", "sec-ch-ua", "sec-ch-ua-platform")}
+        return pages.whoami(said, with_frame=not inside)
 
     @app.get("/control/state")
     def state():
