@@ -11,8 +11,25 @@ export function watchForErrors(page: Page): string[] {
   return errors;
 }
 
-/** What must be true of every screen, at every size, in light and dark. */
-export async function checkScreen(page: Page) {
+const LARGE_TEXT = "html { font-size: 200% !important }";
+
+/** As if by the browser's settings. A <style> isn't possible, because the app's own rules forbid it. */
+export const restyle = (page: Page, css: string) =>
+  page.evaluate((css) => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    document.adoptedStyleSheets = css ? [sheet] : [];
+  }, css);
+
+/** What must be true of every screen, at every size, in light and dark. With `largeText` also at twice the size. */
+export async function checkScreen(page: Page, { largeText = false } = {}) {
+  if (largeText) {
+    await restyle(page, LARGE_TEXT);
+    await page.waitForTimeout(200);
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect.soft(sideways, "with large text, scrolls sideways by").toBeLessThanOrEqual(0);
+    await restyle(page, "");
+  }
   // Not "networkidle": the app keeps a connection open for news.
   await page.waitForLoadState("load");
   await page.evaluate(() => document.fonts.ready);

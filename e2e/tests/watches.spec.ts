@@ -75,6 +75,98 @@ test("search, filter, open a watch, go back: still filtered", async ({ page }) =
   await expect(page.getByRole("listitem").filter({ hasText: "Paused" })).toHaveCount(6);
 });
 
+const box = (page: Page, name: string) => page.getByRole("checkbox", { name, exact: true });
+const bar = (page: Page) => page.getByRole("region", { name: "Selected watches" });
+
+test.describe("on a folded phone", () => {
+  test.use({ viewport: SIZES["280"], hasTouch: true });
+
+  test("select some, pause them, tag them, delete two", async ({ page }) => {
+    for (const name of ["Order 1", "Order 2", "Order 3", "Passport"]) {
+      const areas = [{ name: "A", selector: "h1" }];
+      await page.request.post("/api/watches", { data: { url: "http://testsite:8000/", name, areas } });
+    }
+    await page.goto("/watches");
+    await page.getByRole("button", { name: "Select" }).tap();
+    for (const name of ["Order 1", "Order 2", "Order 3"]) await box(page, name).tap();
+    await expect(bar(page)).toContainText("3 selected");
+    await bar(page).getByRole("button", { name: "Pause" }).tap();
+    await expect(page.getByRole("status").filter({ hasText: "Paused 3 watches." })).toBeVisible();
+    await expect(item(page, "Order 2")).toContainText("Paused");
+    await expect(item(page, "Passport")).not.toContainText("Paused");
+
+    await bar(page).getByRole("button", { name: "All" }).tap();
+    await bar(page).getByRole("button", { name: "Check" }).tap();
+    await expect(page.getByText("Checking 1 watch. Order 1 is paused. Order 2 is paused. Order 3 is paused.")).toBeVisible();
+
+    await box(page, "Passport").tap(); // and is no longer selected
+    await bar(page).getByRole("button", { name: "Tag" }).tap();
+    await page.getByRole("dialog").getByLabel("Tag").fill("Work");
+    await page.getByRole("dialog").getByRole("button", { name: "Add" }).tap();
+    await expect(page.getByText("Tagged 3 watches with “Work”.")).toBeVisible();
+    const tags = async () => (await (await page.request.get("/api/watches")).json()).map((w: { tags: string[] }) => w.tags);
+    expect(await tags()).toEqual([["Work"], ["Work"], ["Work"], []]);
+
+    await box(page, "Order 3").tap();
+    await bar(page).getByRole("button", { name: "Delete" }).tap();
+    await expect(page.getByRole("dialog")).toContainText("Delete 2 watches and their history?");
+    await page.getByRole("dialog").getByRole("button", { name: "Delete" }).tap();
+    await expect(page.getByText("Deleted 2 watches.")).toBeVisible();
+    await expect(bar(page)).toHaveCount(0);
+    await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(2);
+  });
+});
+
+test("what leaves the list isn't selected any more", async ({ page }) => {
+  await addPaused(page, ["Order 1", "Order 2", "Order 3", "Passport", "Rent", "School"].map((name) => ({ name })));
+  await page.goto("/watches");
+  await page.getByRole("button", { name: "Select" }).click();
+  await bar(page).getByRole("button", { name: "All" }).click();
+  await expect(bar(page)).toContainText("6 selected");
+  await page.getByLabel("Search").fill("order");
+  await expect(bar(page)).toContainText("3 selected");
+  const [first] = await (await page.request.get("/api/watches")).json();
+  await page.request.delete(`/api/watches/${first.id}`); // on another device
+  await expect(bar(page)).toContainText("2 selected");
+  await page.getByLabel("Search").fill("");
+  await expect(page.getByRole("checkbox")).toHaveCount(5);
+  await expect(bar(page)).toContainText("2 selected"); // the others didn't come back selected
+});
+
+test("selecting works by keyboard", async ({ page }) => {
+  await addPaused(page, [{ name: "Order 1" }, { name: "Order 2" }]);
+  await page.goto("/watches");
+  const select = page.getByRole("button", { name: "Select" });
+  await select.press("Enter");
+  await box(page, "Order 1").press("Space");
+  await expect(bar(page)).toContainText("1 selected");
+  await bar(page).getByRole("button", { name: "Tag" }).press("Enter");
+  await expect(page.getByRole("dialog").getByLabel("Tag")).toBeFocused();
+  await page.keyboard.press("Escape"); // only the dialog
+  await expect(bar(page).getByRole("button", { name: "Tag" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toHaveCount(0);
+  await expect(select).toBeFocused();
+});
+
+test("the bar fits everywhere, and covers nothing", async ({ page }) => {
+  await addPaused(page, Array.from({ length: 12 }, (_, i) => ({ name: `Order ${i}` })));
+  await page.goto("/watches");
+  await page.getByRole("button", { name: "Select" }).click();
+  await bar(page).getByRole("button", { name: "All" }).click();
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const size of Object.values(SIZES)) {
+      await page.setViewportSize(size);
+      await checkScreen(page, { largeText: true });
+      await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+      const last = (await page.getByRole("main").getByRole("listitem").last().boundingBox())!;
+      const top = (await bar(page).boundingBox())!.y;
+      expect(last.y + last.height, `${size.width} px`).toBeLessThanOrEqual(top);
+    }
+  }
+});
+
 test("pause, resume, check now and duplicate", async ({ page }) => {
   const site = new WatchedPage();
   await site.shows(order("14 January"));

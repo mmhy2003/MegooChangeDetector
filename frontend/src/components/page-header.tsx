@@ -17,7 +17,7 @@ type Props = {
 export function PageHeader({ title, back, backOnlyOnPhones, level = 1, children }: Props) {
   const Heading = level === 1 ? "h1" : "h2";
   return (
-    <header className="flex items-center gap-2.5 px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-3 sm:px-6 sm:pt-6">
+    <header className="flex flex-wrap items-center gap-x-2.5 px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-3 sm:px-6 sm:pt-6">
       {back ? (
         <Button asChild variant="ghost" size="icon" className={cn("-ml-2.5", backOnlyOnPhones && "sm:hidden")}>
           <Link href={back} aria-label="Back">
@@ -27,7 +27,7 @@ export function PageHeader({ title, back, backOnlyOnPhones, level = 1, children 
       ) : (
         <Logo className="sm:hidden" />
       )}
-      <Heading className="min-w-0 flex-1 text-xl font-bold tracking-tight wrap-anywhere" dir="auto">
+      <Heading className="min-w-0 flex-[1_1_5.5rem] text-xl font-bold tracking-tight wrap-anywhere" dir="auto">
         {title}
       </Heading>
       {children}

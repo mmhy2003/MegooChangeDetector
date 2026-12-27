@@ -2,8 +2,7 @@ import { Eye } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { WatchFilters } from "@/app/(app)/watches/watch-filters";
-import { WatchItem } from "@/app/(app)/watches/watch-item";
+import { WatchList } from "@/app/(app)/watches/watch-list";
 import { AddWatchLink } from "@/components/add-watch";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -51,27 +50,6 @@ export default async function WatchesPage({ searchParams }: PageProps<"/watches"
     );
   }
   return (
-    <>
-      <PageHeader title="Watches">
-        <AddWatchLink />
-      </PageHeader>
-      <div className="grid gap-4 px-4 pb-8 sm:px-6">
-        {(filtered || all.length > FEW) && <WatchFilters tags={tags ?? []} />}
-        {watches?.length ? (
-          <ul className="grid gap-2 lg:grid-cols-2">
-            {watches.map((watch) => (
-              <WatchItem key={watch.id} watch={watch} timezone={timezone} />
-            ))}
-          </ul>
-        ) : (
-          <div className="grid justify-items-center gap-3 py-12 text-center">
-            <p className="text-muted-foreground">No watch fits this.</p>
-            <Button asChild variant="outline">
-              <Link href="/watches">Show all</Link>
-            </Button>
-          </div>
-        )}
-      </div>
-    </>
+    <WatchList watches={watches ?? []} tags={tags ?? []} timezone={timezone} now={new Date().toISOString()} filters={filtered || all.length > FEW} />
   );
 }

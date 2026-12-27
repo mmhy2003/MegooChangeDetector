@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { useId } from "react";
 
 import { MARK } from "@/components/mark";
 import { forHowLong, when } from "@/lib/dates";
@@ -25,26 +26,53 @@ function happening(watch: Watch, timezone: string, now: Date): string {
   return `No change for ${forHowLong(change?.found_at ?? watch.created_at, now)}`;
 }
 
-export function WatchItem({ watch, timezone }: { watch: Watch; timezone: string }) {
-  const now = new Date();
+type Props = {
+  watch: Watch;
+  timezone: string;
+  now: Date; // the server's, so that the browser draws the same
+  /** While watches are being selected, each is a checkbox instead of a link. */
+  selection?: { selected: boolean; onChange: (selected: boolean) => void };
+};
+
+const CARD = "h-full min-w-0 rounded-xl border bg-card px-3 py-2.5 outline-offset-2 hover:bg-accent";
+
+export function WatchItem({ watch, timezone, now, selection }: Props) {
+  const nameId = useId();
   // The area that changed says more than the first one.
   const change = recentChange(watch, now);
   const text = change ? change.after : watch.areas[0].text;
   const isNew = change?.read === false;
+  const content = (
+    <>
+      <span id={nameId} className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
+        {watch.name}
+      </span>
+      <span className="truncate text-base font-semibold" dir="auto">
+        {text === null ? "…" : text === "" ? <span className="text-muted-foreground">Empty now</span> : isNew ? <Mark>{text}</Mark> : text}
+      </span>
+      <span className={cn("line-clamp-2 text-sm wrap-anywhere", watch.problem || waits(watch) ? "font-medium text-attention" : "text-muted-foreground")}>
+        {happening(watch, timezone, now)}
+      </span>
+    </>
+  );
   return (
     <li className="min-w-0">
-      <Link
-        href={`/watches/${watch.id}`}
-        className="grid h-full min-w-0 content-start gap-0.5 rounded-xl border bg-card px-3 py-2.5 outline-offset-2 hover:bg-accent focus-visible:outline-2"
-      >
-        <span className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">{watch.name}</span>
-        <span className="truncate text-base font-semibold" dir="auto">
-        {text === null ? "…" : text === "" ? <span className="text-muted-foreground">Empty</span> : isNew ? <Mark>{text}</Mark> : text}
-        </span>
-        <span className={cn("line-clamp-2 text-sm wrap-anywhere", watch.problem || waits(watch) ? "font-medium text-attention" : "text-muted-foreground")}>
-          {happening(watch, timezone, now)}
-        </span>
-      </Link>
+      {selection ? (
+        <label className={cn(CARD, "flex cursor-pointer gap-3 has-checked:border-primary has-checked:bg-accent has-focus-visible:outline-2")}>
+          <input
+            type="checkbox"
+            aria-labelledby={nameId}
+            checked={selection.selected}
+            onChange={(event) => selection.onChange(event.target.checked)}
+            className="mt-0.5 size-5 shrink-0 accent-primary outline-none"
+          />
+          <span className="grid min-w-0 flex-1 content-start gap-0.5">{content}</span>
+        </label>
+      ) : (
+        <Link href={`/watches/${watch.id}`} className={cn(CARD, "grid content-start gap-0.5 focus-visible:outline-2")}>
+          {content}
+        </Link>
+      )}
     </li>
   );
 }

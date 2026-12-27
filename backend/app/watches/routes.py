@@ -12,9 +12,9 @@ from app.changes.service import latest
 from app.checks.problems import ProblemOut
 from app.cloudflare.models import Clearance
 from app.db import Db
-from app.watches import service
+from app.watches import many, service
 from app.watches.models import Watch
-from app.watches.schemas import WatchChange, WatchIn, WatchOut
+from app.watches.schemas import ManyIn, ManyOut, WatchChange, WatchIn, WatchOut
 
 LONGEST_LISTED = 200  # characters of a text in the list. A whole page can be very long
 
@@ -79,6 +79,11 @@ async def find(
 @router.post("/watches", status_code=201)
 async def create(body: WatchIn, request: Request, db: Db) -> WatchOut:
     return await _one(request, db, await service.create(db, body, request.app.state.clock()))
+
+
+@router.post("/watches/many")
+async def do_many(body: ManyIn, request: Request, db: Db) -> ManyOut:
+    return await many.do(db, body, request.app.state.clock())
 
 
 @router.get("/watches/{id}")
