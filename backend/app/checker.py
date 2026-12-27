@@ -127,7 +127,7 @@ class Checker:
             work.cancel()
             await asyncio.gather(work, return_exceptions=True)
             async with self._sessions.begin() as db:
-                await queue.put_back(db, job, self._clock())
+                await queue.put_back(db, job, job.run_at)  # where it was in the line
         except Exception as error:
             # Not its message: that can contain addresses and texts of private pages.
             where = "".join(traceback.format_tb(error.__traceback__))

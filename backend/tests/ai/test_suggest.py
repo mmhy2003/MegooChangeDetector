@@ -1,5 +1,6 @@
 """AI finds on a page what the user describes. The page is stored already."""
 
+import asyncio
 import json
 import re
 
@@ -130,6 +131,22 @@ async def test_a_second_question_replaces_the_first(
     await find()
     (area,) = (await signed_in.get(path)).json()["suggestion"]["areas"]
     assert area["selector"] == "#stock"
+
+
+async def test_a_question_that_was_replaced_while_waiting_is_not_asked(
+    model, path, signed_in, picks, sessions, clock, asker, asked
+):
+    picks("$129")
+    await signed_in.post(f"{path}/suggest", json={"wish": "first"})
+    async with sessions.begin() as session:
+        first = await queue.take(session, clock(), ["suggest"])
+    line = asker._line(model)
+    async with line.turn(False), line.turn(False):  # others are asking
+        waiting = asyncio.create_task(Finding(sessions, asker, clock).run(first))
+        await asyncio.sleep(0.2)
+        await signed_in.post(f"{path}/suggest", json={"wish": "second"})
+    await waiting
+    assert asked() == []
 
 
 async def test_find_it_again_gives_one_area(model, path, signed_in, picks, find, asked):

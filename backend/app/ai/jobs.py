@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
 from app.ai import outline
-from app.ai.asking import AiFailed, Asker, Question
+from app.ai.asking import AiFailed, Asker, Question, Wanted, same_model
 from app.ai.judging import Changed, Judgement, example, question, understand
 from app.ai.models import AiModel
 from app.ai.problems import explain, is_local
@@ -134,9 +134,16 @@ class Judging:
             ]
 
         judgement = None
+
+        async def wanted(db: AsyncSession) -> bool:
+            """Whether the user still wants this model to look at it."""
+            now = await db.get(Watch, watch.id, populate_existing=True)
+            chosen = now and await model_for(db, now)
+            return bool(chosen) and chosen.id == model.id and await same_model(db, model)
+
         left = (change.found_at + TOO_LATE - self.clock()).total_seconds()
         if model is not None and left > 0 and job.tries <= MOST_TRIES:
-            judgement = await self._judge(model, change.wish, changed, corrected, left)
+            judgement = await self._judge(model, change.wish, changed, corrected, left, wanted)
 
         async with self.sessions.begin() as db:
             if not await queue.finish(db, job):
@@ -148,7 +155,7 @@ class Judging:
                 return
             now = self.clock()
             change.verdict = "failed"
-            if judgement:
+            if judgement and await wanted(db):
                 change.verdict = "alert" if judgement.alert else "ignored"
                 change.reason, change.model_name = judgement.reason, model.name
                 change.summary, change.highlight = judgement.summary, judgement.highlight
@@ -165,6 +172,7 @@ class Judging:
         changed: Sequence[Changed],
         corrected: Sequence[tuple[Sequence[Changed], bool]],
         wait: float,
+        wanted: Wanted,
     ) -> Judgement | None:
         """None if AI couldn't. `wait` is how many seconds it may wait for its turn."""
 
@@ -173,7 +181,7 @@ class Judging:
 
         asked, shortened = await asyncio.to_thread(write)  # comparing long texts takes a while
         try:
-            answer = await self.asker.ask(model, asked, wait=wait)
+            answer = await self.asker.ask(model, asked, wait=wait, wanted=wanted)
         except AiFailed:
             return None  # the asker has written down why
         return await asyncio.to_thread(understand, answer, wish, changed, shortened)
@@ -201,7 +209,7 @@ class Finding:
             model = await db.get(AiModel, preview.ai_model_id) if preview.ai_model_id else None
         found = None
         if model is not None and job.tries <= MOST_TRIES:
-            found = await self._find(preview, model)
+            found = await self._find(preview, model, lambda db: queue.is_ours(db, job))
         async with self.sessions.begin() as db:
             if not await queue.finish(db, job):
                 return  # the user has asked for something else
@@ -218,14 +226,14 @@ class Finding:
                 preview.suggestion_message = f"AI didn't find that on the page. {PICK_IT}"
             await tell(db, "preview", preview.id)
 
-    async def _find(self, preview: Preview, model: AiModel) -> list[outline.Suggested] | None:
+    async def _find(self, preview: Preview, model: AiModel, wanted: Wanted) -> list[outline.Suggested] | None:
         """None if AI couldn't look."""
         local = is_local(model.provider, model.model)
         on_page = preview.elements, preview.empty_places
         listed, places = await asyncio.to_thread(outline.outline, *on_page, preview.wish, LONGEST_LIST[local])
         asked = outline.question(preview.wish, preview.find, listed)
         try:
-            answer = await self.asker.ask(model, asked, FIND_WITHIN[local], urgent=True)
+            answer = await self.asker.ask(model, asked, FIND_WITHIN[local], urgent=True, wanted=wanted)
         except AiFailed:
             return None
         return outline.chosen(answer, places)[: 1 if preview.find else None]

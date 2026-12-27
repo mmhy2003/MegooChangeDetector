@@ -210,6 +210,7 @@ Filtering and summary share one request **(proposed)**.
 - **When unsure, alert.** A missed change is worse than an unnecessary alert. AI can answer "unsure", and a "no" about a text that had to be shortened doesn't count **(proposed)**.
 - **Nothing disappears.** Ignored changes stay in the history with the reason, on a list of their own. The home screen shows how many there were this week **(proposed)**.
 - **The app works without AI.** With no model set up, the user picks areas by hand, every change alerts, and alerts show the plain before and after.
+- **A slow model holds up nobody else.** Each model has a line of its own: a local one answers one question at a time, a hosted one two **(proposed)**.
 - **If AI fails**, the change alerts with the plain before and after. It is never held back: 10 minutes after a change was found, AI isn't asked any more **(proposed)**.
 - **No wrong numbers.** If AI's sentence has a number that isn't in the texts, the alert shows the plain before and after instead **(proposed)**.
 - **Small steps add up.** AI sees the previous version and the last version the user was alerted about, so a slow drift isn't ignored step by step **(proposed)**.
@@ -430,7 +431,7 @@ Checked by hand before release:
 
 ### What milestone 1 must show **(proposed)**
 
-**Outcome:** the tests on our own test site passed. The product owner chose to skip the real phone and real sites, also at the start of milestones 5 and 6. So the rows about sessions, the login browser and Cloudflare are all still open. See the findings of [milestone 1](findings/milestone-1.md), [milestone 5](findings/milestone-5.md) and [milestone 6](findings/milestone-6.md).
+**Outcome:** the tests on our own test site passed. The product owner chose to skip the real phone and real sites, also at the start of milestones 5 and 6. So the rows about sessions, the login browser and Cloudflare are all still open. Milestone 7 was built without a real AI model, for the same reason. See the findings of [milestone 1](findings/milestone-1.md), [milestone 5](findings/milestone-5.md), [milestone 6](findings/milestone-6.md) and [milestone 7](findings/milestone-7.md).
 
 Before those checks, the product owner names two or three real sites, ideally one with a login and one behind Cloudflare. **These haven't been chosen yet.** Tests run from a home address and from a rented server where possible.
 

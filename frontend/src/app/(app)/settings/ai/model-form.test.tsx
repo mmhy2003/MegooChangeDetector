@@ -67,3 +67,30 @@ test("editing leaves the key alone unless a new one is typed", async () => {
   const body = { provider: "openai", model: "b", name: "Mine", address: null, understood: false };
   expect(sent).toHaveBeenCalledWith("/api/ai/models/1", { method: "PATCH", body });
 });
+
+test("a hosted model can become one of Ollama's, without its key", async () => {
+  const model = { id: "1", name: "Mine", provider: "openai", model: "a", address: null, has_key: true } as AiModel;
+  render(<ModelForm model={model} onDone={vi.fn()} />);
+  choose("ollama");
+  save("Save");
+  await waitFor(() => expect(sent).toHaveBeenCalled());
+  expect(sent.mock.calls[0][1]?.body).toMatchObject({ provider: "ollama", key: null });
+});
+
+test("a new address goes without the old key, unless one is typed", async () => {
+  const model = { id: "1", name: "Mine", provider: "other", model: "a", address: "http://a/v1", has_key: true } as AiModel;
+  render(<ModelForm model={model} onDone={vi.fn()} />);
+  expect(screen.getByText("Leave it empty to keep the one that's stored.")).toBeVisible();
+  type("Address", "http://b/v1");
+  expect(screen.getByText("The stored key belongs to the old address. Enter the one for this address, if it needs one.")).toBeVisible();
+  save("Save");
+  await waitFor(() => expect(sent).toHaveBeenCalled());
+  expect(sent.mock.calls[0][1]?.body).toMatchObject({ address: "http://b/v1", key: null });
+});
+
+test("another provider needs its own key", () => {
+  const model = { id: "1", name: "Mine", provider: "openai", model: "a", address: null, has_key: true } as AiModel;
+  render(<ModelForm model={model} onDone={vi.fn()} />);
+  choose("anthropic");
+  expect(screen.getByLabelText("Key")).toBeRequired();
+});

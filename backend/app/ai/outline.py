@@ -8,13 +8,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.ai.asking import Question
-from app.ai.judging import page
+from app.ai.judging import page, plain_digits
 
 LONGEST_TEXT = 120  # characters of one part
 LONGEST_NAME = 40
 MOST_AREAS = 5
-ALIKE = 6  # more than this many alike next to each other are folded
-SHOWN = 3  # of those
+ALIKE = 6  # more than this many alike next to each other are folded, if the list is too long
+SHOWN = 3  # of those, the way they are. The others get one short line
+LONGEST_FOLDED = 40  # characters
 NEARBY = 3  # parts before and after one that shares a word with the wish
 
 RULES = """\
@@ -88,14 +89,14 @@ class _Node:
             node = node.parent
         return result
 
-    def line(self) -> str:
+    def line(self, folded: bool = False) -> str:
         start = f"{'  ' * self.depth}[{self.number}] "
         if self.empty:
             return f"{start}empty now: {self.text}"
-        shown = self.text if not self.children or self._says_more() else ""
-        shown = " ".join(shown.split())
-        if len(shown) > LONGEST_TEXT:
-            shown = shown[: LONGEST_TEXT - 1] + "…"
+        shown = self.text if folded or not self.children or self._says_more() else ""
+        shown, longest = " ".join(shown.split()), LONGEST_FOLDED if folded else LONGEST_TEXT
+        if len(shown) > longest:
+            shown = shown[: longest - 1] + "…"
         return f"{start}{self.tag}: {shown}" if shown else f"{start}{self.tag}"
 
     def _says_more(self) -> bool:
@@ -123,8 +124,9 @@ def outline(
     nodes = _tree(elements, empty_places)
     wanted = _words(wish)
     matches = _matching(nodes, wanted)
-    shown = _fold(nodes, matches)
-    lines = _within(shown, matches, longest)
+    lines = _lines(nodes, matches, fold=False)
+    if _length(lines) > longest:
+        lines = _within(_lines(nodes, matches, fold=True), matches, longest)
     numbers = {id(node): node.number for node, _ in lines}
     places = {
         node.number: Place(
@@ -199,8 +201,8 @@ def _close(a: Sequence[int] | None, b: Sequence[int] | None) -> bool:
     return a is not None and b is not None and all(abs(x - y) <= 4 for x, y in zip(a, b, strict=True))
 
 
-def _fold(nodes: list[_Node], matches: set[int]) -> list[tuple[_Node, str]]:
-    """The lines, without most of what is alike."""
+def _lines(nodes: list[_Node], matches: set[int], fold: bool) -> list[tuple[_Node, str]]:
+    """With `fold`, most of what is alike gets one short line. It can still be chosen."""
     lines: list[tuple[_Node, str]] = []
 
     def has_match(node: _Node) -> bool:
@@ -213,20 +215,19 @@ def _fold(nodes: list[_Node], matches: set[int]) -> list[tuple[_Node, str]]:
             while end < len(siblings) and _kind(siblings[end]) == kind:
                 end += 1
             run, i = siblings[i:end], end
-            fold = len(run) > ALIKE
-            left_out = 0
             for place, node in enumerate(run):
-                if fold and place >= SHOWN and not has_match(node):
-                    left_out += 1
-                    continue
-                lines.append((node, node.line()))
-                show(node.children)
-            if left_out:
-                last, line = lines[-1]
-                lines[-1] = (last, f"{line}\n{'  ' * run[0].depth}… {left_out} more like these")
+                if fold and len(run) > ALIKE and place >= SHOWN and not has_match(node):
+                    lines.append((node, node.line(folded=True)))
+                else:
+                    lines.append((node, node.line()))
+                    show(node.children)
 
     show([node for node in nodes if node.parent is None])
     return lines
+
+
+def _length(lines: list[tuple[_Node, str]]) -> int:
+    return sum(len(line) + 1 for _, line in lines)
 
 
 def _kind(node: _Node) -> tuple[Any, ...]:
@@ -240,7 +241,7 @@ MINOR = {"nav", "footer", "aside"}
 
 def _within(lines: list[tuple[_Node, str]], matches: set[int], longest: int) -> list[tuple[_Node, str]]:
     """The most important lines, with everything around them, so that they still make sense."""
-    if sum(len(line) + 1 for _, line in lines) <= longest:
+    if _length(lines) <= longest:
         return lines
     line_of = {node.order: line for node, line in lines}
     near = {order + n for order in matches for n in range(-NEARBY, NEARBY + 1)}
@@ -275,6 +276,7 @@ def _matching(nodes: list[_Node], wanted: set[str]) -> set[int]:
 def _words(text: str) -> set[str]:
     """Without case and accents. Short words are left out, but not numbers."""
     plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    plain = plain_digits(plain)
     return {word for word in re.findall(r"\w+", plain.casefold()) if len(word) > 3 or word.isdecimal()}
 
 

@@ -29,16 +29,20 @@ export function ModelForm({ model, onDone }: { model?: AiModel; onDone: () => vo
   const [provider, setProvider] = useState<AiProvider>(model?.provider ?? "openai");
   // What the user has to agree to first: where the texts of pages go.
   const [explanation, setExplanation] = useState<string>();
-  const { example, address } = PROVIDERS[provider];
+  const { example, address: suggested } = PROVIDERS[provider];
+  const [typedAddress, setTypedAddress] = useState(model?.address ?? "");
+  const address = suggested === undefined ? null : typedAddress;
+  // A stored key belongs to its address, and is never sent anywhere else.
+  const keepsKey = !!model?.has_key && provider === model.provider && address === model.address;
 
   const { problem, sending, onSubmit } = useSend(async (values) => {
     const body = {
       provider,
       model: values.model,
       name: values.name,
-      address: values.address ?? null,
+      address,
       understood: explanation !== undefined,
-      ...((values.key || !model) && { key: values.key || null }),
+      ...((values.key || !keepsKey) && { key: values.key || null }),
     };
     try {
       await api(model ? `/api/ai/models/${model.id}` : "/api/ai/models", { method: model ? "PATCH" : "POST", body });
@@ -61,7 +65,9 @@ export function ModelForm({ model, onDone }: { model?: AiModel; onDone: () => vo
           className={SELECT}
           value={provider}
           onChange={(event) => {
-            setProvider(event.target.value as AiProvider);
+            const chosen = event.target.value as AiProvider;
+            setProvider(chosen);
+            setTypedAddress((chosen === model?.provider && model.address) || PROVIDERS[chosen].address || "");
             setExplanation(undefined);
           }}
         >
@@ -72,15 +78,18 @@ export function ModelForm({ model, onDone }: { model?: AiModel; onDone: () => vo
           ))}
         </select>
       </div>
-      {address !== undefined && (
+      {suggested !== undefined && (
         <Field
           key={provider}
           label="Address"
           name="address"
-          defaultValue={(provider === model?.provider && model.address) || address}
+          value={typedAddress}
           problems={["address_missing", "unusable_address"]}
           hint={provider === "ollama" ? "This one is right if Ollama runs on the same computer as Megoo." : "It usually ends in /v1."}
-          onChange={() => setExplanation(undefined)}
+          onChange={(event) => {
+            setTypedAddress(event.target.value);
+            setExplanation(undefined);
+          }}
           inputMode="url"
           autoComplete="off"
           autoCapitalize="none"
@@ -104,9 +113,15 @@ export function ModelForm({ model, onDone }: { model?: AiModel; onDone: () => vo
           label="Key"
           name="key"
           problems={["key_missing", "key_again"]}
-          hint={model?.has_key ? "Leave it empty to keep the one that's stored." : "It's stored encrypted, and never shown again."}
+          hint={
+            keepsKey
+              ? "Leave it empty to keep the one that's stored."
+              : model?.has_key && provider === "other"
+                ? "The stored key belongs to the old address. Enter the one for this address, if it needs one."
+                : "It's stored encrypted, and never shown again."
+          }
           autoComplete="off"
-          required={provider !== "other" && !model?.has_key}
+          required={provider !== "other" && !keepsKey}
         />
       )}
       <Field label="Name" name="name" defaultValue={model?.name} hint="Optional." maxLength={60} autoComplete="off" />

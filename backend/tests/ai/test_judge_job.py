@@ -5,6 +5,7 @@ import json
 import pytest
 from sqlalchemy import select, update
 
+from app.ai.asking import Asker
 from app.ai.jobs import MOST_TRIES, Judging
 from app.ai.models import AiModel
 from app.changes.models import Change
@@ -130,6 +131,95 @@ async def test_two_changes_of_a_watch_are_judged_in_order(
     await Judging(sessions, asker, clock).run(first)
     assert await judge() == 1
     assert ["+ $490" in asked()[0]["user"], "+ $480" in asked()[1]["user"]] == [True, True]
+
+
+@pytest.mark.parametrize("crashed", [True, False])
+async def test_the_order_stays_after_a_restart_or_an_error(
+    crashed, model, change, sessions, clock, judge, asked
+):
+    """The first one is put back, by a checker that stops or after an error."""
+    await change("$490")
+    await change("$480")
+    async with sessions.begin() as db:
+        first = await queue.take(db, clock(), ["judge"])
+    clock.advance(seconds=20)
+    async with sessions.begin() as db:
+        if crashed:
+            await queue.retry(db, first, clock())
+        else:
+            await queue.put_back(db, first, first.run_at)  # as Checker._do does
+    if crashed:
+        assert await judge() == 0  # the second one waits for the first
+        clock.advance(seconds=30)
+    assert await judge() == 2
+    assert ["+ $490" in asked()[0]["user"], "+ $480" in asked()[1]["user"]] == [True, True]
+
+
+class WhileWaiting(Asker):
+    """Something happens while a question waits for its turn."""
+
+    happens = None
+
+    async def _is_wanted(self, *args):
+        await self.happens()
+        return await super()._is_wanted(*args)
+
+
+@pytest.mark.parametrize("what", ["deleted", "another key", "off", "another model"])
+async def test_a_model_that_is_gone_while_waiting_is_not_asked(
+    what, model, add_model, watch, change, sessions, clock, container, alerts, asked, says, signed_in, db
+):
+    says()
+    other = await add_model(name="Other")
+    container.requests.clear()
+    says(judged("no"))
+    id = await change("$490")
+    asker = WhileWaiting(sessions, clock, container.address, pause=0)
+
+    async def happens():
+        path, body = f"/api/watches/{watch.id}", {"ai_off": True}
+        if what == "deleted":
+            await signed_in.delete(f"/api/ai/models/{model.id}")
+        elif what == "another key":
+            await signed_in.patch(f"/api/ai/models/{model.id}", json={"key": "new"})  # and is tried first
+        else:
+            body = {"ai_model_id": str(other.id)} if what == "another model" else body
+            assert (await signed_in.patch(path, json=body)).status_code == 200
+
+    asker.happens = happens
+    async with sessions.begin() as session:
+        job = await queue.take(session, clock(), ["judge"])
+    await Judging(sessions, asker, clock).run(job)
+    assert ((await saved(db, id)).verdict, asked()) == ("failed", [])
+    assert await alerts() == ["Price: $500 → $490"]
+    problems = [m["problem"] for m in (await signed_in.get("/api/ai/models")).json()]
+    assert set(problems) == {None}  # the model did nothing wrong
+
+
+async def test_ai_is_switched_off_while_it_answers(
+    model, watch, change, container, judge, alerts, signed_in, db
+):
+    """Then its answer doesn't count any more."""
+    id = await change("$490")
+
+    def answer(_):
+        db_off.append(True)
+        return judged("no")
+
+    db_off = []
+    container.answers[:] = [answer]
+    original = Judging._judge
+
+    async def judge_and_switch_off(self, *args):
+        judgement = await original(self, *args)
+        await signed_in.patch(f"/api/watches/{watch.id}", json={"ai_off": True})
+        return judgement
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Judging, "_judge", judge_and_switch_off)
+        await judge()
+    assert db_off and (await saved(db, id)).verdict == "failed"
+    assert len(await alerts()) == 1
 
 
 async def test_edited_meanwhile(model, change, judge, asked, alerts, db, watch, clock):

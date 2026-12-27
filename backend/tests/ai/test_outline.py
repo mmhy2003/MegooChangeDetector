@@ -3,6 +3,8 @@
 import re
 import time
 
+import pytest
+
 from app.ai.outline import chosen, outline
 
 BODY = (0, 0, 1280, 900)
@@ -78,15 +80,39 @@ def test_text_around_other_parts_is_shown():
     assert "p: Price: $129" in text and "b: $129" in text
 
 
-def test_a_long_list_is_folded():
-    text, _ = shop(reviews=25).outline()
-    assert "Review 2" in text and "Review 3" not in text
-    assert "… 22 more like these" in text
+def laptops(rows=12):
+    page = Page()
+    main = page.add("main", "Laptops", box=BODY)
+    table = page.add("table", "Laptops", main)
+    for n in range(rows):
+        name = {4: "Dell G15", 8: "Dell Latitude 9"}.get(n, f"Dell Precision {n}")
+        row = page.add("tr", f"{name} ${1000 + n}", table)
+        for text in (name, f"${1000 + n}"):
+            page.add("td", text, row)
+    return page
 
 
-def test_what_the_wish_is_about_is_never_folded_away():
-    text, _ = shop(reviews=25).outline("someone writes Review 17")
-    assert "Review 17" in text
+@pytest.mark.parametrize("wish", ["the G15 is under 1400", "latitudes get cheaper", "ينخفض سعر Dell G15"])
+def test_nothing_is_left_out_while_there_is_room(wish):
+    text, places = laptops().outline(wish)
+    assert "td: Dell G15" in text and "td: Dell Latitude 9" in text and "td: Dell Precision 11" in text
+    assert len(places) == 2 + 12 * 3
+
+
+def test_a_list_that_is_too_long_is_folded_first():
+    text, places = laptops(rows=60).outline("the g15 is under 1400", longest=3000)
+    assert len(text) <= 3000
+    assert "td: Dell Precision 2\n" in text  # the first ones as they are
+    assert "tr: Dell Precision 59 $1059" in text  # each of the others in one line…
+    (area,) = pick(places, number(text, "tr: Dell Latitude 9"))  # …which can be chosen
+    assert area.text == "Dell Latitude 9 $1008"
+
+
+def test_digits_of_all_kinds_match():
+    page = Page()
+    for n in range(300):
+        page.add(f"h{n % 6 + 1}", f"Something {n + 1000}")
+    assert "Something 1250" in page.outline("عندما يظهر ١٢٥٠", longest=1500)[0]
 
 
 def test_a_long_page_keeps_what_the_wish_is_about():
@@ -134,9 +160,9 @@ def test_only_parts_that_exist_can_be_chosen():
     assert [a.selector for a in pick(places, price, main)] == [places[main].selector]  # one inside the other
 
 
-def test_a_part_that_was_folded_away_cannot_be_chosen():
-    text, places = shop(reviews=25).outline()
-    assert max(places) < 9999 and all(f"[{n}]" in text for n in places)
+def test_a_part_that_was_left_out_cannot_be_chosen():
+    text, places = shop(reviews=400).outline(longest=3000)
+    assert 5 < len(places) < 400 and all(f"[{n}]" in text for n in places)
 
 
 def test_at_most_five_with_tidy_names():

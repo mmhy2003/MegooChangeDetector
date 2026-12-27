@@ -23,7 +23,7 @@ async def test_every_part_of_the_list_can_be_read_again(opened, site):
     await site.shows(SHOP.format(reviews))
     async with opened() as page:
         text, places = await listed(page)
-    assert "$129.00" in text and "empty now: slots" in text and "… 27 more like these" in text
+    assert "$129.00" in text and "empty now: slots" in text and "li: Review 29 Great grip" not in text
     async with opened() as page:
         targets = [Target(place.selector, exact=True) for place in places.values()]
         readings = (await read(page, targets, picture=False, wait=False)).readings

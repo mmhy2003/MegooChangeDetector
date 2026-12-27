@@ -184,17 +184,17 @@ def _shorten(parts: list[str]) -> tuple[list[str], bool]:
 _NUMBER = re.compile(r"\d+(?:[.,٫٬'’]\d+)*")  # noqa: RUF001
 
 
-def _plain_digits(text: str) -> str:
+def plain_digits(text: str) -> str:
     """Arabic, Persian and other digits as 0 to 9."""
     return "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text)
 
 
 def _numbers(text: str) -> set[str]:
-    return {re.sub(r"\D", "", number) for number in _NUMBER.findall(_plain_digits(text))}
+    return {re.sub(r"\D", "", number) for number in _NUMBER.findall(plain_digits(text))}
 
 
 def _known_numbers(texts: Sequence[str]) -> set[str]:
     """Also without the cents, if there are none: "620.00" is 620."""
-    text = _plain_digits("\n".join(texts))
+    text = plain_digits("\n".join(texts))
     whole = {re.sub(r"\D", "", re.sub(r"\D0+$", "", number)) for number in _NUMBER.findall(text)}
     return _numbers(text) | whole

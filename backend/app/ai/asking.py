@@ -4,7 +4,7 @@ import asyncio
 import json
 import time
 from collections import deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
@@ -47,6 +47,17 @@ class AiFailed(Exception):
         super().__init__(code)
         self.code = code
         self.detail = detail
+
+
+Wanted = Callable[[AsyncSession], Awaitable[bool]]
+NOT_WANTED = "not_wanted"  # not a problem of the model
+
+
+async def same_model(db: AsyncSession, model: AiModel) -> bool:
+    """Whether it's still there, and the way it was."""
+    now = await db.get(AiModel, model.id, populate_existing=True)
+    ways = ("provider", "model", "address", "key")
+    return now is not None and all(getattr(now, way) == getattr(model, way) for way in ways)
 
 
 class Line:
@@ -103,14 +114,15 @@ class Asker:
         *,
         wait: float | None = None,
         urgent: bool = False,
+        wanted: Wanted | None = None,
     ) -> dict[str, Any]:
         """The answer, which fits the question's schema. Raises AiFailed.
 
         `limit` is in seconds, and for both tries together. `wait` is how long it may wait for its turn.
+        `wanted` is asked after that: what the user wants can have changed meanwhile.
         """
         local = is_local(model.provider, model.model)
-        line = self._lines.setdefault(model.id, Line(AT_ONCE[local]))
-        turn = line.turn(urgent)
+        turn = self._line(model).turn(urgent)
         try:
             async with step_aside():
                 try:
@@ -119,15 +131,26 @@ class Asker:
                 except TimeoutError:
                     raise AiFailed("too_slow") from None
                 try:
+                    if not await self._is_wanted(model, wanted):
+                        raise AiFailed(NOT_WANTED)
                     answer = await self._ask_twice(model, question, limit or LIMITS[local])
                 finally:
                     await turn.__aexit__(None, None, None)
         except AiFailed as failed:
-            await self._save_problem(model.id, failed)
+            if failed.code != NOT_WANTED:
+                await self._save_problem(model.id, failed)
             raise
         if model.problem is not None:
             await self._save_problem(model.id, None)
         return answer
+
+    def _line(self, model: AiModel) -> Line:
+        return self._lines.setdefault(model.id, Line(AT_ONCE[is_local(model.provider, model.model)]))
+
+    async def _is_wanted(self, model: AiModel, wanted: Wanted | None) -> bool:
+        """Nothing is sent to a model that the user has deleted or changed while the question waited."""
+        async with self._sessions() as db:
+            return await same_model(db, model) and (wanted is None or await wanted(db))
 
     async def _ask_twice(self, model: AiModel, question: Question, limit: float) -> dict[str, Any]:
         until = time.monotonic() + limit
