@@ -102,3 +102,17 @@ async def test_without_a_wish_there_is_nothing_to_correct(model, decided, correc
     await service.change(db, watch.id, WatchChange(wish=""), clock())
     await db.commit()
     assert (await correct(await decided("$400"), "not_useful")).status_code == 409
+
+
+async def test_a_rule_can_not_be_corrected(
+    model, change_with, decided, correct, signed_in, asked, says, judge
+):
+    by_rule = await change_with("no")
+    assert (await correct(by_rule, "should_have_told")).status_code == 409
+    assert (await signed_in.get(f"/api/changes/{by_rule}")).json()["can_correct"] is False
+    says(judged("no"))
+    both = await change_with("ai", "no")
+    await judge()
+    assert (await correct(both, "should_have_told")).status_code == 204
+    await decided("$300")
+    assert "Part 0" in asked()[-1]["user"] and "Part 1" not in asked()[-1]["user"]

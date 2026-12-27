@@ -6,6 +6,7 @@ from pydantic import AfterValidator, BaseModel, StringConstraints
 
 from app.ai.service import model_by_choice
 from app.checks.problems import ProblemOut
+from app.checks.rules import RuleCode
 from app.db import Db
 from app.errors import AppError
 from app.events import tell
@@ -45,6 +46,7 @@ class SuggestedArea(BaseModel):
     name: str
     text: str  # "": there's nothing in it yet
     may_disappear: bool
+    rule: RuleCode
 
 
 class Suggestion(BaseModel):

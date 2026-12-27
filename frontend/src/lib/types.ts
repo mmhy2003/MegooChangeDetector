@@ -2,13 +2,22 @@
 
 export type Problem = { code: string; title: string; advice: string; since: string | null; failures: number };
 
-export type Area = {
+export type RuleCode = "changes" | "contains" | "lacks" | "below" | "above" | "gone" | "added" | "word" | "picture" | "appears";
+
+/** The sign that a page writes before decimals. */
+export type Point = "." | ",";
+
+/** When to tell about a part. `wanted` is the word, or the number as "45.5". */
+export type Rule = { rule: RuleCode; wanted: string | null; point: Point | null };
+
+export type Area = Rule & {
   id: string;
   name: string;
   selector: string | null;
   exact: boolean; // picked, so it has to match one element
   may_disappear: boolean;
   text: string | null;
+  now: string | null; // its state in words, such as "Not there"
 };
 
 export type Loading = "automatic" | "quick" | "browser";
@@ -40,13 +49,22 @@ export type Watch = {
   problem: Problem | null;
   missing_areas: string[];
   shortened: boolean; // only the start of a text is compared
-  last_change: { id: string; found_at: string; read: boolean; before: string; after: string } | null;
+  last_change: { id: string; found_at: string; read: boolean; before: string | null; after: string } | null;
 };
 
 /** x, y, width, height */
 export type Box = [number, number, number, number];
 
-export type PageElement = { selector: string; box: Box; parent: number | null; text: string };
+export type PageElement = {
+  selector: string;
+  tag: string;
+  box: Box;
+  parent: number | null;
+  text: string;
+  kind: "text" | "list" | "picture" | "empty";
+  label: string; // what a picture or an empty place says about itself
+  number: { value: string; other: string | null; point: Point | null } | null; // if there's exactly one. `other`: how else it could be read
+};
 
 export type Preview = {
   id: string;
@@ -64,7 +82,7 @@ export type Preview = {
   suggestion: Suggestion | null; // what AI found on it, if it was asked
 };
 
-export type SuggestedArea = { selector: string; exact: boolean; name: string; text: string; may_disappear: boolean };
+export type SuggestedArea = { selector: string; exact: boolean; name: string; text: string; may_disappear: boolean; rule: RuleCode };
 
 export type Suggestion = { state: "working" | "ready" | "failed"; areas: SuggestedArea[]; message: string | null };
 
@@ -75,7 +93,8 @@ export type ChangeListed = {
   read: boolean;
   description: string;
   highlight: string | null; // the new words in AI's sentence
-  verdict: "none" | "waiting" | "alert" | "ignored" | "failed"; // AI's
+  verdict: "none" | "waiting" | "alert" | "ignored" | "failed";
+  decided_by: "ai" | "rule" | null; // null: nobody, so it was told
   reason: string | null;
   delivery: "none" | "waiting" | "sent" | "failed"; // of its alerts
 };

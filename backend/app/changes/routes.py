@@ -39,6 +39,7 @@ def _listed(change: Change, watch: Watch, delivery: DeliveryState) -> ChangeList
         description=change.sentence,
         highlight=change.highlight,
         verdict=change.verdict,
+        decided_by=change.decided_by,
         reason=change.reason,
         delivery=delivery,
     )

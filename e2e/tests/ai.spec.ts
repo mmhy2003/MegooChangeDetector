@@ -129,8 +129,8 @@ test("a change that doesn't matter is on the ignored list, and can be corrected"
   await site.shows(shop("$590"));
   await check(page, id);
   await page.goto("/");
-  await page.getByRole("link", { name: "AI ignored 1 change this week" }).click({ timeout: 30_000 });
-  await expect(page.getByRole("heading", { name: "Ignored by AI" })).toBeVisible();
+  await page.getByRole("link", { name: "1 change ignored this week" }).click({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Ignored changes" })).toBeVisible();
   await expect(page.getByText("590 is still above 500")).toBeVisible();
   await everySize(page);
   await page.getByRole("link", { name: /Price fell from/ }).click();
@@ -141,7 +141,7 @@ test("a change that doesn't matter is on the ignored list, and can be corrected"
   await expect(page.getByText("AI will remember that.")).toBeVisible();
   await page.goto("/");
   await expect(page.getByRole("link", { name: /Price fell from/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: /AI ignored/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /ignored this week/ })).toHaveCount(0);
 
   await ai.does(judged("yes", "Price fell from $590 to $480", "$480"));
   await site.shows(shop("$480"));

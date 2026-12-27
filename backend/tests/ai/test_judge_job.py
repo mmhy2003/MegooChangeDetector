@@ -329,3 +329,53 @@ async def test_the_home_screen_hears_about_models_that_watches_rely_on(
 async def test_a_copy_has_the_same_wish(model, watch, signed_in):
     copy = (await signed_in.post(f"/api/watches/{watch.id}/duplicate")).json()
     assert (copy["wish"], copy["ai_off"], copy["ai_model_id"]) == ("it gets cheaper", False, None)
+
+
+# Parts that decide by themselves
+
+
+@pytest.mark.parametrize(
+    ("decides", "answer", "verdict", "by", "alert", "questions"),
+    [
+        (["yes", "no"], None, "none", None, "It says yes and 1 more", 0),
+        (["yes", "ai"], "no", "none", None, "It says yes and 1 more", 0),
+        (["no", "no"], None, "ignored", "rule", None, 0),
+        (["ai", "no"], "no", "ignored", "ai", None, 1),
+        (["ai", "no"], "yes", "alert", "ai", "Something else", 1),
+        (["ai", "no"], "fails", "failed", None, "Part 0: $500 → $490 and 1 more", 1),
+    ],
+)
+async def test_parts_that_disagree(
+    decides, answer, verdict, by, alert, questions, model, change_with, judge, says, asked, alerts, signed_in
+):
+    says(failed("refused_text") if answer == "fails" else judged(answer or "no", "Something else"))
+    id = await change_with(*decides)
+    await judge()
+    found = (await signed_in.get(f"/api/changes/{id}")).json()
+    assert (found["verdict"], found["decided_by"]) == (verdict, by)
+    assert await alerts() == ([alert] if alert else [])
+    assert len(asked()) == questions
+    assert found["read"] == (verdict == "ignored")
+    if by == "rule":
+        assert found["reason"] == "$490 isn't below 45"
+
+
+async def test_ai_only_sees_what_it_decides(model, change_with, judge, asked):
+    await change_with("ai", "no")
+    await judge()
+    assert "Part 0" in asked()[0]["user"] and "Part 1" not in asked()[0]["user"]
+
+
+async def test_without_a_model_only_a_rule_can_keep_quiet(change_with, watch, alerts):
+    await change_with("no")
+    assert await alerts() == []
+    await change_with("ai", "no")
+    assert len(await alerts()) == 1
+
+
+async def test_a_list_is_not_compared_with_the_last_alert(model, change, judge, asked, sessions, watch):
+    async with sessions.begin() as db:
+        await db.execute(update(Area).values(rule="added", told="Flat 1"))
+    await change("Flat 2")
+    await judge()
+    assert "last told" not in asked()[0]["user"]

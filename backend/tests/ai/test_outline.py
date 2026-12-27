@@ -197,3 +197,14 @@ def test_what_has_no_text_does_not_reach_ai():
         return page.outline()[0]
 
     assert build(more=True) == build(more=False)
+
+
+def test_what_ai_chooses_is_told_like_what_the_user_picks():
+    page = Page()
+    main = page.add("main", "Flats Mill Lane Harbour", box=BODY)
+    page.add("h1", "Flats", main)
+    page.elements[page.add("ul", "Mill Lane Harbour", main)]["kind"] = "list"
+    page.add_empty("#slots", "slots", main)
+    listed, places = page.outline()
+    parts = [number(listed, words) for words in ("Flats", "ul", "slots")]
+    assert [area.rule for area in pick(places, *parts)] == ["changes", "added", "appears"]

@@ -92,7 +92,7 @@ export function ChangesPane({ list, timezone, now, attention, children }: Props)
           <FormError>{error}</FormError>
           {list.ignored > 0 && (
             <Link href="/changes/ignored" className="flex min-h-11 items-center text-sm underline underline-offset-4 outline-offset-2 focus-visible:outline-2">
-              AI ignored {list.ignored} {list.ignored === 1 ? "change" : "changes"} this week
+              {list.ignored} {list.ignored === 1 ? "change" : "changes"} ignored this week
             </Link>
           )}
           {list.unread > 0 && (

@@ -20,7 +20,7 @@ function happening(watch: Watch, timezone: string, now: Date): string {
   if (waits(watch)) return `Waits for you to sign in to ${watch.login!.name}`;
   if (watch.checking) return watch.last_checked_at ? "Checking now…" : "Reading it for the first time…";
   const recent = recentChange(watch, now);
-  if (recent) return `Changed ${when(recent.found_at, timezone, now)}, was ${recent.before || "empty"}`;
+  if (recent) return `Changed ${when(recent.found_at, timezone, now)}${recent.before === null ? "" : `, was ${recent.before || "empty"}`}`;
   const { last_change: change } = watch;
   if (!change && now.getTime() - Date.parse(watch.created_at) < RECENT) return "No change yet";
   return `No change for ${forHowLong(change?.found_at ?? watch.created_at, now)}`;

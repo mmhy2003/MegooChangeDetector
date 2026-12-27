@@ -1,13 +1,18 @@
 import { expect, test } from "vitest";
 
-import { findText, larger, smaller, smallestAt, suggestName } from "@/lib/picking";
+import { findText, larger, likely, smaller, smallestAt, suggestName } from "@/lib/picking";
 import type { PageElement } from "@/lib/types";
 
-const element = (text: string, box: PageElement["box"], parent: number | null = null): PageElement => ({
+const element = (text: string, box: PageElement["box"], parent: number | null = null, more: Partial<PageElement> = {}): PageElement => ({
   selector: text,
+  tag: "div",
   text,
   box,
   parent,
+  kind: "text",
+  label: "",
+  number: null,
+  ...more,
 });
 
 //  0 page
@@ -78,4 +83,28 @@ test("finding text ignores accents and Arabic vowel signs", () => {
   const page = [element("Réservé", [0, 0, 9, 9]), element("مُؤَكَّد", [0, 9, 9, 9])];
   expect(findText(page, "reserve")).toEqual([0]);
   expect(findText(page, "مؤكد")).toEqual([1]);
+});
+
+const NUMBER = { value: "49", other: null, point: null };
+const SHOP = [
+  element("Home 1 Offers", [0, 0, 1000, 50], null, { tag: "nav", kind: "list" }),
+  element("1", [0, 0, 20, 50], 0, { number: NUMBER }),
+  element("Shoe €49", [0, 50, 1000, 500], null, { tag: "main" }),
+  element("Shoe", [0, 50, 1000, 50], 2, { tag: "h1" }),
+  element("", [0, 100, 300, 300], 2, { tag: "a", kind: "picture", label: "A red shoe" }),
+  element("", [0, 100, 300, 300], 4, { tag: "img", kind: "picture", label: "A red shoe" }),
+  element("", [400, 100, 40, 40], 2, { tag: "svg", kind: "picture" }),
+  element("€49", [400, 200, 100, 50], 2, { number: NUMBER }),
+  element("€49", [400, 200, 100, 50], 7, { tag: "b", number: NUMBER }),
+  element("a b", [0, 600, 1000, 50], null, { tag: "ul", kind: "list" }),
+];
+
+test("likely parts are numbers, pictures, headings and lists, without menus and doubles", () => {
+  expect(likely(SHOP)).toEqual([3, 4, 7, 9]);
+  const many = Array.from({ length: 50 }, (_, i) => element(`${i}`, [0, i * 20, 50, 20], null, { number: NUMBER }));
+  expect(likely(many)).toHaveLength(30);
+});
+
+test("finds pictures by their description", () => {
+  expect(findText(SHOP, "RED shoe")).toEqual([5]);
 });

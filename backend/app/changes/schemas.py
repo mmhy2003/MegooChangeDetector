@@ -21,6 +21,7 @@ class ChangeListed(BaseModel):
     description: str  # AI's sentence, if there is one
     highlight: str | None  # the new words in AI's sentence
     verdict: Literal["none", "waiting", "alert", "ignored", "failed"]  # AI's, see models.py
+    decided_by: Literal["ai", "rule"] | None
     reason: str | None
     delivery: Literal["none", "waiting", "sent", "failed"]  # of its alerts
 

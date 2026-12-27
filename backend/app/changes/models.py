@@ -39,6 +39,13 @@ class Change(Base):
     )
 
     @property
+    def decided_by(self) -> str | None:
+        """ai, or the rule of a part. None if the user was told without a decision."""
+        if self.model_name:
+            return "ai"
+        return "rule" if self.verdict == "ignored" else None
+
+    @property
     def sentence(self) -> str:
         return self.summary or self.description
 

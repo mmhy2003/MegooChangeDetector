@@ -51,7 +51,7 @@ async def unread(db: AsyncSession) -> int:
 
 
 async def ignored(db: AsyncSession, now: datetime) -> int:
-    """How many AI has ignored lately."""
+    """How many were ignored lately."""
     lately = (IGNORED, Change.found_at > now - LATELY)
     return await db.scalar(select(func.count()).select_from(Change).where(*lately))
 
@@ -77,7 +77,9 @@ async def mark_read(db: AsyncSession, id: UUID | None, now: datetime) -> None:
 
 def correction_for(change: Change) -> str | None:
     """What the user could say about AI's decision. Without a wish, AI doesn't decide anything."""
-    return {"alert": "not_useful", "ignored": "should_have_told"}.get(change.verdict) if change.wish else None
+    if not change.wish or change.decided_by != "ai":
+        return None
+    return {"alert": "not_useful", "ignored": "should_have_told"}.get(change.verdict)
 
 
 async def correct(db: AsyncSession, id: UUID, feedback: str | None, now: datetime) -> Change:

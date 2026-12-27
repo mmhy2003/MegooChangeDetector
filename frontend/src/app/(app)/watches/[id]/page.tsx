@@ -133,7 +133,7 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
                     </span>
                     <span className="text-sm text-muted-foreground">
                       Found {when(change.found_at, timezone)}
-                      {change.verdict === "ignored" && ", ignored by AI"}
+                      {change.verdict === "ignored" && ", ignored"}
                     </span>
                   </Link>
                 </li>

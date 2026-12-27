@@ -17,7 +17,7 @@ from app.ai.problems import explain, is_local
 from app.ai.service import model_for
 from app.alerts.channel import Channels
 from app.alerts.service import alert_about_change
-from app.changes.models import Change
+from app.changes.models import Change, ChangedText
 from app.changes.service import corrections
 from app.clock import Clock
 from app.events import tell
@@ -88,14 +88,25 @@ class Trials:
 async def judge_or_alert(
     db: AsyncSession, watch: Watch, change: Change, now: datetime, channels: Channels
 ) -> None:
-    """Call when a change is saved. If AI is to look at it, the alert waits for that."""
+    """Call when a change is saved, with its texts. If AI is to look at it, the alert waits for that."""
     change.wish = watch.wish
-    if await model_for(db, watch) is None:
+    decided = {text.decides for text in change.texts}
+    if decided == {"no"}:
+        change.verdict, change.reason = "ignored", change.texts[0].reason
+        change.read_at = now  # nothing the user has to look at
+        return
+    # What a rule says is certain, so AI isn't asked about the rest.
+    if "yes" in decided or await model_for(db, watch) is None:
         await alert_about_change(db, watch, change, now, channels)
         return
     change.verdict = "waiting"
     # One group for each watch, so that its changes are judged one by one.
     await queue.put(db, "judge", change.id, now, group=watch.id)
+
+
+def _for_ai(change: Change) -> list[ChangedText]:
+    """Without those about which a rule has decided."""
+    return [text for text in change.texts if text.decides == "ai"]
 
 
 class Judging:
@@ -122,11 +133,12 @@ class Judging:
                 return
             watch = await db.get(Watch, change.watch_id)
             model = await model_for(db, watch)
-            told = {area.id: area.told for area in watch.areas}
-            changed = [Changed(t.name, t.before, t.after, told.get(t.area_id)) for t in change.texts]
+            # For lists, `told` would only be the entries of the last alert.
+            told = {area.id: area.told for area in watch.areas if area.rule == "changes"}
+            changed = [Changed(t.name, t.before, t.after, told.get(t.area_id)) for t in _for_ai(change)]
             corrected = [
                 (
-                    [Changed(t.name, t.before, t.after, None) for t in c.texts],
+                    [Changed(t.name, t.before, t.after, None) for t in _for_ai(c)],
                     c.feedback == "should_have_told",
                 )
                 for c in await corrections(db, change, MOST_EXAMPLES)
