@@ -10,14 +10,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
 from app.ai import outline
-from app.ai.asking import AiFailed, Asker
-from app.ai.judging import Changed, Judgement, question, understand
+from app.ai.asking import AiFailed, Asker, Question
+from app.ai.judging import Changed, Judgement, example, question, understand
 from app.ai.models import AiModel
 from app.ai.problems import explain, is_local
 from app.ai.service import model_for
 from app.alerts.channel import Channels
 from app.alerts.service import alert_about_change
 from app.changes.models import Change
+from app.changes.service import corrections
 from app.clock import Clock
 from app.events import tell
 from app.jobs import queue
@@ -26,6 +27,7 @@ from app.pages.models import Preview
 from app.watches.models import Watch
 
 MOST_TRIES = 2
+MOST_EXAMPLES = 6  # corrections in one question
 SLOW = 20  # seconds
 TOO_LATE = timedelta(minutes=10)  # after the change was found. Then the alert goes out without AI
 # What a model is tried out with: the wish, the change, and whether it matters.
@@ -123,11 +125,18 @@ class Judging:
             model = await model_for(db, watch)
             told = {area.id: area.told for area in watch.areas}
             changed = [Changed(t.name, t.before, t.after, told.get(t.area_id)) for t in change.texts]
+            corrected = [
+                (
+                    [Changed(t.name, t.before, t.after, None) for t in c.texts],
+                    c.feedback == "should_have_told",
+                )
+                for c in await corrections(db, change, MOST_EXAMPLES)
+            ]
 
         judgement = None
         in_time = self.clock() - change.found_at <= TOO_LATE
         if model is not None and in_time and job.tries <= MOST_TRIES:
-            judgement = await self._judge(model, change.wish, changed)
+            judgement = await self._judge(model, change.wish, changed, corrected)
 
         async with self.sessions.begin() as db:
             if not await queue.finish(db, job):
@@ -149,10 +158,19 @@ class Judging:
                 await alert_about_change(db, watch, change, now, self.channels)
             await tell(db, "change", change.id)
 
-    async def _judge(self, model: AiModel, wish: str, changed: Sequence[Changed]) -> Judgement | None:
+    async def _judge(
+        self,
+        model: AiModel,
+        wish: str,
+        changed: Sequence[Changed],
+        corrected: Sequence[tuple[Sequence[Changed], bool]],
+    ) -> Judgement | None:
         """None if AI couldn't."""
-        # In a thread, because comparing long texts takes a while.
-        asked, shortened = await asyncio.to_thread(question, wish, changed, [])
+
+        def write() -> tuple[Question, bool]:
+            return question(wish, changed, [example(*correction) for correction in corrected])
+
+        asked, shortened = await asyncio.to_thread(write)  # comparing long texts takes a while
         try:
             answer = await self.asker.ask(model, asked)
         except AiFailed:

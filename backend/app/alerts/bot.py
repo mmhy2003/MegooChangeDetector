@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, a
 from app.alerts.channel import GaveUp, TryLater, set_problem
 from app.alerts.models import ChannelProblem, TelegramBot
 from app.alerts.telegram import BAD_TOKEN, Refused, Telegram, ask, read_token
+from app.changes import service as changes
+from app.changes.models import Change
 from app.clock import Clock
 from app.errors import AppError
 from app.events import tell
@@ -161,7 +163,7 @@ class Bot:
         log.info("The Telegram bot ignored a message")
 
     async def _tapped(self, db: AsyncSession, bot: TelegramBot, query: dict):
-        """Pauses or resumes. Gives back what to answer, or nothing to strangers."""
+        """Does what the button says. Gives back what to answer, or nothing to strangers."""
         message = query.get("message") or {}
         chat, person = (message.get("chat") or {}).get("id"), (query.get("from") or {}).get("id")
         if bot.chat is None or chat != bot.chat or person != bot.chat:
@@ -173,16 +175,26 @@ class Bot:
                 watch, text = await watches.pause(db, UUID(id)), "Paused"
             elif action == "r":
                 watch, text = await watches.resume(db, UUID(id), self._clock()), "Resumed"
+            elif action == "n":
+                about = await changes.correct(db, UUID(id), "not_useful", self._clock())
+                watch, text = await watches.get(db, about.watch_id), "Thanks. AI will remember that."
             else:
-                return query["id"], "", None, None
+                return query["id"], "", None, None, None
         except ValueError:
-            return query["id"], "", None, None
+            return query["id"], "", None, None, None
         except AppError as error:  # it was deleted
-            return query["id"], error.message, None, None
-        return query["id"], text, message["message_id"], watch
+            return query["id"], error.message, None, None, None
+        return query["id"], text, message["message_id"], watch, await _change_in(db, message)
 
     async def _answer(
-        self, token: str, chat: int, query: str, text: str, message: int | None, watch: Watch | None
+        self,
+        token: str,
+        chat: int,
+        query: str,
+        text: str,
+        message: int | None,
+        watch: Watch | None,
+        about: Change | None,
     ) -> None:
         try:
             more = {"text": text} if text else {}
@@ -192,9 +204,19 @@ class Bot:
         if watch is None:
             return
         try:
-            await self._telegram.change_buttons(token, chat, message, watch)
+            await self._telegram.change_buttons(token, chat, message, watch, about)
         except (Refused, TryLater):
             pass
+
+
+async def _change_in(db: AsyncSession, message: dict) -> Change | None:
+    """The change that a message is about, if it has a button for that."""
+    for row in (message.get("reply_markup") or {}).get("inline_keyboard") or []:
+        for button in row:
+            action, _, id = (button.get("callback_data") or "").partition(":")
+            if action == "n":
+                return await db.get(Change, UUID(id))
+    return None
 
 
 def _name(person: dict) -> str:

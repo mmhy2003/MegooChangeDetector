@@ -9,7 +9,16 @@ from app.alerts.service import SERIOUS, DeliveryState, delivery_states, waiting
 from app.changes import service
 from app.changes.difference import difference
 from app.changes.models import Change
-from app.changes.schemas import ChangeList, ChangeListed, ChangeOut, PartOut, PictureOut, TextOut, WatchName
+from app.changes.schemas import (
+    ChangeList,
+    ChangeListed,
+    ChangeOut,
+    FeedbackIn,
+    PartOut,
+    PictureOut,
+    TextOut,
+    WatchName,
+)
 from app.checks.problems import ProblemOut
 from app.db import Db
 from app.logins.models import Login
@@ -79,6 +88,8 @@ async def read(id: UUID, db: Db) -> ChangeOut:
         **_listed(change, watch, states.get(change.id, "none")).model_dump(),
         url=watch.url,
         wish=change.wish,
+        feedback=change.feedback,
+        can_correct=service.correction_for(change) is not None,
         # Can take a second for very long texts, and other requests shouldn't wait for it.
         texts=await run_in_threadpool(compare),
         before_picture=await picture(change.before_picture_id),
@@ -89,6 +100,11 @@ async def read(id: UUID, db: Db) -> ChangeOut:
 @router.post("/changes/{id}/read", status_code=204)
 async def mark_read(id: UUID, request: Request, db: Db) -> None:
     await service.mark_read(db, id, request.app.state.clock())
+
+
+@router.put("/changes/{id}/feedback", status_code=204)
+async def give_feedback(id: UUID, body: FeedbackIn, request: Request, db: Db) -> None:
+    await service.correct(db, id, body.feedback, request.app.state.clock())
 
 
 class Attention(BaseModel):

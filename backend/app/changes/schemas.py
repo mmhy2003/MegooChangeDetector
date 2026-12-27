@@ -58,8 +58,17 @@ class PictureOut(BaseModel):
         return picture and cls.model_validate(picture, from_attributes=True)
 
 
+Feedback = Literal["not_useful", "should_have_told"]
+
+
+class FeedbackIn(BaseModel):
+    feedback: Feedback | None  # None takes it back
+
+
 class ChangeOut(ChangeListed):
     wish: str
+    feedback: Feedback | None
+    can_correct: bool
     url: str
     texts: list[TextOut]
     before_picture: PictureOut | None

@@ -13,6 +13,7 @@ from app.alerts.bot import Bot
 from app.alerts.channel import GaveUp, TryLater, set_problem
 from app.alerts.models import Alert, ChannelProblem, TelegramBot
 from app.alerts.telegram import Telegram
+from app.changes.models import Change
 from app.config import get_settings
 from app.watches.models import Watch
 from tests.alerts.pretend import PretendService
@@ -65,8 +66,9 @@ class PretendTelegram:
         who = {"id": chat, "first_name": "Sam", "last_name": "Lee", "username": "samlee"}
         self._add(message={"message_id": 1, "chat": {"id": chat, "type": kind}, "from": who, "text": text})
 
-    def taps(self, data, chat=ME):
+    def taps(self, data, chat=ME, buttons=()):
         message = {"message_id": 7, "chat": {"id": chat, "type": "private"}}
+        message["reply_markup"] = {"inline_keyboard": [[button] for button in buttons]}
         self._add(callback_query={"id": "q1", "from": {"id": chat}, "message": message, "data": data})
 
 
@@ -367,6 +369,59 @@ async def test_pause_and_resume(link, service, watch, sessions):
         edited = service.calls("editMessageReplyMarkup")[-1]
         assert [b["text"] for b in edited["reply_markup"]["inline_keyboard"][0]] == ["Open page", button]
         service.service.requests.clear()
+
+
+@pytest.fixture
+async def judged_change(db, watch, clock):
+    """AI has decided to alert about it."""
+    change = Change(watch_id=watch.id, found_at=clock(), description="d", texts=[], verdict="alert", wish="w")
+    db.add(change)
+    await db.commit()
+    return change
+
+
+async def test_not_useful(link, service, judged_change, sessions, channel, alert, watch):
+    await link()
+    alert.change_id = judged_change.id
+    await channel.send(alert)
+    rows = service.calls("sendMessage")[-1]["reply_markup"]["inline_keyboard"]
+    button = {"text": "Not useful", "callback_data": f"n:{judged_change.id}"}
+    assert [b["text"] for b in rows[0]] == ["Open page", "Pause"] and rows[1] == [button]
+
+    async def edited(n):
+        await until(lambda: asyncio.sleep(0, len(service.calls("editMessageReplyMarkup")) == n))
+        return service.calls("editMessageReplyMarkup")[-1]["reply_markup"]["inline_keyboard"]
+
+    service.taps(f"p:{watch.id}", buttons=[button])  # leaves the other button alone
+    rows = await edited(1)
+    assert [b["text"] for b in rows[0]] == ["Open page", "Resume"] and rows[1] == [button]
+    service.taps(button["callback_data"], buttons=[button])
+    assert len(await edited(2)) == 1
+    assert service.calls("answerCallbackQuery")[-1]["text"] == "Thanks. AI will remember that."
+    async with sessions() as db:
+        assert (await db.get(Change, judged_change.id)).feedback == "not_useful"
+
+
+async def test_not_useful_from_a_stranger_or_too_late(link, service, judged_change, sessions, db):
+    await link()
+    service.taps(f"n:{judged_change.id}", chat=STRANGER)
+    await handled(service, sessions)
+    async with sessions() as session:
+        assert (await session.get(Change, judged_change.id)).feedback is None
+    await db.delete(judged_change)
+    await db.commit()
+    service.taps(f"n:{judged_change.id}")
+    await until(lambda: asyncio.sleep(0, service.calls("answerCallbackQuery")))
+    assert service.calls("answerCallbackQuery")[-1]["text"] == "This change doesn't exist any more."
+
+
+async def test_only_what_ai_decided_can_be_corrected(link, service, judged_change, channel, alert, db):
+    await link()
+    judged_change.verdict = "failed"
+    await db.commit()
+    alert.change_id = judged_change.id
+    await channel.send(alert)
+    assert len(service.calls("sendMessage")[-1]["reply_markup"]["inline_keyboard"]) == 1
 
 
 async def test_strangers_cannot_do_anything(link, service, watch, sessions):

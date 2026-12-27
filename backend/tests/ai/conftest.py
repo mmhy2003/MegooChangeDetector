@@ -5,9 +5,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.ai.asking import Asker
-from app.ai.jobs import Trials
+from app.ai.jobs import Judging, Trials, judge_or_alert
 from app.ai.models import AiModel
+from app.alerts.models import Alert
+from app.changes.describe import describe
+from app.changes.models import Change, ChangedText
 from app.jobs import queue
+from app.watches import service
+from app.watches.models import Watch
+from app.watches.schemas import WatchIn
 from tests.alerts.pretend import PretendService
 
 
@@ -93,3 +99,72 @@ def add_model(signed_in, try_models, db):
         )
 
     return add_model
+
+
+# From a change to its alert
+
+
+@pytest.fixture
+async def model(add_model, container, says):
+    model = await add_model(name="Luna")
+    container.requests.clear()
+    says(judged("yes"))
+    return model
+
+
+@pytest.fixture
+async def watch(db, signed_in, clock):
+    areas = [{"name": "Price", "selector": "#p"}]
+    new = WatchIn(
+        url="https://shop.example/secret-path?token=1", name="Shoes", areas=areas, wish="it gets cheaper"
+    )
+    watch = await service.create(db, new, clock())
+    watch.areas[0].text = watch.areas[0].told = "$500"
+    await db.commit()
+    return watch
+
+
+@pytest.fixture
+def change(sessions, watch, clock):
+    """What a check does that finds another price."""
+
+    async def change(after):
+        async with sessions.begin() as db:
+            found = await db.get(Watch, watch.id)
+            area = found.areas[0]
+            texts = [ChangedText(position=0, area_id=area.id, name="Price", before=area.text, after=after)]
+            area.text = after
+            change = Change(watch_id=found.id, found_at=clock(), texts=texts, description=describe(texts))
+            db.add(change)
+            await db.flush()
+            await judge_or_alert(db, found, change, clock(), {})
+        clock.advance(seconds=1)
+        return change.id
+
+    return change
+
+
+@pytest.fixture
+def judge(sessions, asker, clock):
+    """Does what's to be judged. Gives back how many."""
+
+    async def judge():
+        done = 0
+        while True:
+            async with sessions.begin() as db:
+                job = await queue.take(db, clock(), ["judge"])
+            if job is None:
+                return done
+            await Judging(sessions, asker, clock).run(job)
+            done += 1
+
+    return judge
+
+
+@pytest.fixture
+def alerts(sessions):
+    async def alerts():
+        async with sessions() as db:
+            return list(await db.scalars(select(Alert.body).order_by(Alert.created_at)))
+
+    return alerts

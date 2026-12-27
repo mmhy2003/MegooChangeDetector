@@ -92,6 +92,12 @@ def page(text: str) -> str:
     return f"<page>\n{re.sub(r'<(\s*/?\s*page\s*)>', r'\1', text, flags=re.IGNORECASE)}\n</page>"
 
 
+def example(changed: Sequence[Changed], wanted: bool) -> Example:
+    """An earlier change that the user has corrected."""
+    shown = [f"{' '.join(a.name.split())}:\n{_changes(a.before, a.after)[0]}" for a in changed]
+    return Example("\n".join(shown)[:LONGEST_EXAMPLE], wanted)
+
+
 def understand(answer: dict, wish: str, changed: Sequence[Changed], shortened: bool) -> Judgement:
     clear_no = answer["matters"] == "no" and not shortened and wish != ""
     summary = " ".join(answer["summary"].split())

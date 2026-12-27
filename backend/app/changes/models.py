@@ -30,6 +30,9 @@ class Change(Base):
     highlight: Mapped[str | None]  # the words of the summary that are new
     wish: Mapped[str] = mapped_column(default="", server_default="")  # of the watch at that time
     model_name: Mapped[str | None]
+    # What the user says about AI's decision: not_useful (for alert) or should_have_told (for ignored)
+    feedback: Mapped[str | None]
+    feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     texts: Mapped[list["ChangedText"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True, order_by="ChangedText.position", lazy="raise"

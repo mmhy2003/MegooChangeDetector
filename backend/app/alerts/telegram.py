@@ -19,6 +19,8 @@ from app.account.service import get_account
 from app.alerts.channel import GaveUp, TryLater, problem_solved
 from app.alerts.models import Alert, TelegramBot
 from app.alerts.text import shorten
+from app.changes.models import Change
+from app.changes.service import correction_for
 from app.clock import Clock
 from app.errors import AppError
 from app.events import tell
@@ -87,11 +89,12 @@ class Telegram:
         async with self._sessions() as db:
             bot, account = await db.get(TelegramBot, 1), await get_account(db)
             watch = await db.get(Watch, alert.watch_id) if alert.watch_id else None
+            change = await db.get(Change, alert.change_id) if alert.change_id else None
         if bot is None or bot.chat is None:
             raise GaveUp(NOT_CONNECTED, by_user=True)
         token = read_token(bot)
         address = _address(alert, watch, account.app_address if account else None)
-        buttons = keyboard(watch) if alert.kind == "change" and watch else _open(address, alert.kind)
+        buttons = keyboard(watch, change) if alert.kind == "change" and watch else _open(address, alert.kind)
         try:
             await self._write(token, bot.chat, _text(alert), buttons)
         except Refused as error:
@@ -116,17 +119,21 @@ class Telegram:
             },
         )
 
-    async def change_buttons(self, token: str, chat: int, message: int, watch: Watch) -> None:
+    async def change_buttons(
+        self, token: str, chat: int, message: int, watch: Watch, about: Change | None
+    ) -> None:
+        """`about`: the change that can still be called not useful."""
+
         async def change(buttons: Keyboard) -> None:
             markup = {"inline_keyboard": buttons}
             fields = {"chat_id": chat, "message_id": message, "reply_markup": markup}
             await self.call(token, "editMessageReplyMarkup", fields)
 
         try:
-            await change(keyboard(watch))
+            await change(keyboard(watch, about))
         except Refused as error:
             if _is_about_a_button(error):
-                await change(without_addresses(keyboard(watch)))
+                await change(without_addresses(keyboard(watch, about)))
 
     async def send_test(self) -> None:
         test = Alert(id=uuid4(), kind="test", title="Megoo", body="This is a test. Alerts arrive here.")
@@ -188,12 +195,15 @@ def _is_about_a_button(error: Refused) -> bool:
 # What a message looks like
 
 
-def keyboard(watch: Watch) -> Keyboard:
-    """Under an alert about a change."""
+def keyboard(watch: Watch, change: Change | None = None) -> Keyboard:
+    """Under an alert about a change. AI can be corrected if it has decided about this one."""
     action, label = ("r", "Resume") if watch.paused else ("p", "Pause")
-    return [
+    rows = [
         [{"text": "Open page", "url": watch.url}, {"text": label, "callback_data": f"{action}:{watch.id}"}]
     ]
+    if change and not change.feedback and correction_for(change) == "not_useful":
+        rows.append([{"text": "Not useful", "callback_data": f"n:{change.id}"}])
+    return rows
 
 
 def without_addresses(buttons: Keyboard | None) -> Keyboard:
