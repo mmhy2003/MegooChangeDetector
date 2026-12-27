@@ -108,53 +108,57 @@ export function SelectionBar({ open, selected, tags, onAll, onDone }: Props) {
         </section>
       )}
 
-      <Dialog ref={tagDialog} title={`Tag ${count(selected.length)}`}>
-        <form
-          className="mt-3 grid gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void act("add_tag");
-          }}
-        >
-          <div className="grid gap-1.5">
-            <Label htmlFor={tagId}>Tag</Label>
-            <Input id={tagId} value={tag} onChange={(event) => setTag(event.target.value)} list={`${tagId}-known`} maxLength={30} autoComplete="off" required />
-            <datalist id={`${tagId}-known`}>
-              {tags.map((known) => (
-                <option key={known} value={known} />
-              ))}
-            </datalist>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={busy || !tag.trim()}>
-              Add
-            </Button>
-            <Button type="button" variant="outline" disabled={busy || !tag.trim()} onClick={() => act("remove_tag")}>
-              Remove
-            </Button>
-            <Button type="button" variant="ghost" onClick={() => tagDialog.current!.close()}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      </Dialog>
+      {open && (
+        <>
+          <Dialog ref={tagDialog} title={`Tag ${count(selected.length)}`}>
+            <form
+              className="mt-3 grid gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void act("add_tag");
+              }}
+            >
+              <div className="grid gap-1.5">
+                <Label htmlFor={tagId}>Tag</Label>
+                <Input id={tagId} value={tag} onChange={(event) => setTag(event.target.value)} list={`${tagId}-known`} maxLength={30} autoComplete="off" required />
+                <datalist id={`${tagId}-known`}>
+                  {tags.map((known) => (
+                    <option key={known} value={known} />
+                  ))}
+                </datalist>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" disabled={busy || !tag.trim()}>
+                  Add
+                </Button>
+                <Button type="button" variant="outline" disabled={busy || !tag.trim()} onClick={() => act("remove_tag")}>
+                  Remove
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => tagDialog.current!.close()}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          </Dialog>
 
-      <Dialog ref={deleteDialog} title={`Delete ${count(selected.length)} and ${selected.length === 1 ? "its" : "their"} history?`}>
-        <ul className="mt-2 list-disc pl-5 text-sm wrap-anywhere">
-          {some(selected.map((watch) => watch.name), LISTED).map((name, i) => (
-            <li key={i}>{name}</li>
-          ))}
-        </ul>
-        <p className="mt-2 text-sm text-muted-foreground">This can&apos;t be undone.</p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => deleteDialog.current!.close()}>
-            Keep {selected.length === 1 ? "it" : "them"}
-          </Button>
-          <Button variant="destructive" disabled={busy} onClick={() => act("delete")}>
-            Delete
-          </Button>
-        </div>
-      </Dialog>
+          <Dialog ref={deleteDialog} title={`Delete ${count(selected.length)} and ${selected.length === 1 ? "its" : "their"} history?`}>
+            <ul className="mt-2 list-disc pl-5 text-sm wrap-anywhere">
+              {some(selected.map((watch) => watch.name), LISTED).map((name, i) => (
+                <li key={i}>{name}</li>
+              ))}
+            </ul>
+            <p className="mt-2 text-sm text-muted-foreground">This can&apos;t be undone.</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => deleteDialog.current!.close()}>
+                Keep {selected.length === 1 ? "it" : "them"}
+              </Button>
+              <Button variant="destructive" disabled={busy} onClick={() => act("delete")}>
+                Delete
+              </Button>
+            </div>
+          </Dialog>
+        </>
+      )}
     </div>
   );
 }

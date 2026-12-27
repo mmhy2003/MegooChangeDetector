@@ -15,7 +15,7 @@ const waits = ({ login, paused }: Watch) => login !== null && login.state !== "r
 
 /** What's going on with a watch, in one line. */
 function happening(watch: Watch, timezone: string, now: Date): string {
-  if (watch.problem) return watch.problem.title;
+  if (watch.problem) return `${watch.paused ? "Paused. " : ""}${watch.problem.title}`;
   if (watch.paused) return "Paused";
   if (waits(watch)) return `Waits for you to sign in to ${watch.login!.name}`;
   if (watch.checking) return watch.last_checked_at ? "Checking now…" : "Reading it for the first time…";
