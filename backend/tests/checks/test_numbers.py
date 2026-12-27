@@ -84,5 +84,5 @@ def test_a_clear_number_shows_the_sign(text, point):
 @pytest.mark.parametrize("text", ["1" * 200_000, "1." * 100_000, "1 " * 100_000, "1.234" * 40_000])
 def test_long_texts_take_no_time(text):
     start = time.monotonic()
-    numbers_in(text)
-    assert time.monotonic() - start < 1
+    assert len(numbers_in(text)) <= 100
+    assert time.monotonic() - start < 0.5

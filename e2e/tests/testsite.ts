@@ -68,7 +68,7 @@ export async function tapOn(page: Page, text: string) {
   await picture.click({ position: { x: (box[0] + box[2] / 2) * scale, y: (box[1] + box[3] / 2) * scale } });
 }
 
-type Settings = { name?: string; areas?: { name: string; selector: string | null; may_disappear?: boolean }[] } & Record<string, unknown>;
+type Settings = { name?: string; areas?: { name: string; selector: string | null; may_disappear?: boolean; rule?: string; wanted?: string }[] } & Record<string, unknown>;
 
 /** Adds a watch without going through the screen, and waits until it has been read. */
 export async function addWatch(page: Page, site: WatchedPage, settings: Settings = {}): Promise<string> {

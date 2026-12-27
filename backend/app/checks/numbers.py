@@ -10,6 +10,7 @@ type Point = Literal[".", ","]
 
 ARABIC_POINT = "\u066b"  # always stands before decimals
 APOSTROPHE = "'"
+MOST = 100  # numbers. Nobody needs more, and a page can have very many
 
 _STEERING = {*range(0x200E, 0x2010), 0x061C, *range(0x202A, 0x202F), *range(0x2066, 0x206A)}
 _THOUSANDS = {"\u066c": APOSTROPHE, "\u2019": APOSTROPHE, "\u00a0": " ", "\u2009": " ", "\u202f": " "}
@@ -31,15 +32,17 @@ def numbers_in(text: str, point: Point | None = None) -> list[Number]:
     text = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text)
     found: list[Number] = []
     for chain in _CHAIN.finditer(text):
+        if len(found) >= MOST:
+            break
         parts = re.split(r"([^0-9])", chain[0])
         groups, signs = parts[::2], parts[1::2]
         i, start = 0, True
-        while i < len(groups):
+        while i < len(groups) and len(found) < MOST:
             number, i = _read(groups, signs, i, point)
             negative = start and _has_minus(text, chain.start())
             found += [_negative(n) for n in number] if negative else number
             start = False
-    return found
+    return found[:MOST]
 
 
 def _read(groups: list[str], signs: list[str], i: int, point: Point | None) -> tuple[list[Number], int]:
@@ -59,7 +62,7 @@ def _read(groups: list[str], signs: list[str], i: int, point: Point | None) -> t
         while last < len(groups) and signs[last - 1] == sign:
             last += 1
         if last - i > 2:
-            return [_clear(group, None, None) for group in groups[i:last]], last
+            return [_clear(group, None, None) for group in groups[i:last][:MOST]], last
         return [_clear(first, groups[i + 1], sign)], last
 
     whole = "".join(groups[i:end])
