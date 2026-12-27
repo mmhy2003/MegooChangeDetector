@@ -102,7 +102,7 @@ def understand(answer: dict, wish: str, changed: Sequence[Changed], shortened: b
     clear_no = answer["matters"] == "no" and not shortened and wish != ""
     summary = " ".join(answer["summary"].split())
     texts = [wish, *(t for area in changed for t in (area.name, area.before, area.after, area.told or ""))]
-    if not 0 < len(summary) <= LONGEST_SUMMARY or not _numbers(summary) <= _known_numbers(texts):
+    if not 0 < len(summary) <= LONGEST_SUMMARY or not _all_known(summary, _known_numbers(texts)):
         summary = None  # a wrong date would be worse than a dry sentence
     highlight = " ".join(answer["highlight"].split())
     if not summary or not highlight or highlight not in summary or highlight == summary:
@@ -182,6 +182,7 @@ def _shorten(parts: list[str]) -> tuple[list[str], bool]:
 # Numbers
 
 _NUMBER = re.compile(r"\d+(?:[.,٫٬'’]\d+)*")  # noqa: RUF001
+_SPACED = re.compile(r"(?<!\d)\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)")  # "1 299"
 
 
 def plain_digits(text: str) -> str:
@@ -190,11 +191,27 @@ def plain_digits(text: str) -> str:
 
 
 def _numbers(text: str) -> set[str]:
-    return {re.sub(r"\D", "", number) for number in _NUMBER.findall(plain_digits(text))}
+    """Without what separates groups of digits, and without zeros in front: "03" is 3, and "1,299" is 1299."""
+    return {_one(number) for number in _NUMBER.findall(plain_digits(text))}
+
+
+def _one(number: str) -> str:
+    digits = re.sub(r"\D", "", number)
+    return digits.lstrip("0") or "0" if digits == number else digits  # "0.50" isn't 50
 
 
 def _known_numbers(texts: Sequence[str]) -> set[str]:
-    """Also without the cents, if there are none: "620.00" is 620."""
+    """In every way in which they could be meant. "10 200" can be one number or two."""
     text = plain_digits("\n".join(texts))
-    whole = {re.sub(r"\D", "", re.sub(r"\D0+$", "", number)) for number in _NUMBER.findall(text)}
-    return _numbers(text) | whole
+    # Also without the cents, if there are none: "620.00" is 620.
+    whole = {_one(re.sub(r"\D0+$", "", number)) for number in _NUMBER.findall(text)}
+    return _numbers(text) | whole | {_joined(group) for group in _SPACED.findall(text)}
+
+
+def _joined(group: str) -> str:
+    return re.sub(r"\D", "", group)
+
+
+def _all_known(summary: str, known: set[str]) -> bool:
+    text = _SPACED.sub(lambda m: "" if _joined(m[0]) in known else m[0], plain_digits(summary))
+    return _numbers(text) <= known

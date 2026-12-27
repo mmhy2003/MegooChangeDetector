@@ -143,3 +143,25 @@ def test_a_highlight_must_be_a_part_of_the_summary(highlight, expected):
 
 def test_a_summary_on_several_lines_is_one():
     assert judged(summary=" Price:\n 620 to  480 ").summary == "Price: 620 to 480"
+
+
+@pytest.mark.parametrize(
+    "page, summary, usable",
+    [
+        ("Delivery: 03 March", "Moved to 3 March", True),
+        ("Delivery: 3 March", "Moved to 03 March", True),
+        ("Opens at 09:05", "Opens at 9:05", True),
+        ("Opens at 09:05", "Opens at 9:50", False),
+        ("1 299 kr", "Now 1299 kr", True),
+        ("1\u202f299 kr", "Now 1,299 kr", True),
+        ("1299 kr", "Now 1 299 kr", True),
+        ("03/03/2026", "موعد جديد في ٣ مارس", True),
+        ("Room 10 200 people", "Room 10 has 200 people", True),  # nobody can tell which it is
+        ("Room 10 200 people", "10200 people", True),
+        ("5 12", "512", False),
+        ("0.50 EUR", "50 EUR", False),
+        ("Zone 0", "Zone 0", True),
+    ],
+)
+def test_the_same_number_written_another_way(page, summary, usable):
+    assert bool(judged(summary=summary, highlight="", changed=[one("x", page)]).summary) is usable
