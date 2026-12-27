@@ -125,7 +125,8 @@ async def test_nonsense_is_refused(server, http):
 async def test_talks_to_nobody_else(ask, pretend, server):
     for provider in PROVIDERS:
         await ask(provider, await pretend(GOOD))
-    assert server.looked_up <= {"testsite", "127.0.0.1", "0.0.0.0", "None"}  # noqa: S104
+    ours = {"testsite", "nobody.invalid"}  # the second one from test_nobody_answers, on the same server
+    assert server.looked_up <= ours | {"127.0.0.1", "0.0.0.0", "None"}  # noqa: S104
     assert server.output == ""
 
 

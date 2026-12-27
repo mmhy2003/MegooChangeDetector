@@ -87,6 +87,12 @@ run_e2e() {
 }
 
 clean_up() {
+  take_down "$1"
+  # When there's no room for a network, Compose gives up while it's still making others.
+  [ -z "$(docker network ls -q --filter "label=com.docker.compose.project=megoo-test-$1")" ] || { sleep 3; take_down "$1"; }
+}
+
+take_down() {
   case $1 in
     e2e*) group "$1" "${E2E[@]}" --profile test --profile cloudflare down -v ;;
     setup) ;;
@@ -100,14 +106,21 @@ logs=$(mktemp -d)
 mkfifo "$logs/.slots"; exec 9<> "$logs/.slots"; printf 'xx' >&9
 one_group() {
   case $1 in e2e*) read -r -n 1 -u 9 ;; esac
-  "run_$1"; local result=$?
-  clean_up "$1" > /dev/null 2>&1
+  local result tries
+  for tries in {1..60}; do
+    "run_$1"; result=$?
+    clean_up "$1" > /dev/null 2>&1
+    # Other groups, or something else on this computer, have the networks. They give them back.
+    [ $result != 0 ] && grep "address pools have been fully subnetted" "$logs/$1" > /dev/null || break
+    : > "$logs/$1"
+    sleep 15
+  done
   case $1 in e2e*) printf 'x' >&9 ;; esac
   return $result
 }
 pids=()
 for name in "${groups[@]}"; do
-  one_group "$name" > "$logs/$name" 2>&1 &
+  one_group "$name" >> "$logs/$name" 2>&1 &  # >>, because it can start over
   pids+=($!)
 done
 
