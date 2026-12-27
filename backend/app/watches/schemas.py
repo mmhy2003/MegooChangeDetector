@@ -1,6 +1,6 @@
 import re
 from datetime import datetime, time
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -11,8 +11,10 @@ from app.checks.numbers import Point
 from app.checks.problems import ProblemOut
 from app.checks.rules import NEEDS_NUMBER, NEEDS_WORD, RuleCode, plain
 from app.errors import AppError
+from app.pages.step import Step
 
 MOST_AREAS = 20
+MOST_STEPS = 20
 SHORTEST_INTERVAL = 5
 LONGEST_URL = 2000
 
@@ -89,6 +91,12 @@ def _some_areas(areas: list[AreaIn]) -> list[AreaIn]:
     return areas
 
 
+def some_steps(steps: list[Step]) -> list[Step]:
+    if len(steps) > MOST_STEPS:
+        raise AppError(422, "too_many_steps", f"A page can have at most {MOST_STEPS} steps.")
+    return steps
+
+
 class _Settings(BaseModel):
     @model_validator(mode="after")
     def _both_hours_or_none(self):
@@ -101,6 +109,7 @@ class WatchIn(_Settings):
     url: Annotated[str, AfterValidator(usable_address)]
     name: Name = ""
     areas: Annotated[list[AreaIn], AfterValidator(_some_areas)]
+    steps: Annotated[list[Step], AfterValidator(some_steps)] = []
     tags: Annotated[list[Tag], AfterValidator(_tidy_tags)] = []
     every_minutes: Annotated[int, Field(le=60 * 24 * 365), AfterValidator(_often_enough)] = 60
     active_from: Clock | None = None
@@ -121,6 +130,7 @@ class WatchChange(_Settings):
     url: Annotated[str, AfterValidator(usable_address)] = ""
     name: Name = ""
     areas: Annotated[list[AreaIn], AfterValidator(_some_areas)] = []
+    steps: Annotated[list[Step], AfterValidator(some_steps)] = []
     tags: Annotated[list[Tag], AfterValidator(_tidy_tags)] = []
     every_minutes: Annotated[int, Field(le=60 * 24 * 365), AfterValidator(_often_enough)] = 60
     active_from: Clock | None = None
@@ -187,6 +197,8 @@ class WatchOut(BaseModel):
     ai_model_id: UUID | None
     by_flaresolverr: bool  # the site only shows the page to its browser
     areas: list[AreaOut]
+    steps: list[dict[str, Any]]
+    steps_used: dict[str, datetime]  # by their place in the list
     last_checked_at: datetime | None
     next_check_at: datetime | None
     checking: bool

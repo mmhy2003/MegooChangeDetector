@@ -36,6 +36,20 @@ class Preview(Base):
     elements: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     empty_places: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
 
+    # What gets the page ready, see step.py. The picture and the elements are from after that.
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    step_problem: Mapped[str | None]  # what couldn't be tapped
+    covered: Mapped[bool] = mapped_column(default=False, server_default="false")  # by a popup or the like
+    tappable: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+
+    # While the user gets it ready, the page stays open, see ready.py.
+    live: Mapped[str | None]  # opening or open
+    asked: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))  # the last action
+    number: Mapped[int] = mapped_column(default=0, server_default="0")  # of that action
+    answered: Mapped[int] = mapped_column(default=0, server_default="0")  # the last one that was done
+    note: Mapped[str | None]  # why nothing has happened, or why it closed
+    question: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+
     # What AI was asked to find on it, and what it found. None: it wasn't asked.
     suggesting: Mapped[str | None]  # working, ready or failed
     wish: Mapped[str] = mapped_column(default="", server_default="")

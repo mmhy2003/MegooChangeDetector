@@ -1,7 +1,7 @@
 import re
 import time
 import unicodedata
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 
 from playwright.async_api import Error as PlaywrightError
@@ -96,15 +96,18 @@ async def read(
     wait: bool = True,
     same: Callable[[Sequence[Reading]], bool] | None = None,
     hide: Sequence[Hide] = (),
+    late: Callable[[], Awaitable[bool]] | None = None,
 ) -> Snapshot:
     """Reads parts of the page, once it has finished changing.
 
     `same` says whether that's what was there the last time. Anything else is only believed when it hasn't
     changed a few seconds later: some pages show "Loading…" for a while, with nothing to tell that more
-    will come.
+    will come. `late` closes popups that have come meanwhile, and says whether there was one.
     """
     targets = [t if isinstance(t, Target) else Target(t) for t in targets]
     found = await (_when_ready(page, targets, hide) if wait else _look(page, targets, hide))
+    if late and await late():
+        found = await (_when_ready(page, targets, hide) if wait else _look(page, targets, hide))
     readings, shortened = _understand(found)
     if wait and same is not None and not same(readings):
         for _ in range(MOST_CONFIRMATIONS):

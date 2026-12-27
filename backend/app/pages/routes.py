@@ -13,7 +13,9 @@ from app.events import tell
 from app.jobs import queue
 from app.logins import service as logins
 from app.pages.models import Preview
-from app.watches.schemas import usable_address
+from app.pages.step import Step
+from app.watches.schemas import some_steps, usable_address
+from app.watches.service import saved_steps
 
 router = APIRouter()
 
@@ -21,6 +23,7 @@ router = APIRouter()
 class PreviewIn(BaseModel):
     url: Annotated[str, AfterValidator(usable_address)]
     login_id: UUID | None = None
+    steps: Annotated[list[Step], AfterValidator(some_steps)] = []  # that get it ready
 
 
 class PreviewStarted(BaseModel):
@@ -68,6 +71,10 @@ class PreviewOut(BaseModel):
     shortened: bool
     text_shortened: bool
     elements: list[dict[str, Any]]
+    steps: list[dict[str, Any]]
+    step_problem: str | None  # what couldn't be tapped
+    covered: bool  # something lies in front of a large part of it
+    tappable: list[dict[str, Any]]
     suggestion: Suggestion | None
 
 
@@ -79,6 +86,7 @@ async def start(body: PreviewIn, request: Request, db: Db) -> PreviewStarted:
         if login.state != "ready":
             raise AppError(409, "sign_in_first", f"Sign in to {login.name} first.")
     preview = Preview(id=uuid4(), url=body.url, login_id=body.login_id, state="working", created_at=now)
+    preview.steps = saved_steps(body.steps)
     db.add(preview)
     await queue.put(db, "preview", preview.id, now, urgent=True, group=body.login_id)
     return PreviewStarted(id=preview.id)

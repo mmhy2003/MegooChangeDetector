@@ -7,7 +7,19 @@ import pytest
 from app.pages.elements import covered, find, tappable
 from app.pages.loading import PageError
 from app.pages.reading import Target, read
-from app.pages.steps import Hide, NoTap, Prepared, Scroll, at, finish, hide, is_risky, prepare, risky_words
+from app.pages.steps import (
+    AlreadyDone,
+    Hide,
+    NoTap,
+    Prepared,
+    Scroll,
+    at,
+    finish,
+    hide,
+    is_risky,
+    prepare,
+    risky_words,
+)
 from app.pages.steps import tap as do_tap
 
 ELSEWHERE = "http://accounts.testsite:8000"
@@ -343,7 +355,7 @@ async def test_careful_taps_are_not_repeated(record, replay, site):
     step = (await record(html, "Order now")).model_copy(update={"careful": True, "needed": True})
     prepared, _ = await replay(html, step)
     assert prepared.done == {0}
-    with pytest.raises(PageError):
+    with pytest.raises(AlreadyDone):
         await replay(html, step, prepared=prepared)
     assert await site.count() == 1
 

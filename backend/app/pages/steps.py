@@ -13,18 +13,24 @@ from typing import Literal
 from playwright.async_api import ElementHandle, Frame, Page
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
+from pydantic import TypeAdapter
 
 from app.pages.loading import HEIGHT, PageError, runs_scripts
 from app.pages.script import about, call, keep
 from app.pages.step import Hide, Hop, Scroll, Step, Tap
 
-NEEDED_WITHIN = 10  # seconds
+LOADED_WITHIN = 10  # seconds
+NEEDED_WITHIN = 10
 OTHERS_WITHIN = 5  # for all that don't have to be there, together
 TAPPED_WITHIN = 2
 CALM_WITHIN = 3
 LONGEST_SCROLL = 15
 END_FOR = 1.5  # seconds without anything new at the end of the page
 A_MOMENT = 250  # milliseconds
+
+
+class AlreadyDone(Exception):
+    """The page was loaded again, and a careful tap may not be repeated. So it can't be got ready again."""
 
 
 @dataclass
@@ -35,6 +41,18 @@ class Prepared:
     done: set[int] = field(default_factory=set)  # careful taps. Never again in this check
 
 
+_STEPS = TypeAdapter(list[Step])
+
+
+def steps_from(saved: list[dict]) -> list[Step]:
+    return _STEPS.validate_python(saved)
+
+
+def needs_browser(steps: Sequence[Step]) -> bool:
+    """Hiding also works on a page without scripts."""
+    return any(not isinstance(step, Hide) for step in steps)
+
+
 def hide(steps: Sequence[Step]) -> list[Hide]:
     return [step for step in steps if isinstance(step, Hide)]
 
@@ -43,15 +61,22 @@ async def prepare(page: Page, steps: Sequence[Step], prepared: Prepared) -> None
     """Does what the user did, in order. Raises PageError if something that has to be there isn't."""
     left = float(OTHERS_WITHIN)
     has_scripts = runs_scripts(page)
+    if has_scripts and needs_browser(steps):
+        try:  # the frames too, in which many popups are
+            await page.wait_for_load_state("load", timeout=LOADED_WITHIN * 1000)
+        except PlaywrightTimeout:
+            pass
     for i, step in enumerate(steps):
         await _hide(page, steps, prepared)
         if isinstance(step, Scroll) and has_scripts:
             await scroll_to_the_end(page)
         if not isinstance(step, Tap):
             continue
+        if i in prepared.done:
+            raise AlreadyDone
         start = time.monotonic()
         worked = False
-        if has_scripts and i not in prepared.done:
+        if has_scripts:
             if step.careful:
                 prepared.done.add(i)  # before, because nobody knows what happens if it's cut off
             wait = NEEDED_WITHIN if step.needed else left
@@ -67,11 +92,11 @@ async def prepare(page: Page, steps: Sequence[Step], prepared: Prepared) -> None
     await _hide(page, steps, prepared)
 
 
-async def finish(page: Page, steps: Sequence[Step], prepared: Prepared) -> None:
-    """Right before reading: popups can be late."""
-    if runs_scripts(page):
-        await _close_late_ones(page, steps, prepared)
+async def finish(page: Page, steps: Sequence[Step], prepared: Prepared) -> bool:
+    """Right before reading: popups can be late. Whether there was one."""
+    closed = runs_scripts(page) and await _close_late_ones(page, steps, prepared)
     await _hide(page, steps, prepared)
+    return closed
 
 
 async def _close_late_ones(page: Page, steps: Sequence[Step], prepared: Prepared) -> bool:

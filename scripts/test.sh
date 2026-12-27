@@ -14,7 +14,7 @@ page_tests() {
 }
 # Two groups, because one browser can only do so much at once.
 run_pages() { page_tests pages tests/pages --ignore-glob "*/test_checks*" --ignore-glob "*/test_automatic*"; }
-run_checks() { page_tests checks tests/pages/test_checks*.py tests/pages/test_automatic.py; }
+run_checks() { page_tests checks tests/pages/test_checks.py tests/pages/test_checks_with_login.py tests/pages/test_automatic.py; }
 # With the real FlareSolverr. Its log must not contain what it was given.
 run_solver() {
   [ "$(grep -h "image: .*flaresolverr" compose.yaml compose.test.yaml | sort -u | wc -l)" = 1 ] ||

@@ -367,3 +367,47 @@ async def test_a_check_beside_another_one_does_not_sign_out(setup):
     async with s.sessions.begin() as db:
         assert not await service.signed_out(db, s.login, old.version, old.renewals, s.clock(), {})
     assert await s.state() == "ready"
+
+
+# With steps
+
+
+COOKIES = {"do": "tap", "path": [{"selector": "#c"}], "tag": "button", "words": "Accept", "label": ""}
+
+
+@pytest.mark.parametrize("kind", ["cookie", "renewing"])
+async def test_steps_on_a_page_behind_a_login(setup, kind):
+    watching = await setup(kind, steps=[COOKIES | {"needed": False}, {"do": "scroll"}])
+    watch = await watching.check(3)
+    assert (watch["problem"], watch["areas"][0]["text"]) == (None, "14 January")
+    assert await watching.still_works()
+
+
+async def test_a_step_that_fails_because_of_a_sign_in_form(setup, site):
+    """The site shows the form at the same address, where there's no "Show more"."""
+    more = COOKIES | {"path": [{"selector": "h1"}], "tag": "h1", "words": "Your orders"}
+    watching = await setup("same", steps=[more])
+    assert (await watching.check())["problem"] is None
+    await watching.person.change(expire=True)
+    await watching.check()
+    assert await watching.state() == "signed_out"
+    assert (await watching.watch())["problem"] is None
+
+
+async def test_steps_that_lead_away_from_the_test_page(setup):
+    """Whether they're signed in is still decided on the test page."""
+    away = COOKIES | {"path": [{"selector": "#order-status"}], "tag": "span", "words": "Confirmed"}
+    watching = await setup("cookie", steps=[away])
+    assert (await watching.check(2))["problem"] is None
+    assert await watching.state() == "ready"
+
+
+async def test_what_only_a_rule_notices_also_makes_sure(setup):
+    """An icon without a text is gone, because they're signed out. That's no news about the icon."""
+    avatar = {"name": "Avatar", "selector": "#avatar", "rule": "gone"}
+    watching = await setup("same", areas=[avatar])
+    assert (await watching.check())["areas"][0]["now"] == "There"
+    await watching.person.change(expire=True)
+    await watching.check()
+    assert await watching.state() == "signed_out"
+    assert await watching.rows(Change) == []

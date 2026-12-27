@@ -1,5 +1,7 @@
 import asyncio
-from dataclasses import asdict, dataclass
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime
 
 from playwright.async_api import Page
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -13,20 +15,25 @@ from app.logins import service as logins
 from app.logins.automatic import Automatic
 from app.logins.visits import SignedOut, Visited, access, keep, visit
 from app.pages.browser import Chrome
-from app.pages.elements import Element, EmptyPlace, find
+from app.pages.elements import Element, EmptyPlace, Thing, covered, find, tappable
 from app.pages.loading import PageError
 from app.pages.models import Preview
 from app.pages.reading import photograph, read
+from app.pages.step import Step
+from app.pages.steps import Prepared, hide, prepare, steps_from
 from app.pictures import store
 
 LIMIT = 75  # seconds. Someone is waiting
 LIMIT_WITH_LOGIN = 180  # it may have to sign in first
+MORE_WITH_STEPS = 60
 MOST_TRIES = 2
 TALLEST = 10_000  # pixels of the picture
 
 
 @dataclass(frozen=True)
-class _Found:
+class Look:
+    """What the user gets to see of a page."""
+
     title: str
     picture: bytes
     size: tuple[int, int]
@@ -35,6 +42,19 @@ class _Found:
     elements: list[Element]
     empty_places: list[EmptyPlace]
     needs_login: bool
+    covered: bool
+    tappable: list[Thing]
+    step_problem: str | None = None
+
+    async def save(self, db: AsyncSession, preview: Preview, now: datetime) -> None:
+        picture = await store.save(db, self.picture, self.size, {}, now)
+        preview.title, preview.picture_id = self.title, picture.id
+        preview.width, preview.height = self.size
+        preview.shortened, preview.text_shortened = self.shortened, self.text_shortened
+        preview.elements = [asdict(e) for e in self.elements]
+        preview.empty_places = [asdict(p) for p in self.empty_places]
+        preview.covered, preview.tappable = self.covered, [asdict(t) for t in self.tappable]
+        preview.step_problem = self.step_problem
 
 
 class Previews:
@@ -59,20 +79,27 @@ class Previews:
                 await queue.finish(db, job)
                 return
             login = await access(db, preview.login_id) if preview.login_id else None
+        steps = steps_from(preview.steps)
+
+        async def look(page: Page) -> Look:
+            return await look_after(page, steps)
+
         signed_out, visited = False, None
         try:
             if job.tries > MOST_TRIES:
                 raise PageError("browser_stopped")
             if preview.login_id and login is None:
                 raise SignedOut
-            async with asyncio.timeout(LIMIT_WITH_LOGIN if login else LIMIT) as time:
+            async with asyncio.timeout(
+                (LIMIT_WITH_LOGIN if login else LIMIT) + bool(steps) * MORE_WITH_STEPS
+            ) as time:
                 more = more_of(time)
                 if login:
                     browser = await self.chrome.browser()
                     # Always make sure: nobody wants to pick something on a page for strangers.
                     try:
                         visited = await visit(
-                            browser, login, preview.url, _look, lambda _: True, self.doors, more
+                            browser, login, preview.url, look, lambda _: True, self.doors, more
                         )
                     except SignedOut:
                         if not await Automatic(self.sessions, self.chrome, self.clock, self.doors).recover(
@@ -82,12 +109,12 @@ class Previews:
                         async with self.sessions() as db:
                             login = await access(db, preview.login_id)
                         visited = await visit(
-                            browser, login, preview.url, _look, lambda _: True, self.doors, more
+                            browser, login, preview.url, look, lambda _: True, self.doors, more
                         )
                 else:
                     browser = await self.chrome.browser()
                     async with self.doors.open(browser, preview.url, more_time=more) as page:
-                        visited = Visited(await _look(page), None)
+                        visited = Visited(await look(page), None)
             result = visited.found
         except TimeoutError:
             result = PageError("too_slow")
@@ -114,22 +141,32 @@ class Previews:
                 preview.problem, preview.problem_detail = result.code, result.detail
                 preview.needs_login = login is None and result.detail in ("401", "403")
                 return
-            picture = await store.save(db, result.picture, result.size, {}, self.clock())
-            preview.state, preview.title, preview.picture_id = "ready", result.title, picture.id
-            preview.width, preview.height = result.size
-            preview.shortened, preview.text_shortened = result.shortened, result.text_shortened
-            preview.elements = [asdict(e) for e in result.elements]
-            preview.empty_places = [asdict(p) for p in result.empty_places]
+            await result.save(db, preview, self.clock())
+            preview.state = "ready"
             preview.needs_login = login is None and result.needs_login
 
 
-async def _look(page: Page) -> _Found:
-    snapshot = await read(page, [None], picture=False)
+async def look_after(page: Page, steps: Sequence[Step]) -> Look:
+    """Gets the page ready and looks at it. If a step fails, the user sees what's there instead."""
+    problem = None
+    try:
+        await prepare(page, steps, Prepared())
+    except PageError as error:
+        if error.code != "step_failed":
+            raise
+        problem = error.detail
+    return replace(await look_at(page, steps), step_problem=problem)
+
+
+async def look_at(page: Page, steps: Sequence[Step]) -> Look:
+    hidden = hide(steps)
+    snapshot = await read(page, [None], picture=False, hide=hidden)
     needs_login = await page.locator("input[type=password]:visible").count() > 0
     # Before the picture, for which the page is scrolled. What only appears then isn't there in a check.
-    found = await find(page)
+    found = await find(page, hidden)
+    in_front, things = await covered(page), await tappable(page)
     picture, size = await photograph(page, TALLEST)
-    return _Found(
+    return Look(
         title=snapshot.title,
         picture=picture,
         size=size,
@@ -138,4 +175,6 @@ async def _look(page: Page) -> _Found:
         elements=await found.measured(),
         empty_places=found.empty_places,
         needs_login=needs_login,
+        covered=in_front,
+        tappable=things,
     )
