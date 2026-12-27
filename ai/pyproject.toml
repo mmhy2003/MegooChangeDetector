@@ -1,0 +1,20 @@
+[project]
+name = "megoo-ai"
+version = "0.1.0"
+description = "Asks AI models, away from everything else"
+requires-python = ">=3.13"
+dependencies = ["aiohttp>=3.14,<4", "jsonschema>=4.25,<5", "litellm==1.113.4"]
+
+[dependency-groups]
+dev = ["pytest>=9,<10", "pytest-asyncio>=1.5,<2", "pytest-xdist>=3.8,<4"]
+
+[tool.uv]
+package = false
+# LiteLLM's releases were tampered with twice in 2026. Both were found within hours.
+exclude-newer = "14 days"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+cache_dir = "/tmp/pytest_cache"

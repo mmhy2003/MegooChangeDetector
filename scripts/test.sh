@@ -20,6 +20,7 @@ run_solver() {
   fi
 }
 run_frontend() { group frontend -f compose.test.yaml run --rm --build -T frontend-tests; }
+run_ai() { group ai -f compose.test.yaml run --rm --build -T ai-tests; }
 run_testsite() { group testsite -f compose.test.yaml run --rm --build -T testsite-tests; }
 run_setup() { scripts/test-setup.sh; }
 
@@ -72,6 +73,9 @@ run_e2e() {
       const near = Object.keys(services).filter((name) => "pages" in (services[name].networks ?? {}) && !["browser", "checker"].includes(name));
       const helpers = Object.keys(services).filter((name) => "solver" in (services[name].networks ?? {}));
       if (helpers.sort().join() !== "checker,flaresolverr" || Object.keys(services.flaresolverr.networks).join() !== "solver") { console.log("FAILED: within reach of FlareSolverr:", helpers); process.exit(1); }
+      const askers = Object.keys(services).filter((name) => "ai" in (services[name].networks ?? {}));
+      if (askers.sort().join() !== "ai,checker" || Object.keys(services.ai.networks).join() !== "ai") { console.log("FAILED: within reach of the AI container:", askers); process.exit(1); }
+      if (services.ai.environment || services.ai.volumes || !services.ai.read_only) { console.log("FAILED: the AI container has something it should not have"); process.exit(1); }
       if (near.length || Object.keys(services.browser.networks).join() !== "pages") { console.log("FAILED: within reach of the browser:", near); process.exit(1); }
       if (mounted.length) { console.log("FAILED: updates would not reach files mounted into:", mounted); process.exit(1); }' || return 1
   e2e_tests e2e account &&
@@ -89,9 +93,9 @@ clean_up() {
   esac
 }
 
-groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages frontend testsite setup e2e e2e_watching e2e_watches e2e_changes e2e_alerts e2e_logins e2e_cloudflare)
+groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages frontend testsite ai setup e2e e2e_watching e2e_watches e2e_changes e2e_alerts e2e_logins e2e_cloudflare)
 logs=$(mktemp -d)
-# Each e2e group needs four networks, and Docker has room for about 30 in all. So two at a time.
+# Each e2e group needs five networks, and Docker has room for about 30 in all. So two at a time.
 mkfifo "$logs/.slots"; exec 9<> "$logs/.slots"; printf 'xx' >&9
 one_group() {
   case $1 in e2e*) read -r -n 1 -u 9 ;; esac

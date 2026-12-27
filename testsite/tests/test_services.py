@@ -52,3 +52,25 @@ def test_telegram_keeps_calls_and_fails_once_when_told(client):
     assert telegram(client, "sendMessage", text="y").status_code == 200
     calls = client.get("/control/telegram").json()
     assert calls == [{"method": "sendMessage", "text": "x"}, {"method": "sendMessage", "text": "y"}]
+
+
+def test_ai_models_do_one_step_after_another(client):
+    steps = [{"status": 429}, {"answer": {"a": 1}, "delay": 0}]
+    client.post("/control/ai", json={"key": "k", "steps": steps})
+
+    def ask(key="k"):
+        headers = {"Authorization": f"Bearer {key}"}
+        return client.post("/ai/v1/chat/completions", json={"model": "m", "messages": []}, headers=headers)
+
+    assert ask().status_code == 429
+    for _ in range(2):  # the last step stays
+        assert ask().json()["choices"][0]["message"]["content"] == '{"a": 1}'
+    assert len(client.get("/control/ai/k").json()) == 3
+    assert client.get("/control/ai/other").json() == []
+
+
+def test_ollama_only_has_the_models_it_was_given(client):
+    client.post("/control/ai", json={"key": "small", "steps": [{"text": "hm"}]})
+    asked = [client.post("/ollama/api/chat", json={"model": name}) for name in ("small", "large")]
+    assert asked[0].json()["message"]["content"] == "hm"
+    assert asked[1].status_code == 404
