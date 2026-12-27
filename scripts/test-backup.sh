@@ -128,6 +128,15 @@ EOF
   is "databases" "$(query 'SELECT count(*) FROM pg_database')" 4
 done
 
+step "without the internet"
+cat > "$work/bin/docker" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *" build "*) echo "failed to resolve source metadata"; exit 1 ;; esac
+exec $(command -v docker) "\$@"
+EOF
+PATH="$work/bin:$PATH" restore "$backup" || fail "no restore without the internet"
+says "Restored."
+
 step "an older backup is brought up to date"
 docker compose run --rm -T --no-deps api alembic downgrade 92771ec5e61b > "$work/out" 2>&1 || fail "no downgrade"
 scripts/backup.sh older > "$work/out" 2>&1 || fail "no backup of an older version"

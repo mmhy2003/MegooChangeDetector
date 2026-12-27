@@ -24,7 +24,9 @@ if grep -Evq "$names" <<< "$found" || grep -vq '^[-d]' <<< "$kinds"; then
 fi
 grep -qx about.json <<< "$found" && grep -qx database.dump <<< "$found" || fail "This isn't a backup of Megoo."
 about=$(tar -xOf "$file" about.json)
-compose build api > /dev/null  # the version that's here now has to know the backup
+# The version that's here now has to know the backup. Building asks the internet for news, even if there's nothing
+# to do. Without it, what was built before is good enough: it refuses backups that it doesn't know.
+compose build api > /dev/null 2>&1 || echo "The app couldn't be built just now, so the version that was built before is used."
 code=0
 run api python -m app.cli can-restore <<< "$about" || code=$?
 other_key=""
