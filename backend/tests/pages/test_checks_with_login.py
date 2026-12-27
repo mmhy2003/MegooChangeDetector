@@ -420,3 +420,29 @@ async def test_what_only_a_rule_notices_also_makes_sure(setup):
     await watching.check()
     assert await watching.state() == "signed_out"
     assert await watching.rows(Change) == []
+
+
+CAREFUL = COOKIES | {
+    "path": [{"selector": "#delivery-date"}],
+    "tag": "span",
+    "words": "14 January",
+    "careful": True,
+}
+
+
+async def test_a_careful_tap_and_a_session_that_has_ended(setup):
+    """It can't look twice, and must notice it all the same."""
+    watching = await setup("cookie", steps=[CAREFUL])
+    assert (await watching.check())["problem"] is None
+    await watching.person.change(expire=True)
+    await watching.check()
+    assert await watching.state() == "signed_out"
+
+
+async def test_a_doubt_keeps_the_renewed_session(setup):
+    missing = {"name": "Gone", "selector": "#not-there"}
+    watching = await setup("renewing", steps=[CAREFUL], areas=[DATE, missing])
+    assert (await watching.check())["problem"] is None  # it would look again, and may not
+    watch = await watching.check()
+    assert (watch["problem"]["code"], await watching.state()) == ("area_missing", "ready")
+    assert await watching.still_works()  # last, because that uses it up

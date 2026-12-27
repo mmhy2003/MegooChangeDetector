@@ -112,10 +112,10 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
   });
   const [every, unit] = interval(watch?.every_minutes ?? 60);
 
-  // The steps belong to an address, as it was typed when the page was loaded, and to a login.
-  const [loaded, setLoaded] = useState({ url: watch?.url ?? "", login: watch?.login?.id ?? null });
+  // The steps belong to an address, as it was typed when the page was loaded.
+  const [loaded, setLoaded] = useState(watch?.url ?? "");
   const latestSteps = page.preview?.steps ?? watch?.steps ?? [];
-  const steps = url === loaded.url && login === loaded.login ? latestSteps : [];
+  const steps = url === loaded ? latestSteps : [];
   const startsOver = watch !== undefined && !areSame(steps, watch.steps);
   // On the open page, they've said that they want to watch the one that it has led to.
   const moved = page.preview?.url;
@@ -124,7 +124,7 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
     setLast(moved);
     if (moved && last && page.preview!.live) {
       setUrl(moved);
-      setLoaded({ url: moved, login });
+      setLoaded(moved);
       setUnsaved(true);
     }
   }
@@ -207,8 +207,8 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
     // Only while nothing has been chosen: loading the page again must not add anything by itself.
     const ask = canAsk && wish.trim() !== "" && areas.every((area) => area.suggested);
     opensNext.current = opens && !ask;
-    setLoaded({ url, login });
-    void page.load(url, login, url === loaded.url && login === loaded.login ? latestSteps : [], ask ? wanted : undefined);
+    setLoaded(url);
+    void page.load(url, login, steps, ask ? wanted : undefined);
   }
 
   const alwaysBrowser = areas.some(needsBrowser) || needsScripts(steps);

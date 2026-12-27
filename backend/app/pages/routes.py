@@ -80,10 +80,11 @@ class Action(BaseModel):
     selector: Selector | None = None
     index: Annotated[int, Field(ge=0)] | None = None
     yes: bool | None = None
+    number: int | None = None  # of the preview when it asked, for an answer
 
     @model_validator(mode="after")
     def _has_what_it_needs(self):
-        needs = {"tap": ("x", "y"), "hide": ("selector",), "remove": ("index",), "answer": ("yes",)}
+        needs = {"tap": ("x", "y"), "hide": ("selector",), "remove": ("index",), "answer": ("yes", "number")}
         if any(getattr(self, name) is None for name in needs.get(self.do, ())):
             raise ValueError("something is missing")
         return self
@@ -112,6 +113,7 @@ class PreviewOut(BaseModel):
     tappable: list[dict[str, Any]]
     live: Literal["opening", "open"] | None  # it stays open, so that the user can get it ready
     busy: bool  # with the last action
+    number: int  # of that action
     note: str | None
     question: Question | None
     suggestion: Suggestion | None
@@ -199,7 +201,6 @@ async def open_page(id: UUID, request: Request, db: Db) -> None:
             raise AppError(409, "sign_in_first", f"Sign in to {login.name} first.")
     for other in rows.values():
         other.live, other.note, other.question, other.answered = None, ELSEWHERE, None, other.number
-        await queue.remove(db, "ready", other.id)
         await tell(db, "preview", other.id)
     job = await db.scalar(select(Job).where(Job.kind == "ready", Job.subject == id))
     if preview.live and job and job.taken_until and job.taken_until > now:
@@ -212,14 +213,16 @@ async def open_page(id: UUID, request: Request, db: Db) -> None:
 @router.delete("/previews/{id}/live", status_code=204)
 async def close_page(id: UUID, db: Db) -> None:
     preview = await _locked(db, id)
+    """The checker notices. Until then, the checks of its login wait, so that nobody else uses the session."""
     preview.live = preview.note = preview.question = None
     preview.answered = preview.number
-    await queue.remove(db, "ready", id)
 
 
 @router.post("/previews/{id}/actions", status_code=202)
 async def act(id: UUID, body: Action, db: Db) -> None:
     preview = await _open_one(db, id)
+    if body.do == "answer" and (body.number != preview.number or not preview.question):
+        raise AppError(409, "changed", "The page has moved on. Look at it again.")
     preview.asked, preview.number = body.model_dump(exclude_none=True), preview.number + 1
     preview.note = None
     if body.do != "answer":

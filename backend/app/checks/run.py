@@ -88,8 +88,8 @@ def _shown(reading: Reading) -> tuple:
     return reading.text, reading.seen, reading.pictures
 
 
-class InDoubt(Exception):
-    """Something is gone, and the page can't be loaded once more to make sure."""
+# Of a PageError that isn't a problem: the page would have to be loaded once more to make sure, and may not.
+DOUBT = "doubt"
 
 
 def _may_look_again(watch: _Watch) -> bool:
@@ -98,7 +98,7 @@ def _may_look_again(watch: _Watch) -> bool:
         return True
     if watch.doubtful:
         return False
-    raise InDoubt
+    raise PageError(DOUBT)
 
 
 async def _read(page: Page, watch: _Watch, quickly: bool = False) -> Snapshot:
@@ -106,8 +106,12 @@ async def _read(page: Page, watch: _Watch, quickly: bool = False) -> Snapshot:
     steps, prepared = watch.steps, watch.prepared
     how = {"picture": not quickly, "wait": not quickly, "same": watch.is_same}
     if steps:
-        await prepare(page, steps, prepared)
-        how |= {"hide": hide(steps), "late": lambda: finish(page, steps, prepared)}
+        keep_shown = [target.selector for target in watch.targets]
+        try:
+            await prepare(page, steps, prepared, keep_shown)
+        except AlreadyDone:
+            raise PageError(DOUBT) from None
+        how |= {"hide": hide(steps), "late": lambda: finish(page, steps, prepared, keep_shown)}
     return await read(page, watch.targets, **how)
 
 
@@ -144,8 +148,6 @@ class Checks:
             else:
                 async with asyncio.timeout(LIMIT_WITH_STEPS if watch.steps else LIMIT) as time:
                     outcome = _Outcome(await self._look(watch, more_of(time)))
-        except (InDoubt, AlreadyDone):
-            outcome = _Outcome(doubt=True)
         except TimeoutError:
             outcome = _Outcome(problem=PageError("too_slow"))
         except SignedOut:
@@ -161,6 +163,8 @@ class Checks:
                     await queue.retry(db, job, self.clock())
                 return
             outcome = _Outcome(problem=error)
+        if outcome.problem and outcome.problem.code == DOUBT:
+            outcome = replace(outcome, problem=None, doubt=True)
         await self._save(job, watch, outcome)
 
     async def _load(self, job: Job) -> _Watch | None:

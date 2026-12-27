@@ -68,6 +68,8 @@ class Screen:
         return await until(met, seconds)
 
     async def act(self, do, **more):
+        if do == "answer":
+            more["number"] = (await self.now())["number"]
         r = await self.client.post(f"{self.at}/actions", json={"do": do} | more)
         assert r.status_code == 202, r.text
         return await self.until(lambda now: not now["busy"])
@@ -210,6 +212,50 @@ async def test_a_tap_that_leads_to_another_page(screen, site, window, yes):
         assert ("The other page" in texts(now)) is not window
 
 
+async def test_a_tap_that_leads_to_a_slow_page(screen, site):
+    await site.shows("<p>The other page</p>", name=f"{site.name}-2", delay=4)
+    await site.shows(f'<main><p>First</p><a href="/page/{site.name}-2">Details</a></main>')
+    screen = await screen().load(site.url)
+    await screen.open()
+    now = await screen.tap("Details")
+    assert (now["note"], now["question"]["about"]) == (None, "other_page")
+    assert "The other page" in texts(now)
+
+
+async def test_a_window_without_an_address(screen, site):
+    html = """<main><button onclick="window.open('about:blank'); this.after('Opened')">Go</button></main>"""
+    await site.shows(html)
+    screen = await screen().load(site.url)
+    await screen.open()
+    now = await screen.tap("Go")
+    assert (now["question"], now["note"]) == (None, "That address can't be watched.")
+
+
+async def test_a_page_with_odd_names(screen, site):
+    await site.shows(
+        f'<main><div id="{"x" * 600}" class="{" ".join("c" * n for n in range(5, 40))}">Advert</div></main>'
+    )
+    screen = await screen().load(site.url)
+    await screen.open()
+    (advert,) = [e for e in (await screen.now())["elements"] if e["text"] == "Advert" and e["tag"] == "div"]
+    now = await screen.act("hide", selector=advert["selector"])
+    assert now["live"] == "open"
+    assert (await screen.act("scroll"))["steps"][-1] == {"do": "scroll"}
+
+
+async def test_an_answer_belongs_to_a_question(screen, site, signed_in):
+    """Another window can still show an older one."""
+    await site.shows("<main><button>Order now</button><button>Delete</button></main>")
+    screen = await screen().load(site.url)
+    await screen.open()
+    first = await screen.tap("Order now")
+    second = await screen.tap("Delete")
+    assert second["question"]["words"] == "Delete"
+    old = {"do": "answer", "yes": True, "number": first["number"]}
+    r = await signed_in.post(f"{screen.at}/actions", json=old)
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "changed")
+
+
 async def test_a_link_within_the_page_is_an_ordinary_step(screen, site):
     onclick = "document.body.append('Opened')"
     await site.shows(f'<main><a href="#more" onclick="{onclick}">Tab</a></main>')
@@ -219,9 +265,12 @@ async def test_a_link_within_the_page_is_an_ordinary_step(screen, site):
     assert (now["question"], said(now)) == (None, ["Tab"])
 
 
+NOWHERE = {"do": "hide", "selector": "#no", "tag": "b", "id": "no", "classes": [], "words": ""}
+
+
 async def test_twenty_steps_are_enough(screen, site, sessions):
     await site.shows(f"<main><p>x</p>{MORE}</main>")
-    screen = await screen().load(site.url, steps=[{"do": "scroll"}] * 20)
+    screen = await screen().load(site.url, steps=[NOWHERE] * 20)
     async with sessions.begin() as db:
         assert len((await db.scalar(select(Preview))).steps) == 20
     await screen.open()
@@ -424,6 +473,23 @@ async def test_with_a_login(screen, setup, sessions, kind):  # noqa: F811
     assert await watching.still_works()
     watch = await watching.check()
     assert (watch["problem"], watch["areas"][0]["text"]) == (None, "14 January")
+
+
+async def test_closing_it_in_the_middle_of_an_action(screen, setup):  # noqa: F811
+    """The login's checks go on only when the page is really closed, and with what the site has renewed."""
+    watching = await setup("renewing")
+    await watching.check()
+    screen = await screen().load(watching.person.url, login_id=watching.login)
+    await screen.open()
+    await screen.act("scroll")
+    await screen.client.post(f"{screen.at}/actions", json={"do": "remove", "index": 0})
+    await asyncio.sleep(0.3)
+    assert (await screen.client.delete(f"{screen.at}/live")).status_code == 204
+    assert await watching.take() is None
+    await asyncio.wait_for(screen.task, 60)
+    assert (await screen.now())["live"] is None
+    assert await watching.still_works()
+    assert (await watching.check())["problem"] is None
 
 
 async def test_signed_out_meanwhile(screen, setup):  # noqa: F811

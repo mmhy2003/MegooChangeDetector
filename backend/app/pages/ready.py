@@ -14,6 +14,7 @@ from urllib.parse import urldefrag
 
 from playwright.async_api import Browser, Page
 from playwright.async_api import Error as PlaywrightError
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.checks.problems import explain
@@ -54,6 +55,7 @@ NO_SCRIPTS = "Taps and scrolling don't work on this site. Hiding does."
 NOTHING_HAPPENED = "Nothing happened, so this isn't a step."
 TOO_MANY = f"That's as many steps as a page can have: {MOST_STEPS}."
 NOT_THERE = "That isn't there any more."
+NO_ADDRESS = "That address can't be watched."
 TOO_SLOW = "That took too long. Try again."
 WENT_WRONG = "That didn't work. Try again."
 CLOSED_IDLE = "The page was closed after 5 minutes."
@@ -115,8 +117,9 @@ class Ready:
             self.page = None
         async with self._sessions.begin() as db:
             if not await queue.finish(db, job):
-                return  # the user has closed it, or opened another one
-            if row := await db.get(Preview, job.subject, with_for_update=True):
+                return  # it was opened again
+            row = await db.get(Preview, job.subject, with_for_update=True, populate_existing=True)
+            if row and row.live:  # or else the user has closed it, or opened another one
                 row.live, row.note, row.question, row.answered = None, note, None, row.number
                 await tell(db, "preview", row.id)
 
@@ -192,8 +195,8 @@ class Ready:
             await asyncio.sleep(self._look_every)
             async with self._sessions() as db:
                 row = await db.get(Preview, job.subject)
-                if row is None or not await queue.is_ours(db, job):
-                    return None
+                if row is None or row.live is None or not await queue.is_ours(db, job):
+                    return None  # nobody wants it any more
             if page.is_closed():
                 raise PageError("browser_stopped")
             if row.number == row.answered:
@@ -221,6 +224,8 @@ class Ready:
                 if error.code in ("browser_stopped", "login_unclear"):
                     raise
                 done = _Done(visit.steps, visit.url, note=f"{explain(error.code, error.detail).title}.")
+            except ValidationError:
+                done = _Done(visit.steps, visit.url, note=WENT_WRONG)  # odd names, that can't be written down
             except PlaywrightError:
                 if page.is_closed() or not page.context.browser.is_connected():
                     raise PageError("browser_stopped") from None
@@ -272,6 +277,9 @@ class Ready:
         same = _Done(visit.steps, visit.url)
         if not await tap(page, hit.step, 1, windows):
             return replace(same, note=NO_TAP["unreachable"])
+        address = windows[0] if windows else page.url
+        if not address.startswith(("http://", "https://")):
+            return replace(same, note=NO_ADDRESS)
         if windows:
             return replace(same, question=_question("other_page", hit, url=windows[0], window=True))
         after = await self._look(page, visit, visit.steps)
@@ -315,7 +323,7 @@ class Ready:
                 await keep(db, visit.login, session)  # also if the user has closed it meanwhile
                 visit.session = session
             row = await db.get(Preview, job.subject, with_for_update=True, populate_existing=True)
-            if row is None or not await queue.is_ours(db, job):
+            if row is None or row.live is None or not await queue.is_ours(db, job):
                 return False
             if done.look:
                 await done.look.save(db, row, self._clock())

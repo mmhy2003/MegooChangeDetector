@@ -13,7 +13,7 @@ export type Action =
   | { do: "hide"; selector: string }
   | { do: "scroll" }
   | { do: "remove"; index: number }
-  | { do: "answer"; yes: boolean };
+  | { do: "answer"; yes: boolean; number: number };
 
 /** The page while it stays open, so that the user can get it ready. */
 export type LivePage = {

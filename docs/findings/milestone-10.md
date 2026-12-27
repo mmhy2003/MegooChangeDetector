@@ -24,6 +24,8 @@
 - **A picture of the page needs scrolling,** or images are missing. But that also loads more entries in endless lists, which a check wouldn't see. If a page does that, it isn't scrolled without being asked.
 - A fault from milestone 9 came up: behind a login, a change that only a rule notices, such as an icon that is gone, was believed without making sure that the user is still signed in.
 
+- **The review found four faults that would have made a watch blind without a word,** all fixed and tested. A tap that leads to a slow page counted as failed although it was done. A careful tap behind a login never noticed that the session had ended, and a doubt threw away a session that the site had just renewed. And hiding something around a watched part hid that as well.
+
 ## Limits
 
 - What a tap sets off without a trace on the page can't be a step.

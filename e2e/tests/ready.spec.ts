@@ -174,6 +174,23 @@ test("a risky tap asks, and so does one that leads elsewhere", async ({ page }) 
   await expect(page.getByLabel("Page", { exact: true })).toHaveValue(`${SITE}/count/details`);
 });
 
+test("hiding something around what's watched leaves that alone", async ({ page }) => {
+  const shown = await site(shop(""));
+  await openChooser(page, shown.url);
+  await pick(page, "Buy shoes");
+  await getReady(page);
+  await chooser(page).getByRole("button", { name: "Hide a part" }).click();
+  await tapOn(page, "Buy shoes");
+  await chooser(page).getByRole("button", { name: "Larger" }).click();
+  await chooser(page).getByRole("button", { name: "Hide this" }).click();
+  await expect(steps(page)).toHaveCount(1, { timeout: 20_000 });
+  await done(page);
+  await page.getByRole("button", { name: "Start watching" }).click();
+  await expect(page).toHaveURL(/\/watches\/[0-9a-f-]{36}$/);
+  const id = page.url().split("/").at(-1)!;
+  await expect.poll(async () => (await readWatch(page, id)).areas[0].text, { timeout: 60_000 }).toBe("Buy shoes");
+});
+
 test("what can't be a step says why", async ({ page }) => {
   const shown = await site(`<title>x</title><body style="margin:0"><input style="width:600px;height:200px"><p style="height:500px;font-size:40px">Text</p>`);
   await openChooser(page, shown.url);

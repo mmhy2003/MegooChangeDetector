@@ -73,7 +73,7 @@ export function ReadyPanel({ preview, live, asksFirst, onAnswerFirst, hiding, on
             no="No"
             onAnswer={(yes) => {
               up();
-              live.act({ do: "answer", yes });
+              live.act({ do: "answer", yes, number: preview.number });
             }}
           />
         )}

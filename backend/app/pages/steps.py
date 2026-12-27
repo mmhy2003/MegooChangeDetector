@@ -3,6 +3,7 @@
 If it isn't certain that something is what the user tapped on, it isn't tapped.
 """
 
+import asyncio
 import re
 import time
 import unicodedata
@@ -11,13 +12,14 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Literal
 
-from playwright.async_api import ElementHandle, Frame, Page
+from playwright.async_api import ElementHandle, Frame, Page, Request
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 from pydantic import TypeAdapter
 
 from app.pages.loading import HEIGHT, PageError, runs_scripts
-from app.pages.script import about, call, keep
+from app.pages.script import about, call
+from app.pages.script import keep as hold
 from app.pages.step import Hide, Hop, Scroll, Step, Tap
 
 LOADED_WITHIN = 10  # seconds
@@ -25,6 +27,7 @@ NEEDED_WITHIN = 10
 OTHERS_WITHIN = 5  # for all that don't have to be there, together
 TAPPED_WITHIN = 2
 CALM_WITHIN = 3
+MOVED_WITHIN = 20  # until the page is there to which a tap leads
 LONGEST_SCROLL = 15
 END_FOR = 1.5  # seconds without anything new at the end of the page
 A_MOMENT = 250  # milliseconds
@@ -58,8 +61,13 @@ def hide(steps: Sequence[Step]) -> list[Hide]:
     return [step for step in steps if isinstance(step, Hide)]
 
 
-async def prepare(page: Page, steps: Sequence[Step], prepared: Prepared) -> None:
-    """Does what the user did, in order. Raises PageError if something that has to be there isn't."""
+async def prepare(
+    page: Page, steps: Sequence[Step], prepared: Prepared, keep: Sequence[str | None] = ()
+) -> None:
+    """Does what the user did, in order. Raises PageError if something that has to be there isn't.
+
+    `keep`: selectors of what is watched, and so never hidden.
+    """
     left = float(OTHERS_WITHIN)
     has_scripts = runs_scripts(page)
     if has_scripts and needs_browser(steps):
@@ -68,7 +76,7 @@ async def prepare(page: Page, steps: Sequence[Step], prepared: Prepared) -> None
         except PlaywrightTimeout:
             pass
     for i, step in enumerate(steps):
-        await _hide(page, steps, prepared)
+        await _hide(page, steps, prepared, keep)
         if isinstance(step, Scroll) and has_scripts:
             await scroll_to_the_end(page)
         if not isinstance(step, Tap):
@@ -90,13 +98,15 @@ async def prepare(page: Page, steps: Sequence[Step], prepared: Prepared) -> None
             raise PageError("step_failed", step.words or step.label)
         else:
             left = max(0, left - (time.monotonic() - start))
-    await _hide(page, steps, prepared)
+    await _hide(page, steps, prepared, keep)
 
 
-async def finish(page: Page, steps: Sequence[Step], prepared: Prepared) -> bool:
+async def finish(
+    page: Page, steps: Sequence[Step], prepared: Prepared, keep: Sequence[str | None] = ()
+) -> bool:
     """Right before reading: popups can be late. Whether there was one."""
     closed = runs_scripts(page) and await _close_late_ones(page, steps, prepared)
-    await _hide(page, steps, prepared)
+    await _hide(page, steps, prepared, keep)
     return closed
 
 
@@ -112,11 +122,11 @@ async def _close_late_ones(page: Page, steps: Sequence[Step], prepared: Prepared
     return closed
 
 
-async def _hide(page: Page, steps: Sequence[Step], prepared: Prepared) -> None:
+async def _hide(page: Page, steps: Sequence[Step], prepared: Prepared, keep: Sequence[str | None]) -> None:
     places = [i for i, step in enumerate(steps) if isinstance(step, Hide)]
     if places:
         parts = [steps[i].model_dump() for i in places]
-        found = await call(page, "hide", {"parts": parts, "keep": []})
+        found = await call(page, "hide", {"parts": parts, "keep": list(keep)})
         prepared.used |= {i for i, there in zip(places, found, strict=True) if there}
 
 
@@ -136,8 +146,10 @@ async def tap(page: Page, step: Tap, wait: float, windows: list[str] | None = No
             if element:
                 x, y = step.place or (None, None)
                 place = {"position": {"x": x, "y": y}} if step.place else {}
-                await element.click(timeout=TAPPED_WITHIN * 1000, **place)
-                await _calm(page, windows)
+                # First only whether nothing is in front of it. What takes long after that is the page that
+                # the tap leads to, and not the tap.
+                await element.click(timeout=TAPPED_WITHIN * 1000, trial=True, **place)
+                await _tapped(page, element, place, windows)
                 return True
         except PlaywrightTimeout:
             pass  # something is in front of it, or it keeps moving
@@ -152,6 +164,34 @@ async def tap(page: Page, step: Tap, wait: float, windows: list[str] | None = No
 
 async def is_there(page: Page, step: Tap) -> bool:
     return await _find(page, step) is not None
+
+
+async def _tapped(page: Page, element: ElementHandle, place: dict, windows: list[str] | None) -> None:
+    """From here on, it counts as done."""
+    leaving, arrived = asyncio.Event(), asyncio.Event()
+
+    def asked(request: Request) -> None:
+        if request.is_navigation_request() and request.frame == page.main_frame:
+            leaving.set()
+
+    def failed(request: Request) -> None:  # such as a download
+        if request.is_navigation_request() and request.frame == page.main_frame:
+            arrived.set()
+
+    listeners = {"request": asked, "requestfailed": failed, "domcontentloaded": lambda _: arrived.set()}
+    for event, listener in listeners.items():
+        page.on(event, listener)
+    try:
+        with suppress(PlaywrightTimeout):
+            await element.click(timeout=TAPPED_WITHIN * 1000, no_wait_after=True, **place)
+        await _calm(page, windows)
+        if leaving.is_set():
+            with suppress(TimeoutError):  # a site that doesn't answer
+                await asyncio.wait_for(arrived.wait(), MOVED_WITHIN)
+            await _calm(page, windows)
+    finally:
+        for event, listener in listeners.items():
+            page.remove_listener(event, listener)
 
 
 async def _calm(page: Page, windows: list[str] | None) -> None:
@@ -177,12 +217,12 @@ async def _find(page: Page, step: Tap) -> ElementHandle | None:
     for hop in step.path:
         here.append(hop.model_dump())
         if hop.into == "frame":
-            around = (await keep(frame, "follow", here)).as_element()
+            around = (await hold(frame, "follow", here)).as_element()
             frame, here = (await around.content_frame() if around else None), []
             if frame is None:
                 break
     if frame:
-        found = (await keep(frame, "atItsPlace", {"path": here, **what})).as_element()
+        found = (await hold(frame, "atItsPlace", {"path": here, **what})).as_element()
         if found:
             return found
         only = await _only_one([frame], what)
@@ -195,7 +235,7 @@ async def _only_one(frames: Sequence[Frame], what: dict) -> ElementHandle | None
     found = []
     for frame in frames:
         try:
-            alike = await keep(frame, "lookAlikes", what)
+            alike = await hold(frame, "lookAlikes", what)
             count = await alike.evaluate("all => all.length")
             if count:
                 found += [(await alike.get_property("0")).as_element()] * count
@@ -229,7 +269,7 @@ async def at(page: Page, x: float, y: float) -> Hit | NoTap:
     frame, path, front = page.main_frame, [], False
     while True:
         what = "([source, x, y, behind]) => source.deepest(x, y, { behind })"
-        source = await keep(frame, "itself")
+        source = await hold(frame, "itself")
         element = (await frame.evaluate_handle(what, [source, x, y, behind])).as_element()
         inner = await element.content_frame() if element else None
         if inner is None:
@@ -257,17 +297,19 @@ async def at(page: Page, x: float, y: float) -> Hit | NoTap:
 
 # "Order now" is risky, "Sort order" and "Your orders" aren't. Whole words, without accents.
 _RISKY = """
-    buy, order, (place|submit) (your |my |the )?order, purchase, pay( now)?, check ?out, donate, send, submit,
-    delete, remove, cancel (my |your |the )?(order|subscription|account|booking|membership), subscribe,
-    sign up, book( now)?, reserve,
+    buy, order, (place|submit) (your |my |the |a )?(order|bid), purchase, pay( now)?, check ?out, donate,
+    send, submit, delete, remove, cancel (my |your |the )?(order|subscription|account|booking|membership),
+    subscribe, unsubscribe, sign (up|out|off), log ?(out|off), book( now)?, reserve, vote, bid,
+    add to (your |my |the )?(cart|basket|bag|trolley),
     kaufen, bestellen, (be)?zahlen, spenden, senden, absenden, abschicken, loschen, entfernen, kundigen,
-    stornieren, abonnieren, buchen, reservieren,
-    acheter, commander, payer, envoyer, supprimer, resilier, s'?abonner, reserver, donner,
-    annuler (ma|la|mon|l')? ?(commande|abonnement),
-    comprar, pedir, pagar, enviar, eliminar, borrar, suscribir(se|me), reservar, donar,
-    cancelar (mi |el |la )?(pedido|suscripcion),
-    اشتر, اشتري, شراء, اطلب, طلب, ادفع, دفع, ارسل, ارسال, احذف, حذف, اشترك, اشتراك, احجز, تبرع,
-    الغاء (الطلب|الاشتراك)
+    stornieren, abonnieren, abbestellen, abmelden, ausloggen, buchen, reservieren, bieten, abstimmen,
+    in den (warenkorb|einkaufswagen),
+    acheter, commander, payer, envoyer, supprimer, resilier, s'?abonner, se desabonner, reserver, donner,
+    voter, se deconnecter, deconnexion, annuler (ma|la|mon|l')? ?(commande|abonnement), ajouter au panier,
+    comprar, pedir, pagar, enviar, eliminar, borrar, suscribir(se|me), darse de baja, reservar, donar, votar,
+    cerrar sesion, cancelar (mi |el |la )?(pedido|suscripcion), (anadir|agregar) al? (la )?(carrito|cesta),
+    اشتر, اشتري, شراء, اطلب, طلب, ادفع, دفع, ارسل, ارسال, احذف, حذف, اشترك, اشتراك, احجز, تبرع, صوت,
+    (اضف|اضافه|اضافة) الى (السلة|السله|العربة), تسجيل الخروج, الغاء (الطلب|الاشتراك)
 """
 _RISKY_WORDS = re.compile(
     rf"(?<!\w)(?:{'|'.join(word.strip() for word in _RISKY.split(',') if word.strip())})(?!\w)"
@@ -277,8 +319,8 @@ _NOT_RISKY = re.compile(
 )
 # Agreeing to cookies often sends a form.
 _HARMLESS = re.compile(
-    r"accept|agree|allow|reject|decline|cookie|akzept|zustimm|ablehn|erlaub|refuse|autoris|acept|rechaz|permit"
-    r"|قبول|موافق|رفض|اوافق"
+    r"accept|agree|allow|reject|decline|cookie|akzept|zustimm|ablehn|erlaub|refuse|autoris|acept|rechaz"
+    r"|permit|قبول|موافق|رفض|اوافق"
 )
 
 

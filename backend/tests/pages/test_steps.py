@@ -333,6 +333,20 @@ async def test_the_dark_part_around_a_popup(opened, site, replay):
         ("No thanks", False),
         ("Show more", False),
         ("Continue without subscribing", False),
+        ("Add to cart", True),
+        ("Add to basket", True),
+        ("In den Warenkorb", True),
+        ("Ajouter au panier", True),
+        ("Añadir al carrito", True),
+        ("أضف إلى السلة", True),
+        ("Unsubscribe", True),
+        ("Sign out", True),
+        ("Log out", True),
+        ("Abmelden", True),
+        ("Place bid", True),
+        ("Vote", True),
+        ("Add to list", False),
+        ("Confirm my choices", False),
         ("", False),
     ],
 )
@@ -458,3 +472,59 @@ async def test_a_tap_that_can_not_be_found_again_is_not_a_step(opened, site):
         hit = await at(page, *await middle(page, "No thanks"))
         assert await do_tap(page, hit.step, wait=0)
         assert not await do_tap(page, hit.step, wait=0)
+
+
+@pytest.mark.parametrize("how", ["link", "script"])
+@pytest.mark.parametrize("delay", [1, 4])
+async def test_a_tap_that_leads_to_a_slow_page(record, opened, site, how, delay):
+    """The browser waits for the page that a tap leads to. That doesn't mean that nothing was tapped."""
+    slow = f"{site.name}-slow"
+    await site.shows("<p>All of them</p>", name=slow, delay=delay)
+    to = (
+        f'href="/page/{slow}"' if how == "link" else f"""href="#" onclick="location.href = '/page/{slow}'" """
+    )
+    html = f"""<a {to} onmousedown="{site.tapped()}">Show all</a>"""
+    step = await record(html, "Show all")
+    await site.shows(html)
+    prepared = Prepared()
+    async with opened() as page:
+        start = time.monotonic()
+        await prepare(page, [step.model_copy(update={"needed": True, "careful": True})], prepared)
+        assert time.monotonic() - start < delay + 8
+        assert page.url.endswith(slow)
+        assert (await read(page, [None], picture=False, wait=False)).readings[0].text == "All of them"
+    assert (await site.count(), prepared.used) == (1, {0})
+
+
+async def test_what_is_watched_is_shown_again_if_it_was_hidden(opened, site):
+    await site.shows(f"<main>{AD.format('a', '<b id=price>5</b> shoes')}</main>")
+    async with opened() as page:
+        for keep, expected in (([], ""), (["#price"], "5")):
+            await prepare(page, [ADVERT], Prepared(), keep)
+            snapshot = await read(page, [Target("#price")], picture=False, wait=False, hide=[ADVERT])
+            assert snapshot.readings[0].text == "5"
+            await finish(page, [ADVERT], Prepared(), keep)
+            text = await page.evaluate("document.querySelector('main').innerText.trim()")
+            assert ("5" in text) is (expected == "5")
+
+
+async def test_a_popup_far_down_that_is_not_fixed(record, replay, site):
+    style = "position:absolute;top:1500px;left:100px;width:500px;height:300px;z-index:500;background:#fff"
+    button = f'<button onclick="{site.tapped()};this.parentElement.remove()">Close it</button>'
+    html = f'{FAR}<div style="{style}">{button}</div>'
+    step = await record(html, "Close it")
+    assert step.words == "Close it"
+    await replay(html, step)
+    assert await site.count() == 1
+
+
+async def test_a_tap_that_starts_a_download(record, opened, site):
+    await site.shows("a,b", name=f"{site.name}-file", headers={"content-disposition": "attachment"})
+    html = f'<p>x</p><a href="/page/{site.name}-file">Get it</a>'
+    step = await record(html, "Get it")
+    await site.shows(html)
+    async with opened() as page:
+        start = time.monotonic()
+        await prepare(page, [step], Prepared())
+        assert time.monotonic() - start < 10
+        assert page.url == site.url

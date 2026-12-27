@@ -763,3 +763,18 @@ async def test_steps_do_not_change_what_watches_without_them_do(watch, site):
     before = await site.visits()
     await watch.check()
     assert await site.visits() - before == 1
+
+
+async def test_a_part_inside_of_something_hidden_is_still_watched(watch, site):
+    advert = '<div class="ad-slot">Buy <b id="x">5</b> shoes</div>'
+    hide = {
+        "do": "hide",
+        "selector": "div.ad-slot",
+        "tag": "div",
+        "id": "",
+        "classes": ["ad-slot"],
+        "words": "Buy",
+    }
+    await site.shows(f"<main>{advert}</main>")
+    await watch.start(areas=[area("changes")], steps=[hide, {"do": "scroll"}])
+    assert (await watch.check()).areas[0].text == "5"

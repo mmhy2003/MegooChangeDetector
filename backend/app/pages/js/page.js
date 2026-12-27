@@ -329,11 +329,17 @@
     return false;
   }
 
-  /** What's at a place in the window, also inside of web components. */
+  /** Whether it stays where it is in the window while the page scrolls. */
+  function isFixed(element) {
+    for (let e = element; e; e = above(e)) if (getComputedStyle(e).position === "fixed" || e.matches("dialog:modal")) return true;
+    return false;
+  }
+
+  /** What's at a place in the window, also inside of web components. `behind`: not what is fixed to the window. */
   function deepest(x, y, { behind = false } = {}) {
     let [root, found] = [document, null];
     for (;;) {
-      const here = root.elementsFromPoint(x, y).filter((e) => !behind || !isInFront(e))[0] ?? null;
+      const here = root.elementsFromPoint(x, y).filter((e) => !behind || !isFixed(e))[0] ?? null;
       if (!here || here === found) return found;
       found = here;
       if (!here.shadowRoot) return found;
@@ -515,9 +521,10 @@
       if (!found.length && part.id) found = [document.getElementById(part.id)].filter((element) => element?.localName === part.tag);
       const names = part.classes.map((name) => `.${CSS.escape(name)}`).join("");
       if (!found.length && names) found = matches(part.tag + names);
-      found = found.filter((element) => !kept.some((other) => element.contains(other)));
-      for (const element of found) element.setAttribute(HIDDEN, "");
-      return found.length > 0;
+      const [ours, theirs] = [found.filter((e) => !kept.some((other) => e.contains(other))), found.filter((e) => kept.some((other) => e.contains(other)))];
+      for (const element of ours) element.setAttribute(HIDDEN, "");
+      for (const element of theirs) element.removeAttribute(HIDDEN);
+      return ours.length > 0;
     });
   }
 

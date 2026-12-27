@@ -160,8 +160,8 @@ async def _visit_once(browser, login: Access, url: str, read, matters, with_: Pa
                 raise  # says nothing about the login
             found, sent_away = error, _sent_away(page, login, url)
             session = await capture(context, login.session)
-            # A step that fails can mean that a sign-in form is there instead.
-            says_nothing = error.detail not in MAYBE_SIGNED_OUT and error.code != "step_failed"
+            # A step that fails, or a doubt, can mean that a sign-in form is there instead.
+            says_nothing = error.detail not in MAYBE_SIGNED_OUT and error.code not in ("step_failed", "doubt")
             if says_nothing and not sent_away:
                 # The site has a problem. But if it has renewed the session, the old one may be used up.
                 if session != login.session:

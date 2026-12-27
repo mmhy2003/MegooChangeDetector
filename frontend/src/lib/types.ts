@@ -97,6 +97,7 @@ export type Preview = {
   tappable: { words: string; x: number; y: number; front: boolean }[];
   live: "opening" | "open" | null; // the page stays open while the user gets it ready
   busy: boolean; // with the last action
+  number: number; // of that action
   note: string | null; // why nothing has happened, or why it was closed
   question: { about: "risky" | "other_page"; words: string; url: string } | null;
   suggestion: Suggestion | null; // what AI found on it, if it was asked
