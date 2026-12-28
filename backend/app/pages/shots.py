@@ -116,13 +116,14 @@ async def _look(page: Page, target: "Target", is_first: bool) -> Shot | None:
         "tallest": TALLEST,
         "scripts": runs_scripts(page),
     }
-    if is_first:
+    if is_first and target.box:
+        # What's above it has to be complete, or it would be about something else than the user has seen. The
+        # page can even be too short for it until then.
+        await scroll_through(page, 0, target.box[1] + target.box[3])
+    elif is_first:
         if (place := await call(page, "placeOf", what)) is None:
             return None
-        if target.box:
-            # What's above it has to be complete, or it would be about something else than the user has seen.
-            await scroll_through(page, 0, place[1] + place[3])
-        elif place[1] + place[3] > page.viewport_size["height"]:
+        if place[1] + place[3] > page.viewport_size["height"]:
             # Many images are only loaded when they come into view.
             await page.evaluate("y => scrollTo({ top: y, behavior: 'instant' })", place[1] - 100)
             await page.wait_for_timeout(200)

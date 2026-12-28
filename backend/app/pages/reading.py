@@ -135,10 +135,16 @@ async def read(
             elif hide:
                 await _look(page, targets, hide)
 
-        # Only what is still there. A box can have lost its place.
-        there = [t if r.box else replace(t, shot=None) for t, r in zip(targets, readings, strict=True)]
-        shots = await take(page, there, same_shot, tidy)
-        readings = [replace(r, shot=shot) for r, shot in zip(readings, shots, strict=True)]
+        # Whether a box fits is only certain once the whole page has been loaded.
+        wanted = [
+            t if r.box or t.box else replace(t, shot=None) for t, r in zip(targets, readings, strict=True)
+        ]
+        shots = await take(page, wanted, same_shot, tidy)
+        for i, (target, shot) in enumerate(zip(targets, shots, strict=True)):
+            if target.box:
+                there = ("", target.box) if shot else (None, None)
+                readings[i] = replace(readings[i], text=there[0], box=there[1])
+            readings[i] = replace(readings[i], shot=shot)
     image, size, top = None, None, 0
     if picture:
         image, size, top, readings = await _take_picture(page, targets, readings, hide)

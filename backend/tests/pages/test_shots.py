@@ -348,9 +348,10 @@ async def test_what_is_in_the_way_has_a_name(take):
 async def test_a_box_is_where_the_user_has_drawn_it(take, site):
     """Images above it that are only loaded when someone scrolls push everything down."""
     image = await site.has_picture(jpeg(photo(1, 400, 500)), delay=0.5)
-    images = "".join(f'<img loading="lazy" src="{image}?{n}" style="display:block">' for n in range(6))
-    box = Target(None, box=(0, 3000, 300, 200), shot="seen")
-    (shot,) = await take(f'{images}<div style="height:200px;background:#00f"></div><p>End</p>', box)
+    story = f'<div style="height:3000px">Text</div><img loading="lazy" src="{image}" style="display:block">'
+    box = Target(None, box=(0, 7000, 300, 200), shot="seen")
+    end = '<div style="height:200px;background:#00f"></div><p>End</p>'
+    (shot,) = await take(f"{story}{story}{end}", box)
     assert compare(shot.image, jpeg(Image.new("RGB", (300, 200), "#00f"))).share == 0
 
 
