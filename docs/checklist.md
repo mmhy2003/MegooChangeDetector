@@ -1,6 +1,6 @@
 # What to try before relying on it
 
-Everything in Megoo is tested automatically, but only against pretend sites and services of its own. These checks need real devices, accounts and sites, so only you can do them. The most important ones come first.
+Everything in Change Detector is tested automatically, but only against pretend sites and services of its own. These checks need real devices, accounts and sites, so only you can do them. The most important ones come first.
 
 Tick what works, and write a few words under what doesn't. **This repository is public: no names of sites, no addresses, no tokens.** "A shop" or "site A" is enough.
 

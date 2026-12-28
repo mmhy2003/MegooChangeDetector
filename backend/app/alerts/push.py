@@ -76,7 +76,7 @@ class Push:
         if device is None:
             raise _gone()
         body = "This is a test. Alerts arrive here."
-        test = Alert(id=uuid4(), title="Megoo", body=body, path="/settings/alerts")
+        test = Alert(id=uuid4(), title="Change Detector", body=body, path="/settings/alerts")
         try:
             (answer,) = await self._send_to([device], test)
         except GaveUp as error:

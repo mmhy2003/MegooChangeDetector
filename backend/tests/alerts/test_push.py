@@ -219,7 +219,7 @@ async def test_sending_a_test(signed_in, add_phone, statuses):
     phone = await add_phone()
     ((id),) = [d["id"] for d in await devices(signed_in)]
     assert (await signed_in.post(f"/api/push/devices/{id}/test")).status_code == 204
-    assert phone.messages[0]["title"] == "Megoo"
+    assert phone.messages[0]["title"] == "Change Detector"
     assert phone.messages[0]["path"] == "/settings/alerts"
     statuses[phone.id] = (410, {})
     r = await signed_in.post(f"/api/push/devices/{id}/test")

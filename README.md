@@ -1,4 +1,4 @@
-# MegooChangeDetector
+# Change Detector
 
 Watches web pages for you, including pages behind a login, and tells you when something you care about changes. It's installed on your own computer or server, for one person.
 
@@ -95,6 +95,8 @@ Both are under **Settings**, **Alerts**, and each watch can differ under its **M
 - **App alerts:** choose **Turn on for this device** on each phone or computer. This needs an `https://` address. On an iPhone, first add the app to the Home Screen; the same place shows how.
 - **Telegram:** make a bot with @BotFather and paste its token. This works on any address, also at home.
 
+If the app was installed under its old name, "Megoo", a phone may take a while to show the new one. On an iPhone, remove it from the Home Screen, add it again, and turn app alerts on again.
+
 An alert that can't be delivered is tried again for an hour. After that, the change says "Not delivered". You're also alerted when a watch fails three times in a row.
 
 ## Where it runs
@@ -103,8 +105,8 @@ The settings are in `.env`. Run `make up` again after changing them.
 
 | | At home | On a server with a domain |
 |---|---|---|
-| `SITE_ADDRESS` | `:80` | `megoo.example.com` |
-| Address | `http://` and your computer's network address | `https://megoo.example.com` |
+| `SITE_ADDRESS` | `:80` | `changes.example.com` |
+| Address | `http://` and your computer's network address | `https://changes.example.com` |
 | Before you start | Nothing | Point the domain at the server, and open ports 80 and 443 |
 
 - **Port 80 is taken:** set `HTTP_PORT`, for example to `8088`.

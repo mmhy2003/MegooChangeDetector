@@ -103,7 +103,7 @@ def usable_app_address(address: str | None) -> str | None:
         or parts.query
         or parts.fragment
     ):
-        raise AppError(422, "unusable_app_address", "Enter it like this: https://megoo.example.com")
+        raise AppError(422, "unusable_app_address", "Enter it like this: https://changes.example.com")
     return address
 
 

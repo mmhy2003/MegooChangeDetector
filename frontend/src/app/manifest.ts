@@ -5,8 +5,8 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
     start_url: "/",
-    name: "MegooChangeDetector",
-    short_name: "Megoo",
+    name: "Change Detector",
+    short_name: "Detector",
     description: "Watches web pages and tells you when something you care about changes.",
     display: "standalone",
     background_color: "#F4F7F7",

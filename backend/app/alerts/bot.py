@@ -26,7 +26,9 @@ WAIT_FOR_NEWS = 50  # seconds that Telegram keeps a question open
 AFTER_A_PROBLEM = 5 * 60
 AFTER_A_HICCUP = 10
 
-USED_ELSEWHERE = "This bot is used by another program. Make a new one for Megoo."
+USED_ELSEWHERE = "This bot is used by another program. Make a new one for Change Detector."
+# As it was stored before the app was renamed.
+USED_ELSEWHERE_BEFORE = "This bot is used by another program. Make a new one for Megoo."
 
 
 class Bot:
@@ -121,7 +123,7 @@ class Bot:
         async with self._sessions.begin() as db:
             if problem is None:
                 # Only what listening can find out. That the user blocked the bot shows when sending.
-                solved = ChannelProblem.problem.in_([USED_ELSEWHERE, BAD_TOKEN])
+                solved = ChannelProblem.problem.in_([USED_ELSEWHERE, USED_ELSEWHERE_BEFORE, BAD_TOKEN])
                 await db.execute(delete(ChannelProblem).where(ChannelProblem.channel == "telegram", solved))
             elif await db.scalar(select(TelegramBot.setup)) == setup:
                 await set_problem(db, "telegram", problem, self._clock())

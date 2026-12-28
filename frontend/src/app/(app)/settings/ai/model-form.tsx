@@ -85,7 +85,7 @@ export function ModelForm({ model, onDone }: { model?: AiModel; onDone: () => vo
           name="address"
           value={typedAddress}
           problems={["address_missing", "unusable_address"]}
-          hint={provider === "ollama" ? "This one is right if Ollama runs on the same computer as Megoo." : "It usually ends in /v1."}
+          hint={provider === "ollama" ? "This one is right if Ollama runs on the same computer as Change Detector." : "It usually ends in /v1."}
           onChange={(event) => {
             setTypedAddress(event.target.value);
             setExplanation(undefined);

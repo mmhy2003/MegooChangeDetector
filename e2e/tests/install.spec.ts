@@ -22,8 +22,8 @@ test("the manifest has what phones need", async ({ page, request }) => {
   expect(manifest).toMatchObject({
     id: "/",
     start_url: "/",
-    name: "MegooChangeDetector",
-    short_name: "Megoo",
+    name: "Change Detector",
+    short_name: "Detector",
     display: "standalone",
     background_color: "#F4F7F7",
   });
@@ -54,7 +54,7 @@ test("a server that can't be reached isn't called being offline", async ({ page 
   // The usual case for an app at home, once you've left the house.
   await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { get: () => true }));
   await page.goto("/offline.html");
-  await expect(page.getByRole("heading", { name: "Can't reach Megoo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Can't reach Change Detector" })).toBeVisible();
 });
 
 test("no page content is stored", async ({ page }) => {

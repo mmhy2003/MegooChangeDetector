@@ -17,7 +17,7 @@ class Account(Base):
     timezone: Mapped[str]
     push_on: Mapped[bool] = mapped_column(default=True, server_default="true")
     telegram_on: Mapped[bool] = mapped_column(default=True, server_default="true")
-    app_address: Mapped[str | None]  # such as https://megoo.example.com, for links in alerts
+    app_address: Mapped[str | None]  # such as https://changes.example.com, for links in alerts
     keep_pictures_days: Mapped[int] = mapped_column(default=90, server_default="90")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 

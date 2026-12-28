@@ -34,7 +34,7 @@ async function show(data) {
   } catch {
     // Then it's just a hint that something is new.
   }
-  await self.registration.showNotification(alert.title || "Megoo", {
+  await self.registration.showNotification(alert.title || "Change Detector", {
     body: alert.body || "Something is new. Open the app to see it.",
     tag: alert.id || "", // the same alert again replaces the first
     icon: "/icons/icon-192.png",

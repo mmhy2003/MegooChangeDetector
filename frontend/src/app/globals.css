@@ -16,6 +16,15 @@
   }
 }
 
+/* The full menu, from 1024 px, unless it's collapsed. */
+@custom-variant full {
+  @media (width >= 64rem) {
+    &:is([data-menu="full"], [data-menu="full"] *) {
+      @slot;
+    }
+  }
+}
+
 /* 600 px is an unfolded Galaxy Fold. From 1024 px (lg) there's room for the full menu. */
 @theme {
   --breakpoint-sm: 37.5rem;
@@ -113,6 +122,60 @@
   /* A column is never wider than its place. By default it grows with a long word, and pushes the page sideways. */
   .grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* An icon of the menu that was just clicked. Its parts are those of Lucide's icons in navigation.ts. */
+  [data-moves] {
+    overflow: visible; /* the opened lock reaches out of its square */
+  }
+  [data-moves] * {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+  }
+  [data-moves="draw"] path {
+    stroke-dasharray: 50; /* the line is 49.2 long */
+    animation: draw 0.6s ease-out;
+  }
+  [data-moves="blink"] * {
+    animation: blink 0.35s ease-in-out;
+  }
+  [data-moves="unlock"] path {
+    animation: unlock 0.45s ease-in-out;
+  }
+  [data-moves="slide"] path:is(:nth-child(3), :nth-child(4)) {
+    animation: slide-right 0.5s ease-in-out;
+  }
+  [data-moves="slide"] path:nth-child(8) {
+    animation: slide-left 0.5s ease-in-out;
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 50;
+  }
+}
+@keyframes blink {
+  45% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes unlock {
+  40% {
+    transform: translateY(-3.5px);
+  }
+  75% {
+    transform: translateY(0.8px);
+  }
+}
+@keyframes slide-right {
+  50% {
+    transform: translateX(3px);
+  }
+}
+@keyframes slide-left {
+  50% {
+    transform: translateX(-3px);
   }
 }
 

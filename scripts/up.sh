@@ -23,10 +23,10 @@ if [ "$port" = 80 ]; then port=""; else port=":$port"; fi
 
 echo
 case $address in
-  :*) echo "Megoo is running at http://localhost$port"
+  :*) echo "Change Detector is running at http://localhost$port"
       echo "From other devices, use this computer's network address instead of localhost." ;;
-  http*) echo "Megoo is running at $address" ;;
-  *) echo "Megoo is running at https://$address" ;;
+  http*) echo "Change Detector is running at $address" ;;
+  *) echo "Change Detector is running at https://$address" ;;
 esac
 if code=$(docker compose exec -T api python -m app.cli setup-code); then
   echo "Open it to create your account. Your setup code is: $code"

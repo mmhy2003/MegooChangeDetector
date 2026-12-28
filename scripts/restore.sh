@@ -17,12 +17,12 @@ file=${1:-}
 
 # What's in it, before anything of it is used
 names='^(about\.json|database\.dump|pictures/([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jpg)?)$'
-found=$(tar -tf "$file" 2> /dev/null) || fail "This isn't a backup of Megoo, or it's damaged."
+found=$(tar -tf "$file" 2> /dev/null) || fail "This isn't a backup of Change Detector, or it's damaged."
 kinds=$(tar -tvf "$file")
 if grep -Evq "$names" <<< "$found" || grep -vq '^[-d]' <<< "$kinds"; then
-  fail "This isn't a backup of Megoo."
+  fail "This isn't a backup of Change Detector."
 fi
-grep -qx about.json <<< "$found" && grep -qx database.dump <<< "$found" || fail "This isn't a backup of Megoo."
+grep -qx about.json <<< "$found" && grep -qx database.dump <<< "$found" || fail "This isn't a backup of Change Detector."
 about=$(tar -xOf "$file" about.json)
 # The version that's here now has to know the backup. Building asks the internet for news, even if there's nothing
 # to do. Without it, what was built before is good enough: it refuses backups that it doesn't know.
@@ -34,7 +34,7 @@ case $code in 0) ;; 4) other_key=yes ;; *) exit 1 ;; esac
 
 value() { sed -n "s/.*\"$1\": \"\{0,1\}\([^\",}]*\).*/\1/p" <<< "$about"; }
 echo "The backup is from $(value made_at). Watches: $(value watches). Changes: $(value changes)."
-echo "It replaces everything that's in Megoo now."
+echo "It replaces everything that's in Change Detector now."
 if [ "${yes:-}" != 1 ]; then
   read -r -p "Go on? Type yes: " answer || true
   [ "${answer:-}" = yes ] || fail "Nothing was changed."

@@ -50,6 +50,16 @@ for (const [file, paths] of Object.entries(SCREENS)) {
             await checkScreen(page, { largeText: viewport.width <= 390, strict: true });
           });
         }
+        if (file.startsWith("(app)")) {
+          await test.step(`${path}, collapsed`, async () => {
+            await context.addCookies([{ name: "narrow-menu", value: "1", url: "http://localhost" }]);
+            await page.setViewportSize(ALL_SIZES["1280"]);
+            await page.reload();
+            await expect(page.locator('[data-menu="narrow"]')).toHaveCount(1);
+            await checkScreen(page, { strict: true });
+            await context.clearCookies({ name: "narrow-menu" });
+          });
+        }
       }
       // The browser itself notes an address that doesn't exist.
       expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
@@ -60,13 +70,13 @@ for (const [file, paths] of Object.entries(SCREENS)) {
 test("titles say what's open", async ({ page }) => {
   const { long, arabic, change, login } = shown();
   const titles: [string, RegExp][] = [
-    ["/", /^Changes · Megoo$/],
-    [`/watches/${long}`, /^Donaudampf.* · Megoo$/],
-    [`/watches/${arabic}/edit`, /^Edit موعد.* · Megoo$/],
-    [`/changes/${change}`, /فبراير.* · Megoo$/],
-    [`/logins/${login}`, /^Donaudampf.* · Megoo$/],
-    ["/settings/alerts", /^Alerts · Megoo$/],
-    ["/nothing/here", /^This page doesn't exist · Megoo$/],
+    ["/", /^Changes · Change Detector$/],
+    [`/watches/${long}`, /^Donaudampf.* · Change Detector$/],
+    [`/watches/${arabic}/edit`, /^Edit موعد.* · Change Detector$/],
+    [`/changes/${change}`, /فبراير.* · Change Detector$/],
+    [`/logins/${login}`, /^Donaudampf.* · Change Detector$/],
+    ["/settings/alerts", /^Alerts · Change Detector$/],
+    ["/nothing/here", /^This page doesn't exist · Change Detector$/],
   ];
   for (const [path, title] of titles) {
     await page.goto(path);
@@ -122,4 +132,13 @@ test("with reduced motion, nothing moves", async ({ page }) => {
     const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && Number(a.effect!.getComputedTiming().duration) > 1).length);
     expect(moving, path).toBe(0);
   }
+  await page.goto("/");
+  await page.evaluate(() => {
+    const times: number[] = ((window as unknown as { times: number[] }).times = []);
+    document.addEventListener("animationstart", ({ target }) => times.push(parseFloat(getComputedStyle(target as Element).animationDuration)));
+  });
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Watches" }).click();
+  const times = () => page.evaluate(() => (window as unknown as { times: number[] }).times);
+  await expect.poll(async () => (await times()).length).toBe(2);
+  expect(Math.max(...(await times())), "seconds").toBeLessThan(0.001);
 });

@@ -14,6 +14,16 @@ async function createAccount(page: Page, at = "/") {
   await expect(page.getByRole("heading", { name: "Changes", level: 1 })).toBeVisible();
 }
 
+/** A page refreshes itself once, when its connection for news is open. Waits for that, too. */
+async function openAndSettle(page: Page, address: string) {
+  const refreshed = page.waitForResponse((response) => {
+    const headers = response.request().headers();
+    return headers.rsc === "1" && !headers["next-router-prefetch"];
+  });
+  await page.goto(address);
+  await (await refreshed).finished();
+}
+
 async function signIn(page: Page, password = PASSWORD) {
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -62,6 +72,7 @@ test("signing out and in again", async ({ page }) => {
   await page.goto("/settings/account");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL("/sign-in");
+  await expect(page.getByRole("heading", { name: "Sign in to Change Detector" })).toBeVisible();
   await page.goto("/logins");
   await expect(page).toHaveURL("/sign-in?next=%2Flogins");
   await signIn(page, "not the password");
@@ -83,7 +94,7 @@ test("the password can be shown and hidden", async ({ page }) => {
 
 test("after the sign-in ends, the next action leads to sign-in and back", async ({ page }) => {
   await createAccount(page);
-  await page.goto("/settings/general");
+  await openAndSettle(page, "/settings/general");
   await endSignIns();
   await page.getByLabel("Time zone").selectOption("Europe/Paris");
   await expect(page).toHaveURL("/sign-in?next=%2Fsettings%2Fgeneral");
@@ -94,7 +105,7 @@ test("after the sign-in ends, the next action leads to sign-in and back", async 
 for (const [place, address] of [["Changes", "/"], ["Watches", "/watches"], ["Logins", "/logins"], ["Settings", "/settings"]]) {
   test(`after the sign-in ends, opening ${place} from the menu leads to sign-in and back`, async ({ page }) => {
     await createAccount(page);
-    if (address === "/") await page.goto("/logins");
+    await openAndSettle(page, address === "/" ? "/logins" : "/");
     await endSignIns();
     await page.getByRole("link", { name: place }).click();
     await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent(address)}`);

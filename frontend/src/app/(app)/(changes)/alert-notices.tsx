@@ -37,7 +37,7 @@ function AlertsAreOff() {
   return (
     <div className="grid gap-2 rounded-xl border bg-card p-3">
       <p className="text-sm">
-        <span className="font-semibold">Alerts are off.</span> <span>Turn them on to hear about changes when Megoo is closed.</span>
+        <span className="font-semibold">Alerts are off.</span> <span>Turn them on to hear about changes when Change Detector is closed.</span>
       </p>
       <div className="flex flex-wrap gap-2">
         <Button asChild>

@@ -104,11 +104,14 @@ def _can_restore(about: str) -> int:
     except (ValueError, KeyError, TypeError):
         version = None
     if not isinstance(version, int):
-        print("This isn't a backup of Megoo.")
+        print("This isn't a backup of Change Detector.")
         return NO_BACKUP
     scripts = ScriptDirectory.from_config(Config(Path(__file__).parent.parent / "alembic.ini"))
     if version > BACKUP or revision not in {script.revision for script in scripts.walk_revisions()}:
-        print("This backup is from a newer version of Megoo. Update first: git pull, make setup, make up.")
+        print(
+            "This backup is from a newer version of Change Detector. "
+            "Update first: git pull, make setup, make up."
+        )
         return NEWER
     if key != _fingerprint():
         print(

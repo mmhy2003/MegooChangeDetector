@@ -19,7 +19,7 @@ export function AppAddress({ current }: { current: string | null }) {
         label="Address of this app"
         name="address"
         defaultValue={current ?? ""}
-        placeholder="https://megoo.example.com"
+        placeholder="https://changes.example.com"
         hint="Alerts in Telegram link to it."
         problems={["unusable_app_address"]}
         inputMode="url"

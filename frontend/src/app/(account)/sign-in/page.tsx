@@ -15,7 +15,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   if (state === "signed_in") redirect(goTo);
   return (
     <>
-      <h1 className="text-2xl font-bold tracking-tight">Sign in to Megoo</h1>
+      <h1 className="text-2xl font-bold tracking-tight">Sign in to Change Detector</h1>
       <SignInForm next={goTo} />
     </>
   );
