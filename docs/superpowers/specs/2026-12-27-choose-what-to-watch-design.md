@@ -174,6 +174,7 @@ To avoid two things with the same name, the field for the wish on the form is re
 **Built in milestone 11,** with these differences:
 
 - The page is also loaded once more, at the first check and before a difference is believed. A part that looks different each time "keeps moving", such as an advert that is another one at each visit.
+- A part that has looked different for one visit only does that again. For a while, a difference then has to be there at three checks in a row.
 - How calm a part has to be depends on the level: up to half of it may differ from one look to the next. So a small counter in a large banner doesn't matter.
 - If something was in the way when the part was chosen and is gone later, that isn't a change either. The new look quietly becomes the starting point.
 - "It's a different picture" compares the image by itself, so nothing in front of it matters. A label that is part of the image, or another crop, counts as another picture.

@@ -129,9 +129,13 @@ test.describe("on a computer", () => {
     await open(page);
     await draw(page).click();
     await expect(box(page)).toBeVisible();
-    // A new one, over the banner
     const picture = (await page.getByRole("img", { name: "The page" }).boundingBox())!;
     const scale = picture.width / 1280;
+    // A click next to it isn't meant to draw another one.
+    const first = await place(page);
+    await drag(page, { x: picture.x + 10 * scale, y: picture.y + 70 * scale }, [3, 2], false);
+    expect(await place(page)).toEqual(first);
+    // A new one, over the banner
     await drag(page, { x: picture.x + 10 * scale, y: picture.y + 70 * scale }, [600 * scale, 300 * scale], false);
     const drawn = await place(page);
     [10, 70, 600, 300].forEach((n, i) => expect(Math.abs(drawn[i] - n)).toBeLessThanOrEqual(3));

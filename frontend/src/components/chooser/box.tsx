@@ -7,7 +7,7 @@ const HANDLE = 44; // pixels each way, so that a finger finds it
 const EDGE = 40; // pixels. Closer to the edge of what can be seen, the page scrolls along
 const STEP = 10;
 
-type Drag = { box: (at: Point) => Box; client: Point };
+type Drag = { box: (at: Point) => Box; client: Point; timer: ReturnType<typeof setInterval> };
 
 /** What dragging does to a box. `frame` is what scrolls, `surface` is the whole page in it. */
 export function useDragging(frame: RefObject<HTMLElement | null>, surface: RefObject<HTMLElement | null>, scale: number, onBox: (box: Box) => void) {
@@ -21,18 +21,21 @@ export function useDragging(frame: RefObject<HTMLElement | null>, surface: RefOb
   }
   const show = () => drag.current && latest.current.onBox(drag.current.box(place(drag.current.client)));
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      if (!drag.current || !frame.current) return;
-      const seen = frame.current.getBoundingClientRect();
-      const [x, y] = drag.current.client;
-      const speed = (at: number, start: number, end: number) => (at < start + EDGE ? -12 : at > end - EDGE ? 12 : 0);
-      const [left, top] = [frame.current.scrollLeft, frame.current.scrollTop];
-      frame.current.scrollBy(speed(x, seen.left, seen.right), speed(y, seen.top, seen.bottom));
-      if (left !== frame.current.scrollLeft || top !== frame.current.scrollTop) show();
-    }, 30);
-    return () => clearInterval(timer);
-  });
+  /** Close to the edge of what can be seen, the page goes on under the finger. */
+  function scrollAlong() {
+    if (!drag.current || !frame.current) return;
+    const seen = frame.current.getBoundingClientRect();
+    const [x, y] = drag.current.client;
+    const speed = (at: number, start: number, end: number) => (at < start + EDGE ? -12 : at > end - EDGE ? 12 : 0);
+    const [left, top] = [frame.current.scrollLeft, frame.current.scrollTop];
+    frame.current.scrollBy(speed(x, seen.left, seen.right), speed(y, seen.top, seen.bottom));
+    if (left !== frame.current.scrollLeft || top !== frame.current.scrollTop) show();
+  }
+  function end() {
+    clearInterval(drag.current?.timer);
+    drag.current = null;
+  }
+  useEffect(() => () => clearInterval(drag.current?.timer), []);
 
   return {
     /** `box` says what it is, from where the pointer is on the page. */
@@ -43,16 +46,15 @@ export function useDragging(frame: RefObject<HTMLElement | null>, surface: RefOb
       event.currentTarget.setPointerCapture(event.pointerId);
       const client: Point = [event.clientX, event.clientY];
       const from = place(client);
-      drag.current = { client, box: (at) => box(at, from) };
+      end();
+      drag.current = { client, box: (at) => box(at, from), timer: setInterval(scrollAlong, 30) };
     },
     move(event: PointerEvent<HTMLElement>) {
       if (!drag.current) return;
       drag.current.client = [event.clientX, event.clientY];
       show();
     },
-    end() {
-      drag.current = null;
-    },
+    end,
   };
 }
 

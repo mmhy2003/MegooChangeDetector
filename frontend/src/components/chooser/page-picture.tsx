@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "r
 
 import { DrawnBox, useDragging } from "@/components/chooser/box";
 import { Button } from "@/components/ui/button";
-import { drawn, startingBox } from "@/lib/box";
+import { drawn, startingBox, type Point } from "@/lib/box";
 import { smallestAt } from "@/lib/picking";
 import type { Box, Preview } from "@/lib/types";
 
@@ -23,6 +23,8 @@ type Props = {
 };
 
 const nobody = () => {};
+/** A click next to the box moves the mouse a little as well, and isn't meant to draw another one. */
+const isClick = ([x, y]: Point, [atX, atY]: Point) => Math.hypot(atX - x, atY - y) < 10;
 
 /** A picture of the page to tap on. It fills its place, and can be zoomed. */
 export function PagePicture({ preview, picked, watched, likely, onTap, tapping, isTool = false, isDrawing = false, box = null, onBox = nobody }: Props) {
@@ -107,7 +109,7 @@ export function PagePicture({ preview, picked, watched, likely, onTap, tapping, 
           style={{ width: preview.width * scale, height: preview.height * scale }}
           onClick={(event) => !isDrawing && onTap(under(event), ...place(event))}
           // With a finger, that's how the page is scrolled.
-          onPointerDown={(event) => isDrawing && event.pointerType === "mouse" && dragging.start(event, (at, from) => drawn(from, at, preview))}
+          onPointerDown={(event) => isDrawing && event.pointerType === "mouse" && dragging.start(event, (at, from) => (box && isClick(from, at) ? box : drawn(from, at, preview)))}
           onPointerUp={dragging.end}
           onPointerCancel={dragging.end}
           onPointerMove={(event) => {
