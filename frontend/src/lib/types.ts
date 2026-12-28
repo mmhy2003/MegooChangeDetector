@@ -10,6 +10,15 @@ export type Point = "." | ",";
 /** When to tell about a part. `wanted` is the word, or the number as "45.5". */
 export type Rule = { rule: RuleCode; wanted: string | null; point: Point | null };
 
+/** What the user did to get a page ready. It's done again before every check. Kept as the API gave it. */
+export type Step = {
+  do: "tap" | "scroll" | "hide";
+  words?: string;
+  label?: string;
+  needed?: boolean; // or else it's fine if it isn't there
+  careful?: boolean; // the user was asked about it
+} & Record<string, unknown>;
+
 export type Area = Rule & {
   id: string;
   name: string;
@@ -37,6 +46,8 @@ export type Watch = {
   login: LoginName | null;
   by_flaresolverr: boolean; // the site only shows the page to its browser
   areas: Area[];
+  steps: Step[];
+  steps_used: Record<string, string>; // when each was last needed, by its place in the list
   last_checked_at: string | null;
   next_check_at: string | null;
   checking: boolean;
@@ -61,8 +72,9 @@ export type PageElement = {
   box: Box;
   parent: number | null;
   text: string;
-  kind: "text" | "list" | "picture" | "empty";
-  label: string; // what a picture or an empty place says about itself
+  kind: "text" | "list" | "picture" | "empty" | "frame";
+  label: string; // what a picture, a frame or an empty place says about itself
+  front: boolean; // it lies in front of the page, like a popup
   number: { value: string; other: string | null; point: Point | null } | null; // if there's exactly one. `other`: how else it could be read
 };
 
@@ -79,6 +91,15 @@ export type Preview = {
   shortened: boolean; // the page is longer than the picture
   text_shortened: boolean; // its text is longer than what is compared
   elements: PageElement[];
+  steps: Step[]; // after which this is what's there
+  step_problem: string | null; // what couldn't be tapped
+  covered: boolean; // something lies in front of a large part of it
+  tappable: { words: string; x: number; y: number; front: boolean }[];
+  live: "opening" | "open" | null; // the page stays open while the user gets it ready
+  busy: boolean; // with the last action
+  number: number; // of that action
+  note: string | null; // why nothing has happened, or why it was closed
+  question: { about: "risky" | "other_page"; words: string; url: string } | null;
   suggestion: Suggestion | null; // what AI found on it, if it was asked
 };
 

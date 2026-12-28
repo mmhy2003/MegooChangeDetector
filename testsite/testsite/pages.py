@@ -168,7 +168,7 @@ def wall() -> str:
 def same(order: Order | None) -> str:
     """One address for everybody. Nothing but the content says who is signed in."""
     if order:
-        content = f"""<p>Hello Sam</p><a href="/same">Sign out</a><h1>Your orders</h1>
+        content = f"""<svg id="avatar" width="40" height="40"></svg><p>Hello Sam</p><a href="/same">Sign out</a><h1>Your orders</h1>
 <p>Delivery date: <span id="delivery-date">{escape(order.delivery_date)}</span></p>"""
     else:
         content = """<a href="/same/login">Sign in</a><h1>Welcome to Acme</h1>

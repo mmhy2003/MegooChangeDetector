@@ -13,6 +13,7 @@ from app.events import tell
 from app.jobs import queue
 from app.jobs.models import Job
 from app.logins.models import Login
+from app.pages.step import Step
 from app.watches.models import Area, Watch
 from app.watches.schemas import AreaIn, WatchChange, WatchIn
 
@@ -85,8 +86,14 @@ async def schedule(db: AsyncSession, watch: Watch, run_at: datetime, *, urgent: 
 async def create(db: AsyncSession, new: WatchIn, now: datetime) -> Watch:
     await _check_login(db, new.login_id)
     await _check_model(db, new.ai_model_id)
-    settings = new.model_dump(exclude={"areas", "name"})
-    watch = Watch(**settings, name=new.name or urlsplit(new.url).hostname, created_at=now, areas=[])
+    settings = new.model_dump(exclude={"areas", "name", "steps"})
+    watch = Watch(
+        **settings,
+        steps=saved_steps(new.steps),
+        name=new.name or urlsplit(new.url).hostname,
+        created_at=now,
+        areas=[],
+    )
     _set_areas(watch, new.areas)
     db.add(watch)
     await db.flush()
@@ -103,18 +110,26 @@ async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime)
         new_address = True  # another account sees other things
     if "ai_model_id" in change.model_fields_set:
         await _check_model(db, change.ai_model_id)
-    for setting in change.model_fields_set - {"areas"}:
+    starts_over = new_address
+    if "steps" in change.model_fields_set and (steps := saved_steps(change.steps)) != watch.steps:
+        watch.steps, watch.steps_used, starts_over = (
+            steps,
+            {},
+            True,
+        )  # after them, the page shows something else
+    for setting in change.model_fields_set - {"areas", "steps"}:
         setattr(watch, setting, getattr(change, setting))
     watch.name = watch.name or urlsplit(watch.url).hostname
     if "areas" in change.model_fields_set:
         _set_areas(watch, change.areas)
-    if new_address:
+    if starts_over:
         for area in watch.areas:
             area.text = area.told = area.known = None
-    if new_address or "areas" in change.model_fields_set:
+    if starts_over or "areas" in change.model_fields_set:
         watch.picture_id = None  # it shows something else. The daily clean-up removes it
     # The edit may be what solves the problem, or what makes the quick way work.
     watch.loads_quickly = None
+    watch.doubtful = False
     _clear_problem(watch)
     watch.version += 1
     await db.flush()
@@ -171,6 +186,10 @@ async def delete(db: AsyncSession, id: UUID) -> None:
     await queue.remove(db, "check", watch.id)
     await db.delete(watch)
     await tell(db, "watch", watch.id)
+
+
+def saved_steps(steps: Sequence[Step]) -> list[dict]:
+    return [step.model_dump(mode="json") for step in steps]
 
 
 def _clear_problem(watch: Watch) -> None:

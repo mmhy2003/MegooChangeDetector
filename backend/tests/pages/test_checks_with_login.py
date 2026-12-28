@@ -282,13 +282,22 @@ async def test_a_session_that_cannot_be_read_asks_to_sign_in(setup):
 async def test_checks_with_one_login_run_one_at_a_time(setup, tmp_path):
     s = await setup("session-renewing", watches=6)
     busy, most, done = 0, 0, 0
+    look = s.checks._look_with_login
 
-    async def work(job):
-        nonlocal busy, most, done
+    async def visit(*args):  # not the whole job: once it's saved, the next one may begin
+        nonlocal busy, most
         busy += 1
         most = max(most, busy)
+        try:
+            return await look(*args)
+        finally:
+            busy -= 1
+
+    s.checks._look_with_login = visit
+
+    async def work(job):
+        nonlocal done
         await s.checks.run(job)
-        busy -= 1
         done += 1
 
     two = [Checker(s.sessions, s.clock, {"check": work}, tmp_path / str(i), 0.02) for i in range(2)]
@@ -367,3 +376,73 @@ async def test_a_check_beside_another_one_does_not_sign_out(setup):
     async with s.sessions.begin() as db:
         assert not await service.signed_out(db, s.login, old.version, old.renewals, s.clock(), {})
     assert await s.state() == "ready"
+
+
+# With steps
+
+
+COOKIES = {"do": "tap", "path": [{"selector": "#c"}], "tag": "button", "words": "Accept", "label": ""}
+
+
+@pytest.mark.parametrize("kind", ["cookie", "renewing"])
+async def test_steps_on_a_page_behind_a_login(setup, kind):
+    watching = await setup(kind, steps=[COOKIES | {"needed": False}, {"do": "scroll"}])
+    watch = await watching.check(3)
+    assert (watch["problem"], watch["areas"][0]["text"]) == (None, "14 January")
+    assert await watching.still_works()
+
+
+async def test_a_step_that_fails_because_of_a_sign_in_form(setup, site):
+    """The site shows the form at the same address, where there's no "Show more"."""
+    more = COOKIES | {"path": [{"selector": "h1"}], "tag": "h1", "words": "Your orders"}
+    watching = await setup("same", steps=[more])
+    assert (await watching.check())["problem"] is None
+    await watching.person.change(expire=True)
+    await watching.check()
+    assert await watching.state() == "signed_out"
+    assert (await watching.watch())["problem"] is None
+
+
+async def test_steps_that_lead_away_from_the_test_page(setup):
+    """Whether they're signed in is still decided on the test page."""
+    away = COOKIES | {"path": [{"selector": "#order-status"}], "tag": "span", "words": "Confirmed"}
+    watching = await setup("cookie", steps=[away])
+    assert (await watching.check(2))["problem"] is None
+    assert await watching.state() == "ready"
+
+
+async def test_what_only_a_rule_notices_also_makes_sure(setup):
+    """An icon without a text is gone, because they're signed out. That's no news about the icon."""
+    avatar = {"name": "Avatar", "selector": "#avatar", "rule": "gone"}
+    watching = await setup("same", areas=[avatar])
+    assert (await watching.check())["areas"][0]["now"] == "There"
+    await watching.person.change(expire=True)
+    await watching.check()
+    assert await watching.state() == "signed_out"
+    assert await watching.rows(Change) == []
+
+
+CAREFUL = COOKIES | {
+    "path": [{"selector": "#delivery-date"}],
+    "tag": "span",
+    "words": "14 January",
+    "careful": True,
+}
+
+
+async def test_a_careful_tap_and_a_session_that_has_ended(setup):
+    """It can't look twice, and must notice it all the same."""
+    watching = await setup("cookie", steps=[CAREFUL])
+    assert (await watching.check())["problem"] is None
+    await watching.person.change(expire=True)
+    await watching.check()
+    assert await watching.state() == "signed_out"
+
+
+async def test_a_doubt_keeps_the_renewed_session(setup):
+    missing = {"name": "Gone", "selector": "#not-there"}
+    watching = await setup("renewing", steps=[CAREFUL], areas=[DATE, missing])
+    assert (await watching.check())["problem"] is None  # it would look again, and may not
+    watch = await watching.check()
+    assert (watch["problem"]["code"], await watching.state()) == ("area_missing", "ready")
+    assert await watching.still_works()  # last, because that uses it up

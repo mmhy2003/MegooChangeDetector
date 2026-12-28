@@ -64,6 +64,10 @@ PROBLEMS = {
         "Can't tell whether you're still signed in",
         "The site has changed. Sign in again, so that the app can learn what it looks like now.",
     ),
+    "step_failed": Problem(
+        "Can't tap “{detail}”",
+        "The page has changed. Get it ready again.",
+    ),
     "area_missing": Problem(
         "Can't find “{detail}”",
         "The page has changed. Pick the area again.",

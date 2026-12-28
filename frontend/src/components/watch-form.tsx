@@ -9,11 +9,13 @@ import { RuleSelect } from "@/components/chooser/rule-choice";
 import { usePreview, type Wanted } from "@/components/chooser/use-preview";
 import { Field, Form, FormError, ProblemMessage, useSend } from "@/components/form";
 import { LoginChoice } from "@/components/login-choice";
+import { Steps } from "@/components/steps";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SELECT } from "@/components/ui/select";
 import { api } from "@/lib/api";
+import { areSame, needsScripts } from "@/lib/steps";
 import { choicesFor, EVERY_CHANGE, isSame, needsBrowser, type Kind } from "@/lib/rules";
 import { isLocal, type AiModel, type Area, type Loading, type Login, type Rule, type Suggestion, type Watch } from "@/lib/types";
 
@@ -57,10 +59,11 @@ type Props = {
   watch?: Watch;
   pickAgain?: Area; // can't be found any more
   askAi?: boolean; // to find it
+  getReady?: boolean; // a step doesn't work any more
 };
 
 /** Creates a watch, or edits the one it's given. */
-export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: Props) {
+export function WatchForm({ logins, models, watch, pickAgain, askAi = false, getReady = false }: Props) {
   const router = useRouter();
   const urlId = useId();
   const wishId = useId();
@@ -109,12 +112,30 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: P
   });
   const [every, unit] = interval(watch?.every_minutes ?? 60);
 
+  // The steps belong to an address, as it was typed when the page was loaded.
+  const [loaded, setLoaded] = useState(watch?.url ?? "");
+  const latestSteps = page.preview?.steps ?? watch?.steps ?? [];
+  const steps = url === loaded ? latestSteps : [];
+  const startsOver = watch !== undefined && !areSame(steps, watch.steps);
+  // On the open page, they've said that they want to watch the one that it has led to.
+  const moved = page.preview?.url;
+  const [last, setLast] = useState(moved);
+  if (moved !== last) {
+    setLast(moved);
+    if (moved && last && page.preview!.live) {
+      setUrl(moved);
+      setLoaded(moved);
+      setUnsaved(true);
+    }
+  }
+
   const { problem, sending, onSubmit } = useSend(async (values, form) => {
     const days = new FormData(form).getAll("day").map(Number);
     const body = {
       url,
       name,
       areas: areas.map(({ id, name, selector, exact, may_disappear, rule, wanted, point }) => ({ id, name, selector, exact, may_disappear, rule, wanted, point })),
+      steps,
       tags: values.tags.split(","),
       every_minutes: Math.round(Number(values.every) * UNITS[values.unit as Unit]),
       active_from: values.from || null,
@@ -141,12 +162,12 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: P
   const { load } = page;
   const hasLoaded = useRef(false); // news draws this screen again, with a new `watch`
   useEffect(() => {
-    if (!pickAgain || !watch || hasLoaded.current) return;
+    if (!(pickAgain || getReady) || !watch || hasLoaded.current) return;
     hasLoaded.current = true;
-    const find = { name: pickAgain.name, text: (pickAgain.text ?? "").slice(0, 1000) };
+    const find = pickAgain && { name: pickAgain.name, text: (pickAgain.text ?? "").slice(0, 1000) };
     opensNext.current = !askAi;
-    void load(watch.url, watch.login?.id, askAi ? { wish: watch.wish, ai_model_id: watch.ai_model_id, find } : undefined);
-  }, [pickAgain, askAi, watch, load]);
+    void load(watch.url, watch.login?.id, watch.steps, askAi && find ? { wish: watch.wish, ai_model_id: watch.ai_model_id, find } : undefined);
+  }, [pickAgain, askAi, getReady, watch, load]);
 
   function add({ selector, text, name, kind, rule, wanted, point }: Chosen, exact = selector !== null) {
     setUnsaved(true);
@@ -186,9 +207,11 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: P
     // Only while nothing has been chosen: loading the page again must not add anything by itself.
     const ask = canAsk && wish.trim() !== "" && areas.every((area) => area.suggested);
     opensNext.current = opens && !ask;
-    void page.load(url, login, ask ? wanted : undefined);
+    setLoaded(url);
+    void page.load(url, login, steps, ask ? wanted : undefined);
   }
 
+  const alwaysBrowser = areas.some(needsBrowser) || needsScripts(steps);
   const again = areas.find((area) => area.id !== undefined && area.id === replace);
 
   return (
@@ -305,6 +328,14 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: P
           </Section>
         )}
 
+        {steps.length > 0 && (
+          <Section title="Before every check">
+            <Steps steps={steps} />
+            {startsOver && <p className="text-sm text-muted-foreground">All parts start over, without an alert.</p>}
+          </Section>
+        )}
+        {steps.length === 0 && startsOver && <p className="text-sm text-muted-foreground">Nothing is done before a check any more. All parts start over, without an alert.</p>}
+
         {(page.preview || watch) && (
           <Button
             ref={chooseButton}
@@ -359,10 +390,10 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: P
                   options={{ "": "As in Settings", ...Object.fromEntries(models.map(({ id, name }) => [id, name])), off: "Off, tell me about every change" }}
                 />
               )}
-              {!login && areas.some(needsBrowser) && (
-                <p className="text-sm text-muted-foreground">The page is always loaded in the browser, because of what you&apos;re watching.</p>
+              {!login && alwaysBrowser && (
+                <p className="text-sm text-muted-foreground">The page is always loaded in the browser, because of {needsScripts(steps) ? "what's done before every check" : "what you're watching"}.</p>
               )}
-              {!login && !areas.some(needsBrowser) && <Choice label="How to load the page" name="loading" defaultValue={watch?.loading ?? "automatic"} options={LOADING} />}
+              {!login && !alwaysBrowser && <Choice label="How to load the page" name="loading" defaultValue={watch?.loading ?? "automatic"} options={LOADING} />}
               <SelectorField onAdd={(selector) => add({ selector, text: "", name: null, kind: null, ...EVERY_CHANGE }, false)} />
             </div>
           </details>
@@ -377,6 +408,9 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false }: P
         <Chooser
           key={page.preview.id}
           preview={page.preview}
+          live={page.live}
+          signedIn={login !== null}
+          getReady={getReady}
           watched={areas}
           again={again}
           message={aiMessage}

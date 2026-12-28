@@ -27,6 +27,13 @@ class Watch(Base):
     active_to: Mapped[time | None]
     active_days: Mapped[list[int]] = mapped_column(ARRAY(Integer))
 
+    # What gets the page ready before every check, see pages/step.py. And when each was last needed, by its
+    # place in the list.
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    steps_used: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict, server_default="{}")
+    # The last check would have looked twice, but couldn't without repeating a careful tap.
+    doubtful: Mapped[bool] = mapped_column(default=False, server_default="false")
+
     # What it needs to see the page. A watch with a login always loads in the browser.
     login_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("login.id", ondelete="SET NULL", name="watch_login"), index=True

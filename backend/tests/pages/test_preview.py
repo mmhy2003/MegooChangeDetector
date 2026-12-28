@@ -132,3 +132,30 @@ async def test_if_the_tall_picture_fails_there_is_a_shorter_one(signed_in, site,
     await finish()
     preview = (await signed_in.get(address)).json()
     assert (preview["state"], preview["height"], preview["shortened"]) == ("ready", 4000, True)
+
+
+def step(words, **more):
+    return {"do": "tap", "path": [{"selector": "#n"}], "tag": "button", "words": words, "label": ""} | more
+
+
+POPUP = """<div class="pop" style="position:fixed;inset:0;background:#fff">
+  <button onclick="this.closest('.pop').remove()">Later</button></div>"""
+
+
+async def test_a_page_after_its_steps(signed_in, site, finish):
+    await site.shows(f"<main><p>14 January</p><a href='#x'>Home</a></main>{POPUP}")
+    found = []
+    for steps in ([], [step("Later")], [step("Never")]):
+        r = await signed_in.post("/api/previews", json={"url": site.url, "steps": steps})
+        await finish()
+        preview = (await signed_in.get(f"/api/previews/{r.json()['id']}")).json()
+        assert preview["state"] == "ready"
+        assert [s["words"] for s in preview["steps"]] == [s["words"] for s in steps]
+        texts = [e["text"] for e in preview["elements"]]
+        things = [thing["words"] for thing in preview["tappable"]]
+        found.append((preview["covered"], preview["step_problem"], "Later" in texts, things))
+    assert found == [
+        (True, None, True, ["Later"]),
+        (False, None, False, ["Home"]),
+        (True, "Never", True, ["Later"]),
+    ]

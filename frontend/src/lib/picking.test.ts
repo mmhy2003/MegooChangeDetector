@@ -11,6 +11,7 @@ const element = (text: string, box: PageElement["box"], parent: number | null = 
   parent,
   kind: "text",
   label: "",
+  front: false,
   number: null,
   ...more,
 });
@@ -109,4 +110,12 @@ test("likely parts are numbers, pictures, headings and lists, without menus and 
 
 test("finds pictures by their description", () => {
   expect(findText(SHOP, "RED shoe")).toEqual([5]);
+});
+
+test("what lies in front is found first", () => {
+  const popup = [element("Sign up", [0, 0, 800, 800], null, { front: true }), element("No thanks", [100, 100, 200, 50], 0, { front: true })];
+  const page = [...PAGE, ...popup.map((e) => ({ ...e, parent: e.parent === null ? null : e.parent + PAGE.length }))];
+  expect(smallestAt(page, 250, 125)).toBe(PAGE.length + 1);
+  expect(smallestAt(page, 250, 210)).toBe(PAGE.length); // and not the small text behind it
+  expect(smallestAt(page, 900, 210)).toBe(4);
 });

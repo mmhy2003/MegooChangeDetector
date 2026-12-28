@@ -13,7 +13,7 @@ export async function generateMetadata({ params }: PageProps<"/watches/[id]/edit
 export default async function EditWatchPage({ params, searchParams }: PageProps<"/watches/[id]/edit">) {
   await requireSignedIn();
   const { id } = await params;
-  const { pick, find } = await searchParams;
+  const { pick, find, ready } = await searchParams;
   const [watch, logins, models] = await Promise.all([
     serverApiOnce<Watch>(`/api/watches/${encodeURIComponent(id)}`),
     serverApi<Login[]>("/api/logins"),
@@ -29,6 +29,7 @@ export default async function EditWatchPage({ params, searchParams }: PageProps<
         watch={watch}
         pickAgain={watch.areas.find((area) => area.id === pick)}
         askAi={find !== undefined}
+        getReady={ready !== undefined}
       />
     </>
   );

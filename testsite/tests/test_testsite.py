@@ -102,3 +102,11 @@ def test_a_picture_is_known_by_its_name(client):
     one, same, other = (client.get(f"/picture/{end}") for end in ("shoe?sig=1", "shoe?sig=2", "hat"))
     assert one.headers["content-type"] == "image/svg+xml"
     assert one.text == same.text != other.text
+
+
+def test_counts_and_every_second_visit(client):
+    client.post("/control/page", json={"name": "odd", "html": "one", "second": "two"})
+    assert [client.get("/page/odd").text for _ in range(3)] == ["one", "two", "one"]
+    client.post("/count/taps")
+    client.get("/count/taps")
+    assert (client.get("/control/count/taps").json(), client.get("/control/count/none").json()) == (2, 0)

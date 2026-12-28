@@ -151,7 +151,7 @@
   }
 
   /** The same entry as the last time, wherever it is now. Or "gone", or "unsure". `element` is what's at its place. */
-  function follow(element, { tag, item: { tag: entryTag, text, place, others } }) {
+  function followEntry(element, { tag, item: { tag: entryTag, text, place, others } }) {
     const here = element?.closest(entryTag);
     if (here && wordsOf(here) === text) return element;
     const all = here ? [...here.parentElement.children].filter((e) => e.localName === entryTag) : [...document.getElementsByTagName(entryTag)];
@@ -185,13 +185,14 @@
    * With `exact`, a second match means that the page has changed, and it's unclear which one was meant.
    * With `look`, it also says what else there is to see. With `track`, it says what could be found again elsewhere. `lost` is what that was the last time.
    */
-  function read({ targets, longest }) {
+  function read({ targets, longest, hidden }) {
+    if (hidden.length) hide({ parts: hidden, keep: targets.map(({ selector }) => selector) });
     return targets.map(({ selector, exact, look, track, lost }) => {
       const found = matches(selector);
       let element = exact && found.length !== 1 ? null : (found.find(isVisible) ?? found[0]);
       let unsure = exact && track && !element && (found.length > 1 || !lost);
       if (exact && track && !unsure && lost?.item) {
-        const followed = follow(element, lost);
+        const followed = followEntry(element, lost);
         unsure = followed === "unsure";
         element = typeof followed === "string" ? null : followed;
       }
@@ -209,7 +210,7 @@
   }
 
   const isOnly = (selector, element) => {
-    const found = document.querySelectorAll(selector);
+    const found = element.getRootNode().querySelectorAll(selector); // of the document, or of its web component
     return found.length === 1 && found[0] === element;
   };
 
@@ -232,7 +233,7 @@
 
   function step(element) {
     const tag = CSS.escape(element.localName);
-    const alike = [...element.parentElement.children].filter((e) => e.localName === element.localName);
+    const alike = [...element.parentNode.children].filter((e) => e.localName === element.localName);
     const place = alike.indexOf(element) + 1;
     if (ITEMS.has(element.tagName)) return `${tag}:nth-of-type(${place})`;
     // Counted from both ends. If something is added before it, nothing matches, which is better
@@ -307,13 +308,243 @@
     return { found, measure: () => nodes.map((e) => (e.isConnected ? boxOf(e) : null)) };
   }
 
+  // What lies in front of the page: popups, bars and the like
+
+  const above = (element) => element.parentElement ?? element.getRootNode().host ?? null;
+  const HIGH = 100; // a z-index that only things in front have
+
+  /** Whether it was put in front of the page. A page can be one big fixed box itself, and that doesn't count. */
+  function isLifted(element, half) {
+    if (element.matches("dialog:modal, :popover-open")) return true;
+    const { position, zIndex } = getComputedStyle(element);
+    if (position !== "fixed" && !(position === "absolute" && Number(zIndex) >= HIGH)) return false;
+    return element.textContent.length <= half;
+  }
+
+  // A popup can well say more than a page that is mostly pictures.
+  const halfOfThePage = () => Math.max(200, document.body.innerText.length / 2);
+
+  function isInFront(element, half = halfOfThePage()) {
+    for (let e = element; e && e !== document.body && e !== document.documentElement; e = above(e)) if (isLifted(e, half)) return true;
+    return false;
+  }
+
+  /** Whether it stays where it is in the window while the page scrolls. */
+  function isFixed(element) {
+    for (let e = element; e; e = above(e)) if (getComputedStyle(e).position === "fixed" || e.matches("dialog:modal")) return true;
+    return false;
+  }
+
+  /** What's at a place in the window, also inside of web components. `behind`: not what is fixed to the window. */
+  function deepest(x, y, { behind = false } = {}) {
+    let [root, found] = [document, null];
+    for (;;) {
+      const here = root.elementsFromPoint(x, y).filter((e) => !behind || !isFixed(e))[0] ?? null;
+      if (!here || here === found) return found;
+      found = here;
+      if (!here.shadowRoot) return found;
+      root = here.shadowRoot;
+    }
+  }
+
+  /** How many of 40 places in the window something in front covers. */
+  function cover() {
+    const half = halfOfThePage();
+    let count = 0;
+    for (let i = 0; i < 40; i++) {
+      const found = deepest(((i % 8) + 0.5) * (innerWidth / 8), (Math.floor(i / 8) + 0.5) * (innerHeight / 5));
+      if (found && isInFront(found, half)) count++;
+    }
+    return count;
+  }
+
+  // Tapping
+
+  const TAPPABLE =
+    "a, button, summary, label, input[type=button], input[type=submit], input[type=reset], input[type=image], input[type=checkbox], input[type=radio], " +
+    "[role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=switch], [onclick]";
+  const TYPED = "input:not([type=button], [type=submit], [type=reset], [type=image], [type=checkbox], [type=radio]), textarea, select, [contenteditable]:not([contenteditable=false])";
+
+  function closest(element, selector) {
+    for (let e = element; e; e = above(e)) if (e.matches(selector)) return e;
+    return null;
+  }
+
+  const MOST_WORDS = 100; // characters
+  const shorten = (text) => text.slice(0, MOST_WORDS).toWellFormed();
+  /** Without case, accents and numbers: "Accept all (12)" is the same button tomorrow. */
+  const plain = (text) => squash(text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/\(?\p{N}+\)?/gu, " ").toLowerCase());
+  const sameWords = (one, other) => (plain(one) || plain(other) ? plain(one) === plain(other) : one === other);
+
+  /** How to get to an element: through the web components around it. */
+  function pathTo(element) {
+    const path = [{ selector: selectorFor(element), into: null }];
+    for (let host = element.getRootNode().host; host; host = host.getRootNode().host) path.unshift({ selector: selectorFor(host), into: "shadow" });
+    return path;
+  }
+
+  /** What a tap at this element is about, or why it can't be repeated. */
+  function tapOn(found) {
+    if (!found || found === document.body || found === document.documentElement) return { reason: "nothing" };
+    const control = closest(found, "label")?.control;
+    if (closest(found, TYPED) || control?.matches(TYPED)) return { reason: "typing" };
+    const target = closest(found, TAPPABLE);
+    const element = target ?? found;
+    // A web component that lets nobody in. Something is in there, but nobody knows what.
+    if (!target && element.localName.includes("-") && !element.shadowRoot && !element.childElementCount && !element.textContent.trim()) return { reason: "unreachable" };
+    const box = element.getBoundingClientRect();
+    const form = element.closest("form");
+    return {
+      path: pathTo(element),
+      tag: element.localName,
+      words: shorten(wordsOf(element)),
+      label: shorten(labelIn(element)),
+      // Its middle can be something else, as with the dark part around a popup.
+      isLarge: !target || (box.width > 400 && box.height > 200),
+      box: [box.x, box.y],
+      front: isInFront(element),
+      sends: Boolean(form && form.method === "post" && element.matches("button:not([type=button], [type=reset]), input[type=submit], input[type=image]")),
+    };
+  }
+
+  /** Every element, also in web components. */
+  function* everything(root = document) {
+    for (const element of root.querySelectorAll("*")) {
+      yield element;
+      if (element.shadowRoot) yield* everything(element.shadowRoot);
+    }
+  }
+
+  /** Follows a path to where it ends. Null if it isn't clear. */
+  function follow(path) {
+    let [root, found] = [document, null];
+    for (const { selector, into } of path) {
+      let all = [];
+      try {
+        all = root.querySelectorAll(selector);
+      } catch {} // not a selector
+      if (all.length !== 1) return null;
+      found = all[0];
+      if (into === "shadow") root = found.shadowRoot;
+      if (!root) return null;
+    }
+    return found;
+  }
+
+  /** The element of a tap at its place, if it's still the same one. */
+  function atItsPlace({ path, tag, words, label }) {
+    const found = follow(path);
+    return found && isTheOne(found, { tag, words, label }) ? found : null;
+  }
+
+  function isTheOne(element, { tag, words, label }) {
+    if (element.localName !== tag || !isVisible(element)) return false;
+    return words ? sameWords(shorten(wordsOf(element)), words) : label ? sameWords(shorten(labelIn(element)), label) : !wordsOf(element) && !labelIn(element);
+  }
+
+  /** All that could be it, wherever they are. Nobody can tell those without words from each other. */
+  function lookAlikes(tap) {
+    if (!tap.words && !tap.label) return [];
+    return [...everything()].filter((element) => isTheOne(element, tap));
+  }
+
+  /** Whether nothing lies over it. What isn't in the window at the moment can't be judged. */
+  function isReachable(element) {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    const [left, top] = [x + width / 2, y + height / 2];
+    if (left < 0 || top < 0 || left >= innerWidth || top >= innerHeight) return true;
+    for (let e = deepest(left, top); e; e = above(e)) if (e === element) return true;
+    return false;
+  }
+
+  /** What can be tapped, for those who can't use the picture. */
+  function tappables({ most }) {
+    const half = halfOfThePage();
+    const result = [];
+    for (const element of everything()) {
+      if (result.length >= most) break;
+      if (!element.matches(TAPPABLE) || !isVisible(element) || (element.parentElement && closest(element.parentElement, TAPPABLE))) continue;
+      const { x, y, width, height } = element.getBoundingClientRect();
+      const words = shorten(wordsOf(element) || labelIn(element));
+      if (width < 4 || height < 4 || !words || !isReachable(element)) continue;
+      result.push({ words, x: x + width / 2, y: y + height / 2, front: isInFront(element, half) });
+    }
+    return result;
+  }
+
+  // Scrolling
+
+  /** What scrolls: the window, or the largest thing in it that does. */
+  function scroller() {
+    const page = document.scrollingElement;
+    if (page.scrollHeight > innerHeight + 1 && getComputedStyle(page).overflowY !== "hidden") return page;
+    let [best, size] = [page, 0];
+    for (const element of document.querySelectorAll("*")) {
+      if (element.scrollHeight <= element.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(element).overflowY)) continue;
+      const area = element.clientWidth * element.clientHeight;
+      if (area > size) [best, size] = [element, area];
+    }
+    return best;
+  }
+
+  /** One height further down. How tall everything is, and whether that was the end. */
+  function scrollOn() {
+    const element = scroller();
+    element.scrollBy({ top: element.clientHeight, behavior: "instant" });
+    return [element.scrollHeight, element.scrollTop + element.clientHeight >= element.scrollHeight - 2];
+  }
+
+  const scrollBack = () => scroller().scrollTo({ top: 0, behavior: "instant" });
+
+  // Hiding
+
+  const HIDDEN = "data-megoo-hidden";
+
+  function isThePart(element, { tag, id, classes }) {
+    if (element.localName !== tag) return false;
+    if (id && element.id === id) return true;
+    if (!classes.length) return !id;
+    return classes.filter((name) => element.classList.contains(name)).length >= classes.length / 2;
+  }
+
+  /** Hides parts wherever they are now, but never what's in `keep`, or something around that. Which ones were there. */
+  function hide({ parts, keep }) {
+    if (!document.adoptedStyleSheets.some((sheet) => sheet.isMegoos)) {
+      const sheet = Object.assign(new CSSStyleSheet(), { isMegoos: true }); // a page's rules can forbid <style>, but not this
+      sheet.replaceSync(`[${HIDDEN}], [${HIDDEN}] * { visibility: hidden !important }`);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    }
+    const kept = keep.flatMap((selector) => (selector === null ? [] : matches(selector)));
+    return parts.map((part) => {
+      let found = matches(part.selector).filter((element) => isThePart(element, part));
+      // At another place: only if it says itself what it is.
+      if (!found.length && part.id) found = [document.getElementById(part.id)].filter((element) => element?.localName === part.tag);
+      const names = part.classes.map((name) => `.${CSS.escape(name)}`).join("");
+      if (!found.length && names) found = matches(part.tag + names);
+      const [ours, theirs] = [found.filter((e) => !kept.some((other) => e.contains(other))), found.filter((e) => kept.some((other) => e.contains(other)))];
+      for (const element of ours) element.setAttribute(HIDDEN, "");
+      for (const element of theirs) element.removeAttribute(HIDDEN);
+      return ours.length > 0;
+    });
+  }
+
+  /** What to know a part by that is to be hidden. */
+  function partAt({ selector }) {
+    const [element] = matches(selector);
+    if (!element) return null;
+    const classes = [...element.classList].filter((name) => !STYLING.test(name)).slice(0, 20);
+    return { selector, tag: element.localName, id: element.id, classes, words: shorten(wordsOf(element) || labelIn(element)) };
+  }
+
   function list({ most, longest, mostEmpty }) {
+    const half = halfOfThePage();
+    const front = new WeakMap(); // whether an element is in front, from the one around it
     const elements = [];
     const nodes = [];
     const add = (element, rest) => {
       index.set(element, elements.length);
       nodes.push(element);
-      elements.push({ selector: selectorFor(element), tag: element.localName, text: "", label: "", ...rest });
+      elements.push({ selector: selectorFor(element), tag: element.localName, text: "", label: "", front: front.get(element), ...rest });
     };
     const empty = [];
     const inEmpty = (element) => empty.some((place) => place.element.contains(element));
@@ -324,6 +555,7 @@
     while (waiting.length && elements.length < most && performance.now() < deadline) {
       const element = waiting.pop();
       if (SKIP.has(element.tagName) || !isVisible(element)) continue;
+      front.set(element, front.get(element.parentElement) || isLifted(element, half));
       const isDrawing = element.localName === "svg" && !element.textContent.trim();
       for (let i = element.children.length - 1; i >= 0 && !isDrawing; i--) waiting.push(element.children[i]);
       if (isWrapper(element)) continue; // but look inside
@@ -331,6 +563,12 @@
       let parent = element.parentElement;
       while (parent && !index.has(parent)) parent = parent.parentElement;
       const around = parent ? index.get(parent) : null;
+      // What's inside isn't ours to look at, or not to be chosen from out here.
+      const isFrame = element.matches("iframe, frame") || (element.shadowRoot && !element.textContent.trim());
+      if (isFrame) {
+        if (box[2] >= SMALLEST_PICTURE && box[3] >= SMALLEST_PICTURE) add(element, { box, parent: around, kind: "frame", label: labelIn(element) });
+        continue;
+      }
       const whole = element.textContent.length > 5000 ? element.textContent.slice(0, 5000) : textOf(element);
       if (!whole.trim()) {
         const pictures = drawn(element);
@@ -350,5 +588,6 @@
     return { nodes, elements, empty: empty.map(({ selector, parent, hint, at }) => ({ selector, parent, hint, at })) };
   }
 
-  return { read, pickable: pickableThings };
+  const functions = { read, pickable: pickableThings, cover, deepest, tapOn, pathTo, atItsPlace, lookAlikes, follow, tappables, isReachable, scrollOn, scrollBack, hide, partAt };
+  return { ...functions, itself: () => functions };
 })()

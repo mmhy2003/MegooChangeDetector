@@ -3,11 +3,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { PagePicture } from "@/components/chooser/page-picture";
-import { Panel, type Selected } from "@/components/chooser/panel";
+import { describe, Panel, type Selected } from "@/components/chooser/panel";
+import { ReadyPanel } from "@/components/chooser/ready-panel";
+import type { LivePage } from "@/components/chooser/use-preview";
 import { Button } from "@/components/ui/button";
 import { larger, likely, smaller, suggestName } from "@/lib/picking";
 import { choicesFor, EVERY_CHANGE, isSame, kindOf, pointOf, type Kind } from "@/lib/rules";
-import type { Preview, Rule } from "@/lib/types";
+import type { PageElement, Preview, Rule } from "@/lib/types";
 
 /** What was chosen, as the form keeps it. */
 export type Chosen = Rule & { selector: string | null; text: string; name: string | null; kind: Kind | null };
@@ -16,6 +18,9 @@ export type Watched = Rule & { key: string; name: string; selector: string | nul
 
 type Props = {
   preview: Preview;
+  live: LivePage;
+  signedIn: boolean; // the page is shown as someone sees it who is signed in
+  getReady: boolean; // starts there
   watched: Watched[];
   again?: Watched; // couldn't be found, and is picked again
   message?: string; // from AI, why the user has to choose
@@ -25,24 +30,62 @@ type Props = {
   onClose: () => void;
 };
 
-/** Fills the window with the page, to tap on what to watch. */
-export function Chooser({ preview, watched, again, message, onAdd, onChange, onRemove, onClose }: Props) {
+/** Fills the window with the page, to get it ready and to tap on what to watch. */
+export function Chooser({ preview, live, signedIn, getReady, watched, again, message, onAdd, onChange, onRemove, onClose }: Props) {
   const { elements } = preview;
   const titleId = useId();
-  const dialog = useDialog(onClose);
+  const dialog = useDialog(() => {
+    live.close();
+    onClose();
+  });
   const close = () => dialog.current?.close();
-  const [tapped, setTapped] = useState<number | null>(null);
-  const [picked, setPicked] = useState<number | "page" | null>(null);
+  const [isReadying, setIsReadying] = useState(getReady || preview.covered || preview.step_problem !== null);
+  const selection = useSelection(elements);
   const [rule, setRule] = useState<Rule>(EVERY_CHANGE);
   const [changing, setChanging] = useState<Watched>(); // one that's being watched already
   const [folded, setFolded] = useState(false); // on narrow screens, to see more of the page
   const [done, setDone] = useState<string>(); // what has just happened to the list
   const shown = useMemo(() => likely(elements), [elements]);
 
+  // Getting it ready
+  const hiding = useSelection(elements);
+  const [isHiding, setIsHiding] = useState(false);
+  const [tapped, setTapped] = useState<{ x: number; y: number }>();
+  const [understood, setUnderstood] = useState(!signedIn);
+  const [waiting, setWaiting] = useState<{ x: number; y: number }>(); // a tap, until they've said so
+
+  const { open } = live;
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!isReadying || opened.current) return;
+    opened.current = true;
+    if (preview.live === null) open();
+  }, [isReadying, preview.live, open]);
+
+  function switchTo(readying: boolean) {
+    setIsReadying(readying);
+    setIsHiding(false);
+    setWaiting(undefined);
+    setFolded(false);
+    if (readying && opened.current && preview.live === null) open(); // it has closed meanwhile
+  }
+
+  function tap(x: number, y: number) {
+    if (preview.live !== "open" || live.busy) return;
+    if (!understood) {
+      setWaiting({ x, y });
+      setFolded(false);
+      return;
+    }
+    setTapped({ x, y });
+    live.act({ do: "tap", x, y });
+  }
+
+  // Choosing
+
   /** `from`: what it was before Smaller or Larger, so that going back is possible. */
   function choose(index: number | "page" | null, from?: number) {
-    setPicked(index);
-    setTapped(typeof index === "number" ? (from ?? index) : null);
+    selection.set(index, from);
     setChanging(undefined);
     setFolded(false);
     setDone(undefined);
@@ -52,13 +95,12 @@ export function Chooser({ preview, watched, again, message, onAdd, onChange, onR
     setRule({ rule: usual, wanted: null, point: element && pointOf(element) });
   }
 
-  const index = typeof picked === "number" ? picked : null;
+  const { index, isPage } = selection;
   const element = index === null ? null : elements[index];
-  const outer = index === null ? null : larger(elements, index);
-  const inner = index === null || tapped === null ? null : smaller(elements, index, tapped);
+  const isPicked = element !== null || isPage;
 
   let selected: Selected | null = null;
-  if (picked !== null) {
+  if (isPicked) {
     const kind = kindOf(element);
     selected = { kind, element, choices: choicesFor(kind, element?.text) };
   } else if (changing) {
@@ -68,14 +110,14 @@ export function Chooser({ preview, watched, again, message, onAdd, onChange, onR
   if (selected && !selected.choices.includes(rule.rule)) selected.choices = [...selected.choices, rule.rule];
 
   const selector = element?.selector ?? null;
-  const isDouble = picked !== null && watched.some((other) => other.key !== changing?.key && other.selector === selector && isSame(other, rule));
+  const isDouble = isPicked && watched.some((other) => other.key !== changing?.key && other.selector === selector && isSame(other, rule));
 
   function save() {
     let what = "Added.";
     if (changing) {
       onChange(changing.key, rule);
       what = `Changed “${changing.name}”.`;
-    } else if (picked !== null) {
+    } else if (isPicked) {
       const name = (index === null ? "Whole page" : suggestName(elements, index)) ?? (element?.label.slice(0, 40) || null);
       onAdd({ selector, text: element?.text ?? "", name, kind: kindOf(element), ...rule });
       if (name) what = `Added “${name}”.`;
@@ -92,63 +134,156 @@ export function Chooser({ preview, watched, again, message, onAdd, onChange, onR
     setRule({ rule: area.rule, wanted: area.wanted, point: area.point });
   }
 
+  const step = (to: number | null, act: (index: number, from?: number) => void, from: number | null) => (to === null ? undefined : () => act(to, from!));
+  const hidden = hiding.index === null ? null : elements[hiding.index];
+  const isSelecting = !isReadying || isHiding;
+
   return (
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
       className="fixed inset-0 m-0 size-full max-h-none max-w-none flex-col bg-background text-foreground open:flex"
     >
-      <header className="flex items-center gap-3 border-b px-3 pt-[max(env(safe-area-inset-top),0.5rem)] pb-2 sm:px-4">
-        <div className="min-w-0 flex-1">
-          <h1 id={titleId} className="font-bold tracking-tight">
-            Choose what to watch
-          </h1>
-          <p className="truncate text-sm text-muted-foreground max-sm:hidden" dir="ltr">
-            {preview.url}
-          </p>
-        </div>
-        <Button type="button" onClick={close}>
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b px-3 pt-[max(env(safe-area-inset-top),0.5rem)] pb-2 sm:px-4">
+        <h1 id={titleId} className="font-bold tracking-tight max-md:sr-only">
+          Choose what to watch
+        </h1>
+        {!again && (
+          <fieldset className="flex rounded-lg border bg-card p-0.5">
+            <legend className="sr-only">What to do</legend>
+            {[true, false].map((readying) => (
+              <label
+                key={String(readying)}
+                className="relative flex min-h-11 cursor-pointer items-center rounded-md px-2 text-sm font-medium has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-2 sm:px-4"
+              >
+                <input
+                  type="radio"
+                  name="chooser-side"
+                  checked={isReadying === readying}
+                  onChange={() => switchTo(readying)}
+                  className="absolute inset-0 cursor-pointer appearance-none rounded-md outline-none"
+                />
+                {readying ? "Get it ready" : "Choose"}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground max-sm:hidden" dir="ltr">
+          {preview.url}
+        </p>
+        <Button type="button" onClick={close} className="ml-auto max-sm:px-3">
           Done
         </Button>
       </header>
       <div className="grid min-h-0 flex-1 grid-rows-[minmax(5.5rem,1fr)_auto] beside:grid-cols-[minmax(0,1fr)_20rem] beside:grid-rows-[minmax(0,1fr)]">
         <PagePicture
           preview={preview}
-          picked={element?.box ?? null}
-          watched={elements.filter((e) => watched.some((area) => area.selector === e.selector)).map((e) => e.box)}
-          likely={shown.map((i) => elements[i].box)}
-          onTap={choose}
-        />
-        <Panel
-          preview={preview}
-          selected={selected}
-          rule={rule}
-          onRule={setRule}
-          watched={watched}
-          again={again}
-          message={message}
-          saving={changing !== undefined}
-          done={done}
-          isDouble={isDouble}
-          likely={shown}
-          picked={index}
-          folded={folded}
-          onFold={setFolded}
-          // What is being changed stays the same part.
-          onSmaller={inner === null || changing ? undefined : () => choose(inner, tapped!)}
-          onLarger={outer === null || changing ? undefined : () => choose(outer, tapped!)}
-          onPick={choose}
-          onSave={save}
-          onChange={change}
-          onRemove={(key) => {
-            if (key === changing?.key) choose(null);
-            setDone(`Removed “${watched.find((area) => area.key === key)!.name}”.`);
-            onRemove(key);
+          picked={isReadying ? (hidden?.box ?? null) : (element?.box ?? null)}
+          watched={isReadying ? [] : elements.filter((e) => watched.some((area) => area.selector === e.selector)).map((e) => e.box)}
+          likely={isReadying ? [] : shown.map((i) => elements[i].box)}
+          isTool={!isSelecting}
+          tapping={isReadying && live.busy ? tapped : undefined}
+          onTap={(index, x, y) => {
+            if (!isReadying) choose(index);
+            else if (!isHiding) tap(x, y);
+            else hiding.set(index);
+            if (isHiding) setFolded(false);
           }}
         />
+        {isReadying ? (
+          <ReadyPanel
+            preview={preview}
+            live={live}
+            asksFirst={waiting !== undefined}
+            onAnswerFirst={(yes) => {
+              const place = waiting;
+              setWaiting(undefined);
+              if (!yes || !place) return;
+              setUnderstood(true);
+              setTapped(place);
+              live.act({ do: "tap", ...place });
+            }}
+            hiding={
+              isHiding
+                ? {
+                    words: hidden ? describe(hidden) : "",
+                    onSmaller: step(hiding.inner, hiding.set, hiding.from),
+                    onLarger: step(hiding.outer, hiding.set, hiding.from),
+                    onHide: hidden
+                      ? () => {
+                          setTapped(undefined);
+                          live.act({ do: "hide", selector: hidden.selector });
+                          setIsHiding(false);
+                          hiding.set(null);
+                        }
+                      : undefined,
+                    onCancel: () => {
+                      setIsHiding(false);
+                      hiding.set(null);
+                    },
+                  }
+                : null
+            }
+            onHideAPart={() => setIsHiding(true)}
+            onTap={tap}
+            onDone={() => switchTo(false)}
+            folded={folded}
+            onFold={setFolded}
+          />
+        ) : (
+          <Panel
+            preview={preview}
+            selected={selected}
+            rule={rule}
+            onRule={setRule}
+            watched={watched}
+            again={again}
+            message={message}
+            saving={changing !== undefined}
+            done={done}
+            isDouble={isDouble}
+            likely={shown}
+            picked={index}
+            folded={folded}
+            onFold={setFolded}
+            // What is being changed stays the same part.
+            onSmaller={changing ? undefined : step(selection.inner, choose, selection.from)}
+            onLarger={changing ? undefined : step(selection.outer, choose, selection.from)}
+            onPick={choose}
+            onSave={save}
+            onChange={change}
+            onRemove={(key) => {
+              if (key === changing?.key) choose(null);
+              setDone(`Removed “${watched.find((area) => area.key === key)!.name}”.`);
+              onRemove(key);
+            }}
+          />
+        )}
       </div>
     </dialog>
   );
+}
+
+/** What's selected. Kept by its selector, because after a step the page has other elements in other places. */
+function useSelection(elements: PageElement[]) {
+  const [selection, setSelection] = useState<{ selector: string; from: string } | "page" | null>(null);
+  const place = (selector: string) => {
+    const index = elements.findIndex((element) => element.selector === selector);
+    return index === -1 ? null : index;
+  };
+  const isPage = selection === "page";
+  const index = selection === null || selection === "page" ? null : place(selection.selector);
+  const from = selection === null || selection === "page" || index === null ? null : (place(selection.from) ?? index);
+  return {
+    isPage,
+    index,
+    from,
+    outer: index === null ? null : larger(elements, index),
+    inner: index === null || from === null ? null : smaller(elements, index, from),
+    /** `from`: what was tapped at first. */
+    set: (index: number | "page" | null, from?: number) =>
+      setSelection(typeof index === "number" ? { selector: elements[index].selector, from: elements[from ?? index].selector } : index),
+  };
 }
 
 /** A dialog that is open for as long as it's there. Escape and going back close it, and nothing else on the way. */

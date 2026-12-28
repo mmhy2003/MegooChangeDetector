@@ -20,6 +20,7 @@ PAGES = ("check", "preview", "try_sign_in", "clean_up")
 ALERTS = ("deliver",)
 QUESTIONS = ("try_model", "suggest", "judge")  # to AI
 SIGN_INS = ("sign_in",)  # each takes as long as the user does
+READY = ("ready",)  # the same, for getting a page ready
 
 
 async def put(
@@ -54,7 +55,7 @@ async def take(db: AsyncSession, now: datetime, kinds: Collection[str]) -> Job |
     Never one whose group is busy: two checks with the same login could overwrite each other's session.
     Only a user who wants to sign in doesn't wait for that.
     """
-    if set(kinds) & set(PAGES + SIGN_INS):
+    if set(kinds) & set(PAGES + SIGN_INS + READY):
         # One at a time, or two could start jobs of the same group without seeing each other.
         await db.execute(select(func.pg_advisory_xact_lock(TAKING)))
     other = aliased(Job)

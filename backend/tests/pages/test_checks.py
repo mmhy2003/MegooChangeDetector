@@ -624,3 +624,157 @@ async def test_a_button_that_only_its_style_hides(watch, site, db):
     await site.shows(html.format("sold"))
     await watch.check()
     assert (await db.scalars(select(Change.description))).all() == ["It is gone"]
+
+
+# Getting the page ready first
+
+
+def tap(words, tag="button", **more):
+    return {"do": "tap", "path": [{"selector": "#nowhere"}], "tag": tag, "words": words, "label": ""} | more
+
+
+def popup(name="taps", words="No thanks", more=""):
+    style = "position:fixed;inset:0;background:#fff;z-index:9"
+    gone = "this.closest('.pop').remove()"
+    return f'<div class="pop" style="{style}"><button onclick="{more}{gone}">{words}</button></div>'
+
+
+LATE = """<script>setTimeout(() => document.body.insertAdjacentHTML('beforeend', `{}`), 2500)</script>"""
+
+
+@pytest.mark.parametrize("kind", ["always", "late", "every second visit", "never"])
+async def test_a_popup_never_causes_a_change(watch, site, clock, kind):
+    html = order()
+    with_popup = html + (LATE.format(popup()) if kind == "late" else popup())
+    second = {"second": html} if kind == "every second visit" else {}
+    await site.shows(html if kind == "never" else with_popup, **second)
+    whole = [{"name": "All", "selector": None, "rule": "changes"}]
+    await watch.start(areas=whole, steps=[tap("No thanks", needed=False)])
+    for _ in range(3):
+        now = await watch.check()
+        assert (now.problem, now.areas[0].text) == (None, "Order\n14 January\nConfirmed")
+    assert await watch.changes() == []
+    assert set(now.steps_used) == (set() if kind == "never" else {"0"})
+    assert now.loads_quickly is not True
+
+
+async def test_a_list_behind_show_more(watch, site, db):
+    def page(*entries, button="Show more"):
+        rest = "".join(f"<li>{entry}</li>" for entry in entries)
+        show = f"document.querySelector('ul').innerHTML += '{rest}'; this.remove()"
+        return f'<main><ul id="x"><li>A</li></ul><button onclick="{show}">{button}</button></main>'
+
+    await site.shows(page("B"))
+    await watch.start(areas=[area("added")], steps=[tap("Show more")])
+    assert (await watch.check()).areas[0].text == "A\nB"
+    await site.shows(page("B", "C"))
+    await watch.check()
+    await site.shows(page("B", "C", button="Order now"))
+    now = await watch.check()
+    assert (now.problem, now.problem_detail, now.areas[0].text) == ("step_failed", "Show more", "A\nB\nC")
+    await site.shows(page("B", "C"))
+    assert (await watch.check()).problem is None
+    assert (await db.scalars(select(Change.description))).all() == ["New in It: “C”"]
+
+
+async def test_a_list_that_only_loads_by_scrolling(watch, site):
+    more = "if (n < 2) { n++; x.insertAdjacentHTML('beforeend', `<p style=height:900px>part ${n}</p>`) }"
+    script = f"<script>let n = 0; onscroll = () => {{ {more} }}</script>"
+    await site.shows(f'<div id="x"><p style="height:1500px">start</p></div>{script}')
+    await watch.start(areas=[area("changes")], steps=[{"do": "scroll"}])
+    assert (await watch.check()).areas[0].text == "start\npart 1\npart 2"
+
+
+@pytest.mark.parametrize("loading", ["automatic", "browser"])
+async def test_an_advert_that_is_hidden(watch, site, loading):
+    advert = '<div class="ad-slot">Buy {}</div>'
+    hide = {
+        "do": "hide",
+        "selector": "div.ad-slot",
+        "tag": "div",
+        "id": "",
+        "classes": ["ad-slot"],
+        "words": "Buy",
+    }
+    await site.shows(order(extra=advert.format("shoes")), second=order(extra=advert.format("hats")))
+    whole = [{"name": "All", "selector": None, "rule": "changes"}]
+    await watch.start(areas=whole, steps=[hide], loading=loading)
+    for _ in range(3):
+        now = await watch.check()
+        assert now.areas[0].text == "Order\n14 January\nConfirmed"
+    assert await watch.changes() == []
+    assert now.loads_quickly is (True if loading == "automatic" else None)
+
+
+@pytest.fixture
+def careful(watch, site):
+    """A watch with a tap that may only be done once in a check."""
+
+    async def careful(html, *more, **settings):
+        await site.shows(html)
+        steps = [tap("Order now", careful=True), *more]
+        await watch.start(steps=steps, **settings)
+
+    return careful
+
+
+def risky(site, rest):
+    return f'<button onclick="{site.tapped()}">Order now</button>{rest}'
+
+
+async def test_a_careful_tap_happens_once_and_a_doubt_is_believed_the_second_time(careful, watch, site):
+    await careful(risky(site, order()))
+    await watch.check()
+    assert await site.count() == 1
+    await site.shows(risky(site, '<p id="status">Confirmed</p>'))
+    now = await watch.check()  # the date is gone, and it can't look again
+    assert (await site.count(), now.problem, now.doubtful) == (2, None, True)
+    assert texts(now) == ["14 January", "Confirmed"]
+    now = await watch.check()
+    assert (await site.count(), now.problem, now.doubtful) == (3, "area_missing", False)
+    await site.shows(risky(site, order()))
+    now = await watch.check()
+    assert (await site.count(), now.problem) == (4, None)
+
+
+async def test_a_careful_tap_and_a_later_step_that_fails(careful, watch, site):
+    await careful(risky(site, order()), tap("Show more"))
+    now = await watch.check()
+    assert (await site.count(), now.problem) == (1, "step_failed")
+
+
+async def test_a_careful_tap_and_a_checker_that_died(careful, watch, site, sessions, clock, checks):
+    await careful(risky(site, order()))
+    await watch.take()  # and then nothing more is heard
+    clock.advance(minutes=3)
+    async with sessions.begin() as db:
+        job = await queue.take(db, clock(), PAGES)
+    assert job.tries == 2
+    await checks.run(job)
+    assert (await site.count(), (await watch.now()).problem) == (0, "browser_stopped")
+    assert (await watch.check()).problem is None
+    assert await site.count() == 1
+
+
+async def test_steps_do_not_change_what_watches_without_them_do(watch, site):
+    await site.shows(order())
+    await watch.start()
+    await watch.check()
+    before = await site.visits()
+    await watch.check()
+    assert await site.visits() - before == 1
+
+
+async def test_a_part_inside_of_something_hidden_is_still_watched(watch, site):
+    advert = '<div class="ad-slot">Buy <b id="x">5</b> shoes</div>'
+    hide = {
+        "do": "hide",
+        "selector": "div.ad-slot",
+        "tag": "div",
+        "id": "",
+        "classes": ["ad-slot"],
+        "words": "Buy",
+    }
+    await site.shows(f"<main>{advert}</main>")
+    await watch.start(areas=[area("changes")], steps=[hide, {"do": "scroll"}])
+    assert (await watch.check()).areas[0].text == "5"

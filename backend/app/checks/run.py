@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import timedelta
 from uuid import UUID
 
@@ -27,12 +27,15 @@ from app.logins.visits import Access, SignedOut, access, keep, visit
 from app.pages.browser import Chrome
 from app.pages.loading import PageError, go
 from app.pages.reading import Reading, Snapshot, Target, read
+from app.pages.step import Step, Tap
+from app.pages.steps import AlreadyDone, Prepared, finish, hide, needs_browser, prepare, steps_from
 from app.pictures import store
 from app.watches.models import Watch
 from app.watches.schedule import Schedule, next_check
 
 LIMIT = 90  # seconds for one check
 LIMIT_WITH_LOGIN = 150  # it may have to make sure that it was signed in, and twice
+LIMIT_WITH_STEPS, LIMIT_WITH_BOTH = 150, 240
 HELPER_AGAIN_AFTER = timedelta(minutes=5)
 MOST_TRIES = 3  # before something that goes wrong on our side is shown as a problem
 
@@ -50,6 +53,13 @@ class _Watch:
     targets: list[Target]
     has_picture: bool
     login: Access | None
+    steps: list[Step]
+    doubtful: bool
+    prepared: Prepared = field(default_factory=Prepared)  # of this check, however often it loads the page
+
+    @property
+    def is_careful(self) -> bool:
+        return any(isinstance(step, Tap) and step.careful for step in self.steps)
 
     def is_same(self, readings: Sequence[Reading]) -> bool:
         """Whether that's what was there at the last check."""
@@ -65,16 +75,44 @@ class _Result:
 
 @dataclass(frozen=True)
 class _Outcome:
-    """What a check found. Exactly one of the first three."""
+    """What a check found. Exactly one of the first four."""
 
     result: _Result | None = None
     problem: PageError | None = None
     signed_out: bool = False
+    doubt: bool = False  # it would have to look again, and may not. The next check does
     session: Session | None = None  # to keep, because the site has renewed it
 
 
 def _shown(reading: Reading) -> tuple:
     return reading.text, reading.seen, reading.pictures
+
+
+# Of a PageError that isn't a problem: the page would have to be loaded once more to make sure, and may not.
+DOUBT = "doubt"
+
+
+def _may_look_again(watch: _Watch) -> bool:
+    """Not after a careful tap, which would be done again. If the next check finds the same, it's believed."""
+    if not watch.prepared.done:
+        return True
+    if watch.doubtful:
+        return False
+    raise PageError(DOUBT)
+
+
+async def _read(page: Page, watch: _Watch, quickly: bool = False) -> Snapshot:
+    """The page as the user has got it ready."""
+    steps, prepared = watch.steps, watch.prepared
+    how = {"picture": not quickly, "wait": not quickly, "same": watch.is_same}
+    if steps:
+        keep_shown = [target.selector for target in watch.targets]
+        try:
+            await prepare(page, steps, prepared, keep_shown)
+        except AlreadyDone:
+            raise PageError(DOUBT) from None
+        how |= {"hide": hide(steps), "late": lambda: finish(page, steps, prepared, keep_shown)}
+    return await read(page, watch.targets, **how)
 
 
 class Checks:
@@ -99,14 +137,16 @@ class Checks:
         watch = await self._load(job)
         if watch is None:
             return
+        # Something careful may have been done already, when the last try was cut off.
+        tries = 1 if watch.is_careful else MOST_TRIES
         try:
-            if job.tries > MOST_TRIES:
+            if job.tries > tries:
                 raise PageError("browser_stopped")  # nobody ever got to the end of this check
             if watch.login:
-                async with asyncio.timeout(LIMIT_WITH_LOGIN) as time:
+                async with asyncio.timeout(LIMIT_WITH_BOTH if watch.steps else LIMIT_WITH_LOGIN) as time:
                     outcome = await self._look_with_login(watch, more_of(time))
             else:
-                async with asyncio.timeout(LIMIT) as time:
+                async with asyncio.timeout(LIMIT_WITH_STEPS if watch.steps else LIMIT) as time:
                     outcome = _Outcome(await self._look(watch, more_of(time)))
         except TimeoutError:
             outcome = _Outcome(problem=PageError("too_slow"))
@@ -118,11 +158,13 @@ class Checks:
             except PageError as error:
                 outcome = _Outcome(problem=error)
         except PageError as error:
-            if error.code == "browser_stopped" and job.tries < MOST_TRIES:
+            if error.code == "browser_stopped" and job.tries < tries:
                 async with self.sessions.begin() as db:
                     await queue.retry(db, job, self.clock())
                 return
             outcome = _Outcome(problem=error)
+        if outcome.problem and outcome.problem.code == DOUBT:
+            outcome = replace(outcome, problem=None, doubt=True)
         await self._save(job, watch, outcome)
 
     async def _load(self, job: Job) -> _Watch | None:
@@ -138,7 +180,8 @@ class Checks:
             await tell(db, "watch", watch.id)  # it's being checked
             automatic = watch.loading == "automatic"
             quickly = watch.loads_quickly if automatic else watch.loading == "quick"
-            if any(area.rule in LOOKS for area in watch.areas):
+            steps = steps_from(watch.steps)
+            if any(area.rule in LOOKS for area in watch.areas) or needs_browser(steps):
                 quickly = False  # without styles and images, nobody knows what can be seen
             areas = [AreaBefore(a.id, a.name, a.text, a.may_disappear, a.tells, a.known) for a in watch.areas]
             return _Watch(
@@ -151,6 +194,8 @@ class Checks:
                 targets=[now.target(a.selector, a.exact) for now, a in zip(areas, watch.areas, strict=True)],
                 has_picture=watch.picture_id is not None,
                 login=login,
+                steps=steps,
+                doubtful=watch.doubtful,
             )
 
     # Looking at the page
@@ -161,7 +206,7 @@ class Checks:
         else:
             result = await self._look_the_usual_way(watch, more_time)
 
-        if result.decision.look_again:
+        if result.decision.look_again and _may_look_again(watch):
             snapshot = await self._visit(watch, False if watch.automatic else bool(result.quickly), more_time)
             decision = decide(watch.areas, snapshot.readings)
             quickly = result.quickly
@@ -227,16 +272,23 @@ class Checks:
         """In one browser window from start to end, because some sites renew the session on every page."""
 
         async def look(page: Page) -> _Result:
-            snapshot = await read(page, watch.targets, picture=True, same=watch.is_same)
-            decision = decide(watch.areas, snapshot.readings)
-            if decision.look_again:
+            try:
+                snapshot = await _read(page, watch)
+            except PageError as error:
+                if error.code != "step_failed" or watch.prepared.done:
+                    raise
                 await go(page, watch.url, LIMIT)
-                snapshot = await read(page, watch.targets, picture=True, same=watch.is_same)
+                snapshot = await _read(page, watch)
+            decision = decide(watch.areas, snapshot.readings)
+            if decision.look_again and _may_look_again(watch):
+                await go(page, watch.url, LIMIT)
+                snapshot = await _read(page, watch)
                 decision = decide(watch.areas, snapshot.readings)
             return _Result(snapshot, decision, None)
 
         def matters(result: _Result) -> bool:
-            return bool(result.decision.new_texts or result.decision.missing)
+            decision = result.decision
+            return bool(decision.new_texts or decision.changed or decision.missing)
 
         browser = await self.chrome.browser()
         visited = await visit(browser, watch.login, watch.url, look, matters, self.doors, more_time)
@@ -246,9 +298,14 @@ class Checks:
 
     async def _visit(self, watch: _Watch, quickly: bool, more_time: MoreTime) -> Snapshot:
         browser = await self.chrome.browser()
-        async with self.doors.open(browser, watch.url, quickly=quickly, more_time=more_time) as page:
-            how = {"picture": not quickly, "wait": not quickly, "same": watch.is_same}
-            return await read(page, watch.targets, **how)
+        for again in (True, False):
+            async with self.doors.open(browser, watch.url, quickly=quickly, more_time=more_time) as page:
+                try:
+                    return await _read(page, watch, quickly)
+                except PageError as error:
+                    if error.code != "step_failed" or watch.prepared.done or not again:
+                        raise
+        raise AssertionError
 
     # Saving
 
@@ -277,6 +334,12 @@ class Checks:
                 await transaction.rollback()  # another checker has it by now
                 return
             watch.last_checked_at = now
+            watch.doubtful = outcome.doubt
+            used = {str(i): now.isoformat() for i in before.prepared.used}
+            watch.steps_used = watch.steps_used | used
+            if outcome.doubt:
+                await tell(db, "watch", watch.id)
+                return
             if outcome.problem:
                 watch.missing_areas = []
                 self._set_problem(watch, outcome.problem.code, outcome.problem.detail)

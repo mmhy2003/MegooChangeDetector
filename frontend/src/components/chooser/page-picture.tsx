@@ -12,11 +12,13 @@ type Props = {
   picked: Box | null;
   watched: Box[]; // outlined, because they've been chosen already
   likely: Box[]; // outlined a little, to show what can be tapped
-  onTap: (index: number | null) => void;
+  onTap: (index: number | null, x: number, y: number) => void;
+  tapping?: { x: number; y: number }; // something is being done there
+  isTool?: boolean; // taps are for the page itself, and nothing is selected
 };
 
 /** A picture of the page to tap on. It fills its place, and can be zoomed. */
-export function PagePicture({ preview, picked, watched, likely, onTap }: Props) {
+export function PagePicture({ preview, picked, watched, likely, onTap, tapping, isTool = false }: Props) {
   const frame = useRef<HTMLDivElement>(null);
   const [frameWidth, setFrameWidth] = useState(0);
   const [zoom, setZoom] = useState<number | null>(null); // null: as wide as the frame
@@ -52,10 +54,11 @@ export function PagePicture({ preview, picked, watched, likely, onTap }: Props) 
     if (x < box.scrollLeft || x + width > box.scrollLeft + box.clientWidth) box.scrollLeft = x - 20;
   }, [picked, scale]);
 
-  function under(event: MouseEvent<HTMLElement>) {
+  function place(event: MouseEvent<HTMLElement>): [number, number] {
     const box = event.currentTarget.getBoundingClientRect();
-    return smallestAt(preview.elements, (event.clientX - box.left) / scale, (event.clientY - box.top) / scale);
+    return [Math.max(0, (event.clientX - box.left) / scale), Math.max(0, (event.clientY - box.top) / scale)];
   }
+  const under = (event: MouseEvent<HTMLElement>) => smallestAt(preview.elements, ...place(event));
 
   const outline = (box: Box) => {
     const [left, top, width, height] = box.map((n) => n * scale);
@@ -73,10 +76,10 @@ export function PagePicture({ preview, picked, watched, likely, onTap }: Props) 
         className="h-full overflow-auto bg-white outline-offset-[-3px] outline-[#0B4550] focus-visible:outline-3"
       >
         <div
-          className="relative cursor-crosshair"
+          className={isTool ? "relative cursor-pointer" : "relative cursor-crosshair"}
           style={{ width: preview.width * scale, height: preview.height * scale }}
-          onClick={(event) => onTap(under(event))}
-          onPointerMove={(event) => event.pointerType === "mouse" && setHovered(under(event))}
+          onClick={(event) => onTap(under(event), ...place(event))}
+          onPointerMove={(event) => event.pointerType === "mouse" && !isTool && setHovered(under(event))}
           onPointerLeave={() => setHovered(null)}
           // So that tests know where to tap.
           data-elements={"megooTesting" in window ? JSON.stringify(preview.elements.map(({ text, label, box }) => ({ text, label, box }))) : undefined}
@@ -86,12 +89,18 @@ export function PagePicture({ preview, picked, watched, likely, onTap }: Props) 
           {likely.map((box, i) => (
             <div key={i} className="pointer-events-none absolute rounded-sm shadow-[0_0_0_1px_#ffffffb3] outline-1 outline-dashed outline-[#0B4550]" style={outline(box)} />
           ))}
-          {hovered !== null && (
+          {hovered !== null && preview.elements[hovered] && (
             <div className="pointer-events-none absolute rounded-sm shadow-[0_0_0_2px_#fff] outline-2 outline-dashed outline-[#0B4550]" style={outline(preview.elements[hovered].box)} />
           )}
           {watched.map((box, i) => (
             <div key={i} className="pointer-events-none absolute rounded-sm border-2 border-[#0B4550] shadow-[0_0_0_1px_#fff]" style={outline(box)} />
           ))}
+          {tapping && (
+            <div
+              className="pointer-events-none absolute size-11 -translate-1/2 animate-pulse rounded-full border-4 border-[#0B4550] shadow-[0_0_0_2px_#fff,inset_0_0_0_2px_#fff]"
+              style={{ left: tapping.x * scale, top: tapping.y * scale }}
+            />
+          )}
           {picked && (
             <div
               className="pointer-events-none absolute rounded-sm bg-[#FFB71B]/30 shadow-[0_0_0_5px_#fff] outline-3 outline-[#0B4550]"

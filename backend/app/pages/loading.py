@@ -3,8 +3,9 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from weakref import WeakSet
 
-from playwright.async_api import Browser, Frame, Page, Response, Route
+from playwright.async_api import Browser, BrowserContext, Frame, Page, Response, Route
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
@@ -58,6 +59,14 @@ class Pass:
         return self.address or url
 
 
+# Windows in which pages can't run any.
+_WITHOUT_SCRIPTS: WeakSet[BrowserContext] = WeakSet()
+
+
+def runs_scripts(page: Page) -> bool:
+    return page.context not in _WITHOUT_SCRIPTS
+
+
 @asynccontextmanager
 async def open_page(
     browser: Browser, url: str, quickly: bool, limit: float = LIMIT, with_: Pass | None = None
@@ -75,6 +84,8 @@ async def open_page(
             service_workers="block",
         )
         page = await new_tab(context)
+        if quickly or (with_ and with_.html):
+            _WITHOUT_SCRIPTS.add(context)
         if quickly:
             await context.route("**/*", _only_the_page)
         if with_:

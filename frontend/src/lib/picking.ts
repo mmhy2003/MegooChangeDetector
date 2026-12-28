@@ -10,9 +10,11 @@ const looksLike = (a: PageElement, b: PageElement) => a.text === b.text && a.box
 
 export function smallestAt(elements: PageElement[], x: number, y: number): number | null {
   let best: number | null = null;
+  // What lies in front hides the rest, however small that is.
+  const isBetter = (a: PageElement, b: PageElement) => (a.front === b.front ? size(a) <= size(b) : a.front);
   elements.forEach(({ box: [left, top, width, height] }, i) => {
     const inside = x >= left && x < left + width && y >= top && y < top + height;
-    if (inside && (best === null || size(elements[i]) <= size(elements[best]))) best = i;
+    if (inside && (best === null || isBetter(elements[i], elements[best]))) best = i;
   });
   return best;
 }

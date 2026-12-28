@@ -160,7 +160,9 @@ async def _visit_once(browser, login: Access, url: str, read, matters, with_: Pa
                 raise  # says nothing about the login
             found, sent_away = error, _sent_away(page, login, url)
             session = await capture(context, login.session)
-            if error.detail not in MAYBE_SIGNED_OUT and not sent_away:
+            # A step that fails, or a doubt, can mean that a sign-in form is there instead.
+            says_nothing = error.detail not in MAYBE_SIGNED_OUT and error.code not in ("step_failed", "doubt")
+            if says_nothing and not sent_away:
                 # The site has a problem. But if it has renewed the session, the old one may be used up.
                 if session != login.session:
                     with suppress(PageError, SignedOut):
@@ -171,7 +173,9 @@ async def _visit_once(browser, login: Access, url: str, read, matters, with_: Pa
         is_error = isinstance(found, PageError)
         if not is_error and session == login.session and not matters(found):
             return Visited(found, None)
-        await _confirm(page, login, already_there=not is_error and same_page(url, login.test_url))
+        # Steps can have led somewhere else.
+        there = same_page(url, login.test_url) and same_page(page.url, login.test_url)
+        await _confirm(page, login, already_there=not is_error and there)
         session = await capture(context, session)
         if sent_away:
             raise _SentAway(session)

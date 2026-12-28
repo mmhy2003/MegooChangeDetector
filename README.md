@@ -26,9 +26,18 @@ make up
 3. Say when you want to hear about it, such as "it falls below 45", "it disappears or comes back" or "something new is added", and choose **Add**. You can add up to 20 parts.
 4. **Done** brings you back. Choose **Start watching**. It checks every hour, unless you choose otherwise under **More options**.
 
-You hear about a limit once, when it's crossed: "below 45" tells you again only after the number was 45 or more in between. A picture can only be watched for disappearing and coming back so far, and popups that cover a page can't be closed yet.
+You hear about a limit once, when it's crossed: "below 45" tells you again only after the number was 45 or more in between. A picture can only be watched for disappearing and coming back so far.
 
 Changes appear on the home screen by themselves. To pause, tag, check or delete many watches at once, choose **Select** above the list.
+
+### If something is in the way
+
+If a popup covers the page, the screen starts with **Get it ready**. Use the page as you normally would: close popups, tap "Show more", scroll to the end, or hide an advert. After each tap you see the page anew, which takes 1 to 3 seconds. The app writes down each step and does the same before every check.
+
+- **"If it's there"** is for popups, which don't always show up. **"Has to be there"** is for the rest: if the app can't find it, you get a problem and never a false change.
+- **Every step really happens, at every check.** The app asks you before a tap like "Order now" or "Delete", but it can't recognise every one.
+- If the app isn't sure that it has found the same button, it doesn't tap.
+- Typing and choosing from lists aren't possible yet.
 
 ## Watch pages behind a login
 

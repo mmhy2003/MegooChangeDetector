@@ -319,3 +319,47 @@ async def test_the_state_of_a_part_in_words(db, signed_in, create):
     assert (await signed_in.get(f"/api/watches/{watch['id']}")).json()["areas"][0]["now"][:9] == "There: xx"
     listed = (await signed_in.get("/api/watches")).json()[0]["areas"][0]
     assert (len(listed["now"]), len(listed["text"])) == (200, 200)
+
+
+TAP = {"do": "tap", "path": [{"selector": "#x"}], "tag": "button", "words": "No thanks", "label": ""}
+
+
+async def test_steps(db, signed_in, create):
+    watch = await create(steps=[TAP, {"do": "scroll"}])
+    full = TAP | {"path": [{"selector": "#x", "into": None}], "place": None, "needed": True, "careful": False}
+    assert (watch["steps"], watch["steps_used"]) == ([full, {"do": "scroll"}], {})
+    copy = (await signed_in.post(f"/api/watches/{watch['id']}/duplicate")).json()
+    assert copy["steps"] == watch["steps"]
+
+
+async def test_other_steps_start_every_part_over(db, signed_in, create):
+    watch = await create(steps=[TAP])
+    used = {"0": "2026-01-01T00:00:00Z"}
+    await db.execute(update(Area).values(text="x", told="x", known={}))
+    await db.execute(update(Watch).values(steps_used=used, doubtful=True))
+    await db.commit()
+    for steps, text, left in (
+        (watch["steps"], "x", used),
+        ([TAP | {"needed": False}], None, {}),
+        ([], None, {}),
+    ):
+        r = await signed_in.patch(f"/api/watches/{watch['id']}", json={"steps": steps})
+        assert ([a["text"] for a in r.json()["areas"]], r.json()["steps_used"]) == ([text] * 2, left)
+    db.expire_all()
+    assert await db.scalar(select(Watch.doubtful)) is False
+
+
+@pytest.mark.parametrize(
+    ("steps", "code"),
+    [
+        ([{"do": "scroll"}] * 21, "too_many_steps"),
+        ([{"do": "type", "words": "x"}], "invalid_input"),
+        ([TAP | {"path": []}], "invalid_input"),
+        ([TAP | {"path": [{"selector": ""}]}], "invalid_input"),
+        ([{"do": "hide", "selector": "#x"}], "invalid_input"),
+    ],
+)
+async def test_steps_that_make_no_sense_are_refused(signed_in, steps, code):
+    for path, body in (("watches", {"areas": [DATE]}), ("previews", {})):
+        r = await signed_in.post(f"/api/{path}", json={"url": "https://x.com", "steps": steps} | body)
+        assert (r.status_code, code_of(r)) == (422, code)

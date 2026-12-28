@@ -37,6 +37,7 @@ class PageChange(BaseModel):
     status: int = 200
     delay: float = 0
     headers: dict[str, str] = {}
+    second: str | None = None
     wall: bool = False
 
 
@@ -128,7 +129,8 @@ def create_app() -> FastAPI:
         time.sleep(page.delay)
         if page.wall and not passed:
             return HTMLResponse(pages.wall(), 403)
-        return HTMLResponse(page.html, page.status, page.headers)
+        html = page.second if page.second is not None and page.visits % 2 == 0 else page.html
+        return HTMLResponse(html, page.status, page.headers)
 
     @app.get("/picture/{name}")
     def picture(name: str, size: int = 100):
@@ -143,6 +145,16 @@ def create_app() -> FastAPI:
         settings = change.model_dump(exclude={"name"})
         visits = store().pages[change.name].visits if change.name in store().pages else 0
         store().pages[change.name] = Page(**settings, visits=visits)
+
+    @app.api_route("/count/{name}", methods=["GET", "POST"])
+    def count(name: str):
+        """Pages call it when someone taps on something. Also a page to go to, or to send a form to."""
+        store().counts[name] = store().counts.get(name, 0) + 1
+        return HTMLResponse(f"<title>Counted</title><p>Counted {name}</p>")
+
+    @app.get("/control/count/{name}")
+    def counted(name: str) -> int:
+        return store().counts.get(name, 0)
 
     @app.get("/control/visits/{name}")
     def visits(name: str) -> int:
