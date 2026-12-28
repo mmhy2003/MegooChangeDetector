@@ -130,9 +130,9 @@ Schedule, tags, alert channels and AI options sit in a closed "More options" sec
 - If the user describes something that isn't there yet, such as "a slot opens", AI picks the lasting part of the page around the place where it would appear. An area with nothing in it yet is allowed and shows as "Empty now" **(proposed)**.
 - If AI finds nothing suitable, the app says so and opens the manual picker.
 
-**Choosing by hand** (since milestone 9): a screen of its own shows a picture of the loaded page. The user taps on a text, a number, a list, a picture or an empty place. The element under the finger is outlined, and "larger" and "smaller" buttons adjust the selection, because precise tapping is hard on a phone. **Whole page** is always an option. Everything can also be found by its text. An advanced field accepts a CSS selector or XPath.
+**Choosing by hand** (since milestone 9): a screen of its own shows a picture of the loaded page. The user taps on a text, a number, a list, a picture or an empty place. The element under the finger is outlined, and "larger" and "smaller" buttons adjust the selection, because precise tapping is hard on a phone. **Whole page** is always an option, and so is **drawing a box** (since milestone 11), to watch how anything on the page looks. Everything can also be found by its text. An advanced field accepts a CSS selector or XPath.
 
-**Tell me when**, for each area: its text changes, it contains or no longer contains a word, its number falls below or rises above a value, it disappears or comes back, something new is added to it, a word or a picture appears in it. The app offers what fits. Details are in the [design](superpowers/specs/2026-12-27-choose-what-to-watch-design.md).
+**Tell me when**, for each area: its text changes, it contains or no longer contains a word, its number falls below or rises above a value, it disappears or comes back, something new is added to it, a word or a picture appears in it, it's a different picture, or it looks a little, clearly or very different. The app offers what fits. Details are in the [design](superpowers/specs/2026-12-27-choose-what-to-watch-design.md).
 
 **Getting the page ready** (since milestone 10): the user closes popups, taps, scrolls and hides parts on a page that stays open for them, and the app writes down each step. Details are in the [design](superpowers/specs/2026-12-27-choose-what-to-watch-design.md).
 
@@ -152,10 +152,12 @@ Schedule, tags, alert channels and AI options sit in a closed "More options" sec
 **Loading the page**
 
 - **Quick fetch** loads only the page's HTML, without scripts, styles or images **(proposed)**. **Browser** loads the page completely. Both use Chromium, so they can't disagree about how the text reads. The default is **Automatic**: at setup the app tries both and uses quick fetch only if it finds the same area values **(proposed)**.
-- A watch with a login always uses the browser.
+- A watch with a login always uses the browser. So does one with an area that is compared as a picture.
 - If a quick fetch stops finding an area or meets a Cloudflare challenge, the check is repeated in the browser **(proposed)**.
 
 **Getting the page ready.** A watch can have up to 20 steps that are done before its areas are read: tapping, scrolling to the end, and hiding a part. A tap is only done if it's certain that it's the same thing. A step that has to work and doesn't is the problem **Can't tap**, and never a change. A tap that the user was asked about is done at most once in a check.
+
+**Comparing pictures** (since milestone 11). "It's a different picture" compares the image itself, whatever its address, size or quality. "It looks different" compares what can be seen there. The app takes a new picture only as the starting point when it tells about a change, so small steps add up. A difference is believed when it's still there a few seconds later, and also when the page is loaded once more. If something covers the area, if it keeps moving, or if its picture doesn't load, that's a problem and never a change.
 
 **Deciding what happened.** Steps 1 to 3 are about the whole page, and the first match ends the check. Steps 4 to 6 are done for each area separately, so a missing area never hides a change in another one **(proposed)**.
 
@@ -237,10 +239,10 @@ Filtering and summary share one request **(proposed)**.
 ### 4.7 Changes and history
 
 - The home screen lists changes, newest first and grouped by day. Anything that needs the user sits at the top.
-- Each change shows the summary, the text before and after with differences highlighted, a screenshot from before and after with the area marked, what the user asked for, and whether the alert was delivered.
+- Each change shows the summary, the text before and after with differences highlighted, a screenshot from before and after with the area marked, for an area that is compared as a picture how it looked before and after, what the user asked for, and whether the alert was delivered.
 - Changes are unread until opened. "Mark all read" is available.
 - A quick-fetch watch has no page to photograph, so the app takes its screenshot in the browser only when it finds a change. The first such change has no "before" picture unless one was taken at setup **(proposed)**.
-- Text history is kept until the watch is deleted. Screenshots are deleted after 90 days, which can be changed in Settings **(proposed)**.
+- Text history is kept until the watch is deleted. Screenshots are deleted after 90 days, which can be changed in Settings **(proposed)**. The picture that an area is compared with stays as long as its watch.
 
 ### 4.8 Managing watches
 
@@ -421,6 +423,7 @@ The repo includes a small **test site (proposed)** with a sign-in page, sessions
 10. Every screen works at 280, 344, 390, 720 and 1280 px without sideways scrolling.
 11. Each rule alerts when its condition becomes true and stays quiet at a near miss. Watches from before there were rules go on unchanged.
 12. A popup that comes late, only sometimes, in a frame or in a web component is closed and never causes a change. If something else is in the place of a button, it isn't tapped.
+13. The same image with another address, size and quality is no change, and another image is. An advert that is another one at each visit, a slide show, a popup in front of an area and a picture that doesn't load are problems and never changes.
 
 Checked by hand before release, see [the checklist](checklist.md):
 

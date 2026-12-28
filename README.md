@@ -26,7 +26,15 @@ make up
 3. Say when you want to hear about it, such as "it falls below 45", "it disappears or comes back" or "something new is added", and choose **Add**. You can add up to 20 parts.
 4. **Done** brings you back. Choose **Start watching**. It checks every hour, unless you choose otherwise under **More options**.
 
-You hear about a limit once, when it's crossed: "below 45" tells you again only after the number was 45 or more in between. A picture can only be watched for disappearing and coming back so far.
+You hear about a limit once, when it's crossed: "below 45" tells you again only after the number was 45 or more in between.
+
+### Watch how something looks
+
+- **A picture:** tap on it. "It's a different picture" tells you when the site shows another image there. The same image with a new address, size or quality doesn't count, and neither does a label on top of it. "It looks different" compares everything that can be seen there.
+- **Anything else:** choose **Draw a box** and drag its corners. You can also use the arrow keys, or type its place.
+- Say how much has to change: **A little** is from 0.5% of the surface, **Clearly** from 5%, **Very** from 25%. For a price, tap on the number instead: a new digit is too small to be noticed in a picture.
+
+If a popup covers the part, if it keeps moving, or if its picture doesn't load, you get a problem and never a false change. Hide adverts and slide shows under **Get it ready**. A box stays at its place on the page, so it shows something else when the text above it grows.
 
 Changes appear on the home screen by themselves. To pause, tag, check or delete many watches at once, choose **Select** above the list.
 

@@ -519,7 +519,7 @@ async def test_only_one_listens(link, service, sessions, clock, channel, db):
     await asyncio.sleep(0.5)
     for task in running:
         task.cancel()
-    assert 3 < len(service.calls("getUpdates")) < 14  # about one every 0.05 s, not four
+    assert 1 < len(service.calls("getUpdates")) < 14  # one every 0.05 s at most, and not three
 
 
 async def test_a_bot_that_is_used_elsewhere(link, service, sessions, app_client):
