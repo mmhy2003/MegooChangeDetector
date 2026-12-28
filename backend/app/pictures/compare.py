@@ -19,7 +19,7 @@ def calm(level: Level | None) -> float:
     return max(ALIKE, LEVELS[level] / 2) if level else ALIKE
 
 
-MOST_PIXELS = 1280 * 4000
+MOST_PIXELS = 1280 * 10_000
 CELL = 8  # pixels each way
 DIFFERS = 12  # of 255, on average in a cell
 EDGE = 2  # pixels that one of them may be larger

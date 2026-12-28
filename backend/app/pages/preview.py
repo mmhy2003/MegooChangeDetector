@@ -1,8 +1,10 @@
 import asyncio
+import time
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -18,16 +20,20 @@ from app.pages.browser import Chrome
 from app.pages.elements import Element, EmptyPlace, Thing, covered, find, tappable
 from app.pages.loading import PageError
 from app.pages.models import Preview
-from app.pages.reading import photograph, read
+from app.pages.reading import Box, photograph, read
 from app.pages.shots import TALLEST_PAGE
 from app.pages.step import Step
 from app.pages.steps import Prepared, hide, prepare, steps_from
 from app.pictures import store
+from app.pictures.compare import Unusable, compare
 
 LIMIT = 75  # seconds. Someone is waiting
 LIMIT_WITH_LOGIN = 180  # it may have to sign in first
 MORE_WITH_STEPS = 60
 MOST_TRIES = 2
+# Seconds after which two more pictures are taken, to see what moves by itself. Not the first one, because
+# images can still be loading then.
+MOVES_AFTER = (2, 6)
 
 
 @dataclass(frozen=True)
@@ -57,6 +63,32 @@ class Look:
         preview.empty_places = [asdict(p) for p in self.empty_places]
         preview.covered, preview.tappable = self.covered, [asdict(t) for t in self.tappable]
         preview.step_problem = self.step_problem
+        preview.moving = []  # that isn't known yet
+
+
+class Moving:
+    """Finds out what moves on a page, without holding up what else is done with it."""
+
+    def __init__(self):
+        self._since = time.monotonic()
+        self._first: bytes | None = None
+        self._left = list(MOVES_AFTER)
+
+    @property
+    def wait(self) -> float | None:
+        """Seconds until the next picture. None: it's known."""
+        return max(0, self._since + self._left[0] - time.monotonic()) if self._left else None
+
+    async def look(self, page: Page) -> list[Box]:
+        """Where something has changed since the picture before this one."""
+        self._left.pop(0)
+        try:
+            image, _ = await photograph(page, TALLEST_PAGE, scroll=False)
+            first, self._first = self._first, image
+            return (await asyncio.to_thread(compare, first, image)).places if first else []
+        except (PlaywrightError, Unusable):
+            self._left = []  # it isn't worth more than one try
+            return []
 
 
 class Previews:
@@ -77,8 +109,8 @@ class Previews:
     async def run(self, job: Job) -> None:
         async with self.sessions.begin() as db:
             preview = await db.get(Preview, job.subject)
-            if preview is None:
-                await queue.finish(db, job)
+            if preview is None or preview.state != "working":
+                await queue.finish(db, job)  # it was shown already, when the checker stopped
                 return
             login = await access(db, preview.login_id) if preview.login_id else None
         steps = steps_from(preview.steps)
@@ -117,6 +149,13 @@ class Previews:
                     browser = await self.chrome.browser()
                     async with self.doors.open(browser, preview.url, more_time=more) as page:
                         visited = Visited(await look(page), None)
+                        async with self.sessions.begin() as db:
+                            if not await self._show(db, job, preview, visited.found):
+                                return
+                        await self._find_what_moves(job, page)
+                    async with self.sessions.begin() as db:
+                        await queue.finish(db, job)
+                    return
             result = visited.found
         except TimeoutError:
             result = PageError("too_slow")
@@ -137,15 +176,43 @@ class Previews:
             preview = await db.get(Preview, preview.id)
             if preview is None:
                 return  # its login was deleted
-            await tell(db, "preview", preview.id)
             if isinstance(result, PageError):
+                if preview.state == "ready":
+                    return  # it was only watched for what moves
+                await tell(db, "preview", preview.id)
                 preview.state = "failed"
                 preview.problem, preview.problem_detail = result.code, result.detail
                 preview.needs_login = login is None and result.detail in ("401", "403")
                 return
-            await result.save(db, preview, self.clock())
-            preview.state = "ready"
-            preview.needs_login = login is None and result.needs_login
+            await self._show(db, None, preview, result)
+
+    async def _show(self, db: AsyncSession, job: Job | None, preview: Preview, look: Look) -> bool:
+        """False if nobody wants it any more. `job`: goes on afterwards."""
+        preview = await db.get(Preview, preview.id, populate_existing=True)
+        if preview is None or (job and not await queue.is_ours(db, job)):
+            return False
+        await look.save(db, preview, self.clock())
+        preview.state = "ready"
+        preview.needs_login = preview.login_id is None and look.needs_login
+        await tell(db, "preview", preview.id)
+        return True
+
+    async def _find_what_moves(self, job: Job, page: Page) -> None:
+        """While the user is choosing already."""
+        moving = Moving()
+        while (wait := moving.wait) is not None:
+            await page.wait_for_timeout(wait * 1000)
+            async with self.sessions() as db:
+                preview = await db.get(Preview, job.subject)
+                if preview is None or preview.live or not await queue.is_ours(db, job):
+                    return
+            places = await moving.look(page)
+            if places:
+                async with self.sessions.begin() as db:
+                    preview = await db.get(Preview, job.subject, with_for_update=True)
+                    if preview and not preview.live:
+                        preview.moving = [list(place) for place in places]
+                        await tell(db, "preview", preview.id)
 
 
 async def look_after(page: Page, steps: Sequence[Step], *, scroll: bool = True) -> Look:

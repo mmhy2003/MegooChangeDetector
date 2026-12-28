@@ -7,11 +7,18 @@ import httpx2
 import pytest
 
 from app.config import get_settings
+from app.pages import preview
 from app.pages.browser import Chrome
 from app.pages.loading import open_page
 from app.pages.reading import read
 
 SITE = "http://testsite:8000"
+
+
+@pytest.fixture(autouse=True)
+def _nothing_moves(monkeypatch):
+    """Finding out what moves on a page takes seconds. The tests that are about that set it themselves."""
+    monkeypatch.setattr(preview, "MOVES_AFTER", ())
 
 
 @pytest.fixture

@@ -1,3 +1,4 @@
+import asyncio
 from io import BytesIO
 
 import pytest
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.jobs import queue
 from app.jobs.queue import PAGES
+from app.pages import preview as preview_module
 from app.pages.preview import Previews
 from app.pictures import store
 
@@ -159,3 +161,57 @@ async def test_a_page_after_its_steps(signed_in, site, finish):
         (False, None, False, ["Home"]),
         (True, "Never", True, ["Later"]),
     ]
+
+
+# What moves by itself
+
+SHOW = """<body style="margin:0"><h1 style="margin:0;height:100px">Shop</h1>
+  <div id="show" style="width:600px;height:200px">Offers</div><div style="height:3000px;background:#def">Still</div>
+  <script>let i = 0; setInterval(() => show.style.background = `hsl(${i++ * 47} 90% 50%)`, 400)</script>"""
+
+
+async def test_what_moves_on_a_page(signed_in, site, finish, monkeypatch):
+    monkeypatch.setattr("app.pages.preview.MOVES_AFTER", (1, 3))
+    await site.shows(SHOW)
+    address = await ask(signed_in, site.url)
+    job = asyncio.create_task(finish())
+    while (preview := (await signed_in.get(address)).json())["state"] == "working":
+        await asyncio.sleep(0.1)
+    assert (preview["state"], preview["moving"], job.done()) == ("ready", [], False)  # nobody waits for it
+    await job
+    ((x, y, width, height),) = (await signed_in.get(address)).json()["moving"]
+    assert (x, width) == (0, 600) and 96 <= y <= 104 and 192 <= height <= 208
+
+
+async def test_what_moves_is_left_out_if_the_page_is_opened_meanwhile(signed_in, site, finish, monkeypatch):
+    monkeypatch.setattr("app.pages.preview.MOVES_AFTER", (1, 3))
+    await site.shows(SHOW)
+    address = await ask(signed_in, site.url)
+    job = asyncio.create_task(finish())
+    while (await signed_in.get(address)).json()["state"] == "working":
+        await asyncio.sleep(0.1)
+    assert (await signed_in.post(f"{address}/live")).status_code == 202
+    await job
+    now = (await signed_in.get(address)).json()
+    assert (now["moving"], now["live"], now["state"]) == ([], "opening", "ready")
+
+
+async def test_a_page_that_closes_while_it_is_watched_for_moving(signed_in, site, finish, monkeypatch):
+    monkeypatch.setattr("app.pages.preview.MOVES_AFTER", (0.5, 1))
+
+    async def fails(*args, **options):
+        raise PlaywrightTimeout("too slow")
+
+    await site.shows("<p>Still</p>")
+    address = await ask(signed_in, site.url)
+    real = preview_module.photograph
+    calls = []
+
+    async def once(*args, **options):
+        calls.append(1)
+        return await (real if len(calls) == 1 else fails)(*args, **options)
+
+    monkeypatch.setattr(preview_module, "photograph", once)
+    await finish()
+    now = (await signed_in.get(address)).json()
+    assert (now["state"], now["moving"]) == ("ready", [])
