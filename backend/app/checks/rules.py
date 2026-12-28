@@ -256,6 +256,8 @@ def look(
     if trouble:
         return Verdict(None, known, look_again=trouble != "part_moves", trouble=trouble)
     kind = "image" if rule.code == "replaced" else "seen"
+    if earlier and earlier.image and _difference(kind, earlier.image, shot) is None:
+        earlier = Shot(None, earlier.size, "not_loaded")  # its file is damaged
     now = known | {"browser": browser, "covered": dict(shot.covered), "missing": list(shot.missing)}
     difference = _difference(kind, picture, shot)
     if difference is None or "covered" not in known:

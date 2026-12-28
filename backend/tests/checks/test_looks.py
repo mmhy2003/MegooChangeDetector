@@ -265,6 +265,17 @@ def test_a_damaged_picture_counts_as_none():
     assert part.picture == surface(50)
 
 
+@pytest.mark.parametrize("now", [0, 50])
+def test_a_damaged_picture_from_a_moment_ago_confirms_nothing(now):
+    """It's read from a file, if the check before was in doubt."""
+    part = Part()
+    first = decide([part.before], [looks(0)], [looks(b"half of it")], browser="1")
+    assert part.id in first.new_shots
+    part.check(0)
+    decision = decide([part.before], [looks(now)], [looks(b"half of it")], browser="1")
+    assert (list(decision.troubles.values()), decision.changed) == (["not_loaded"] if now else [], [])
+
+
 @pytest.mark.parametrize("may_disappear", [False, True])
 def test_a_part_that_is_not_there(may_disappear):
     part = Part(may_disappear=may_disappear)
