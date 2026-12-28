@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 
 import { Logo } from "@/components/logo";
+import { ThemeChoice } from "@/components/theme-choice";
 import { Button } from "@/components/ui/button";
 import { NARROW_MENU } from "@/lib/narrow-menu";
 import { isCurrent, NAVIGATION } from "@/lib/navigation";
@@ -31,7 +32,7 @@ export function AppNav({ narrow = false }: { narrow?: boolean }) {
     <nav
       aria-label="Main"
       data-menu={collapsed ? "narrow" : "full"}
-      className="@container fixed inset-x-0 bottom-0 z-10 border-t bg-card pb-[env(safe-area-inset-bottom)] sm:sticky sm:top-0 sm:h-dvh sm:w-20 sm:shrink-0 sm:overflow-y-auto sm:border-t-0 sm:border-r sm:pb-0 sm:transition-[width] sm:duration-200 full:w-60"
+      className="@container fixed inset-x-0 bottom-0 z-10 border-t bg-card pb-[env(safe-area-inset-bottom)] sm:sticky sm:top-0 sm:flex sm:h-dvh sm:flex-col sm:w-20 sm:shrink-0 sm:overflow-y-auto sm:border-t-0 sm:border-r sm:pb-0 sm:transition-[width] sm:duration-200 full:w-60"
     >
       <div className="hidden flex-col items-center gap-2.5 py-4 sm:flex sm:[@media(max-height:21rem)]:hidden full:flex-row full:py-2.5 full:pr-2 full:pl-4">
         <Logo />
@@ -62,6 +63,10 @@ export function AppNav({ narrow = false }: { narrow?: boolean }) {
           </li>
         ))}
       </ul>
+      {/* In a low window, the entries need the room. It's also in Settings. */}
+      <div className="mt-auto hidden border-t p-2 sm:[@media(min-height:33rem)]:block full:[@media(min-height:24rem)]:block">
+        <ThemeChoice compact />
+      </div>
     </nav>
   );
 }

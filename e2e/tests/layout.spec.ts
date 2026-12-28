@@ -79,3 +79,17 @@ test("the full menu collapses, and stays that way", async ({ page, viewport }) =
   await page.getByRole("button", { name: "Expand menu" }).click();
   await expect.poll(width).toBe(240);
 });
+
+test("the theme switcher is in the menu where there's room", async ({ page, viewport }) => {
+  await page.goto("/settings/general");
+  const menu = page.getByRole("navigation", { name: "Main" });
+  const inMenu = menu.getByRole("radio", { name: "Dark" });
+  if (viewport!.width < 600) return expect(inMenu).toHaveCount(0);
+  await inMenu.check();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await expect(page.getByRole("region", { name: "General" }).getByRole("radio", { name: "Dark" })).toBeChecked();
+  await expect(menu.getByRole("link", { name: "Settings" })).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 844, height: 390 }); // a phone held sideways
+  await expect(inMenu).toHaveCount(0);
+  await expect(menu.getByRole("link", { name: "Settings" })).toBeInViewport({ ratio: 1 });
+});
