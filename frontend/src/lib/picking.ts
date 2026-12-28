@@ -40,9 +40,11 @@ export function smaller(elements: PageElement[], picked: number, tapped: number)
   return inside.find((i) => looksLike(elements[i], elements[next])) ?? next;
 }
 
-/** The label or heading in front of an element. */
+/** The label or heading in front of an element. A picture says best itself what it is. */
 export function suggestName(elements: PageElement[], index: number): string | null {
-  const { text, parent } = elements[index];
+  const { text, parent, kind, label } = elements[index];
+  const described = kind === "picture" ? asName(label) : null;
+  if (described) return described;
   if (parent !== null) {
     const whole = elements[parent].text;
     const inFront = asName(whole.slice(0, Math.max(0, whole.indexOf(text))));

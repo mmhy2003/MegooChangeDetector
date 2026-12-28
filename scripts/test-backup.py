@@ -35,7 +35,11 @@ async def fill(db, many: int) -> None:
     picture = await store.save(db, b"jpeg " * 1000, (10, 10), {}, NOW)
     watch = m.Watch(name="Order مرحبا", url="https://x.com", tags=["a"], created_at=NOW, every_minutes=60)
     watch.active_days, watch.loading, watch.login_id, watch.picture_id = [], "automatic", login.id, picture.id
-    watch.areas = [m.Area(position=0, name="Date", selector="#d", may_disappear=False, text="14 January")]
+    start = await store.save(db, b"start " * 1000, (300, 200), {}, NOW)
+    date = m.Area(position=0, name="Date", selector="#d", may_disappear=False, text="14 January")
+    box = m.Area(position=1, name="Box", box=[0, 0, 300, 200], may_disappear=False, rule="looks", wanted="little")
+    box.text, box.known, box.picture_id = "", {"browser": "1", "covered": {}}, start.id
+    watch.areas = [date, box]
     db.add(watch)
     await db.flush()
     for n in range(many):
@@ -63,6 +67,7 @@ async def look(db) -> dict:
         "secrets": secrets,
         "pictures": pictures,
         "watch": await db.scalar(select(m.Watch.name)),
+        "box": [str(part) for part in (await db.execute(select(m.Area.box, m.Area.picture_id).where(m.Area.position == 1))).first() or ()],
         "jobs_free": all(jobs),
         "revision": await db.scalar(text("SELECT version_num FROM alembic_version")),
     }

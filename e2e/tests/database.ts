@@ -45,3 +45,6 @@ export const addChanges = (watch: string, count: number) =>
   SELECT gen_random_uuid(), id, 0, 'Number', '0', row_number() OVER (ORDER BY found_at DESC)::text FROM new`);
 
 export const setFoundAt = (watch: string, foundAt: string) => run(`UPDATE change SET found_at = '${foundAt}' WHERE watch_id = '${watch}'`);
+
+/** As if their time was over. */
+export const forgetPictures = () => run("UPDATE changed_text SET before_picture_id = NULL, after_picture_id = NULL");

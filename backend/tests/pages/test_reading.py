@@ -380,3 +380,13 @@ async def test_an_icon_that_says_nothing_about_itself(opened, site):
             (reading,) = (await read(page, [target], picture=False, wait=False)).readings
         assert reading.unsure is expected
         lost = reading.lost or lost
+
+
+async def test_a_banner_as_tall_as_the_window_stays_so_in_the_picture_of_a_change(load):
+    html = f"""<body style="margin:0"><div id="a" style="height:100vh;background:red">Hello</div>
+      {"<p>Some more text</p>" * 60}<p id="b">End</p>"""
+    snapshot = await load(html, "#a", "#b", picture=True)
+    assert snapshot.readings[0].box == (0, 0, 1280, 800)
+    image = Image.open(BytesIO(snapshot.picture)).convert("RGB")
+    assert image.height > 1500
+    assert image.getpixel((900, 700))[1] < 60 and image.getpixel((900, 900))[1] > 200

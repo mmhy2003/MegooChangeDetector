@@ -75,6 +75,14 @@ async def read(id: UUID, db: Db) -> ChangeOut:
     async def picture(id: UUID | None) -> PictureOut | None:
         return PictureOut.of(await db.get(Picture, id)) if id else None
 
+    looks = {
+        text.id: {
+            "before_picture": await picture(text.before_picture_id),
+            "after_picture": await picture(text.after_picture_id),
+        }
+        for text in change.texts
+    }
+
     def compare() -> list[TextOut]:
         return [
             TextOut(
@@ -82,6 +90,9 @@ async def read(id: UUID, db: Db) -> ChangeOut:
                 name=text.name,
                 only_new=text.said is not None and not text.before,
                 parts=[PartOut.of(part) for part in difference(text.before, text.after)],
+                is_picture=text.is_picture,
+                places=text.places,
+                **looks[text.id],
             )
             for text in change.texts
         ]

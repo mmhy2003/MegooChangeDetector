@@ -1,18 +1,25 @@
 import { useId, useRef, useState } from "react";
 
 import type { Watched } from "@/components/chooser/chooser";
-import { RuleRadios } from "@/components/chooser/rule-choice";
+import { LevelRadios, RuleRadios } from "@/components/chooser/rule-choice";
 import { Sheet } from "@/components/chooser/sheet";
 import { FormError } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { fits } from "@/lib/box";
 import { findText } from "@/lib/picking";
 import { alreadyTrue, KINDS, kindOf, missing, readNumber, sentence, written, type Kind } from "@/lib/rules";
-import type { PageElement, Preview, Rule, RuleCode } from "@/lib/types";
+import type { Box, PageElement, Preview, Rule, RuleCode } from "@/lib/types";
 
-/** `element` is null for the whole page, and for something that isn't on it any more. */
-export type Selected = { kind: Kind | null; element: PageElement | null; choices: RuleCode[] };
+/** `element` is null for the whole page, for a box, and for something that isn't on it any more. */
+export type Selected = {
+  kind: Kind | null;
+  element: PageElement | null;
+  choices: RuleCode[];
+  box?: Box;
+  hint?: string; // what to know about it before adding it
+};
 
 type Props = {
   preview: Preview;
@@ -32,6 +39,9 @@ type Props = {
   onSmaller?: () => void;
   onLarger?: () => void;
   onPick: (index: number | "page") => void;
+  onDraw: () => void; // a box
+  onBox: (box: Box) => void;
+  onStopDrawing: () => void;
   onSave: () => void;
   onChange: (area: Watched) => void;
   onRemove: (key: string) => void;
@@ -58,9 +68,13 @@ export function Panel(props: Props) {
   }
 
   return (
-    <Sheet label="What to watch" folded={folded} onFold={onFold} goesUp={goesUp}>
+    <Sheet label="What to watch" folded={folded} onFold={onFold} goesUp={goesUp} unfold={selected?.box ? "Use this box" : undefined}>
       <FormError>{props.message}</FormError>
-      {again && <p className="rounded-lg bg-attention-surface px-3 py-2.5 text-sm wrap-anywhere text-attention-surface-foreground">Tap on “{again.name}” to pick it again.</p>}
+      {again && (
+        <p className="rounded-lg bg-attention-surface px-3 py-2.5 text-sm wrap-anywhere text-attention-surface-foreground">
+          {again.box ? `Draw “${again.name}” again.` : `Tap on “${again.name}” to pick it again.`}
+        </p>
+      )}
       <div className="grid gap-3">
         <p role="status" className="text-sm font-medium wrap-anywhere empty:hidden">
           {props.done}
@@ -83,21 +97,32 @@ export function Panel(props: Props) {
             ) : (
               <>
                 {selected.element && <HowItIsRead element={selected.element} rule={rule} onRule={onRule} />}
-                <RuleRadios
-                  choices={selected.choices}
-                  kind={selected.kind}
-                  value={rule}
-                  onChange={(rule) => {
-                    setProblem(undefined);
-                    onRule(rule);
-                  }}
-                  problem={problem}
-                  wantedRef={wanted}
-                  onEnter={save}
-                />
+                {selected.box ? (
+                  <LevelRadios value={rule} onChange={onRule} />
+                ) : (
+                  <RuleRadios
+                    choices={selected.choices}
+                    kind={selected.kind}
+                    value={rule}
+                    onChange={(rule) => {
+                      setProblem(undefined);
+                      onRule(rule);
+                    }}
+                    problem={problem}
+                    wantedRef={wanted}
+                    onEnter={save}
+                  />
+                )}
                 <p role="status" className="text-sm text-muted-foreground empty:hidden">
                   {alreadyTrue(rule, selected.element) && "That's the case already. You'll hear when it happens again."}
                 </p>
+              </>
+            )}
+            {selected.hint && <p className="rounded-lg bg-attention-surface px-3 py-2.5 text-sm text-attention-surface-foreground">{selected.hint}</p>}
+            {selected.box && (
+              <>
+                <p className="text-sm text-muted-foreground">A box stays at its place. If something above it grows, it shows something else. Tapping on a part is safer.</p>
+                <ExactPlace box={selected.box} page={preview} onBox={props.onBox} />
               </>
             )}
             <Button type="button" data-save disabled={props.isDouble && !again} onClick={save}>
@@ -106,27 +131,60 @@ export function Panel(props: Props) {
           </>
         )}
       </div>
-      {!again && (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            up();
-            props.onPick("page");
-          }}
-        >
-          Whole page
-        </Button>
+      {selected?.box ? (
+        !again?.box && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              up();
+              props.onStopDrawing();
+            }}
+          >
+            Tap on a part instead
+          </Button>
+        )
+      ) : (
+        <div className={again ? "grid" : "grid grid-cols-2 gap-2"}>
+          {!again && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-auto min-w-0 whitespace-normal"
+              onClick={() => {
+                up();
+                props.onPick("page");
+              }}
+            >
+              Whole page
+            </Button>
+          )}
+          {!again && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-auto min-w-0 whitespace-normal"
+              onClick={() => {
+                up();
+                props.onDraw();
+              }}
+            >
+              Draw a box
+            </Button>
+          )}
+        </div>
       )}
-      <Find
-        elements={preview.elements}
-        likely={props.likely}
-        picked={props.picked}
-        onPick={(index) => {
-          up();
-          props.onPick(index);
-        }}
-      />
+      {!selected?.box && (
+        <Find
+          elements={preview.elements}
+          likely={props.likely}
+          picked={props.picked}
+          onPick={(index) => {
+            up();
+            props.onPick(index);
+          }}
+        />
+      )}
       {preview.shortened && <p className="text-sm text-muted-foreground">This page is longer than shown. Use “Find on the page” for the rest.</p>}
       {preview.text_shortened && (
         <p className="text-sm text-muted-foreground">This page is very long. If you watch the whole page, only the first 200,000 characters are compared.</p>
@@ -183,12 +241,61 @@ function Description({ selected }: { selected: Selected | null }) {
   return (
     <div>
       {kind && kind !== "page" && <p className="text-sm text-muted-foreground">{KINDS[kind]}</p>}
-      <p aria-live="polite" data-start tabIndex={-1} className="line-clamp-3 font-medium wrap-anywhere outline-offset-2" dir="auto">
-        {!selected ? "Tap on what you want to watch." : element ? `Selected: ${describe(element)}` : kind === "page" ? "Selected: Whole page" : "It isn't on the page at the moment."}
+      <p aria-live={selected?.box ? "off" : "polite"} data-start tabIndex={-1} className="line-clamp-3 font-medium wrap-anywhere outline-offset-2" dir="auto">
+        {selected?.box
+          ? `${selected.box[2]} × ${selected.box[3]} pixels`
+          : !selected
+            ? "Tap on what you want to watch."
+            : element
+              ? `Selected: ${describe(element)}`
+              : kind === "page"
+                ? "Selected: Whole page"
+                : "It isn't on the page at the moment."}
       </p>
     </div>
   );
 }
+
+const PLACES = ["From the left", "From the top", "Width", "Height"];
+
+/** For everybody who can't drag a box, or doesn't want to. */
+function ExactPlace({ box, page, onBox }: { box: Box; page: Preview; onBox: Props["onBox"] }) {
+  const id = useId();
+  // What's being typed, until it's a box that's possible.
+  const [typed, setTyped] = useState<{ place: number; text: string }>();
+  return (
+    <details className="rounded-lg border">
+      <summary className="flex min-h-11 cursor-pointer items-center rounded-lg px-3 text-sm font-medium outline-offset-2 focus-visible:outline-2">Exact place</summary>
+      <div className="grid grid-cols-2 gap-2 border-t p-3">
+        {PLACES.map((name, place) => {
+          const isTyped = typed?.place === place;
+          return (
+            <div key={name} className="grid min-w-0 content-end gap-1.5">
+              <Label htmlFor={`${id}-${place}`}>{name}</Label>
+              <Input
+                id={`${id}-${place}`}
+                type="number"
+                inputMode="numeric"
+                min={place < 2 ? 0 : 16}
+                value={isTyped ? typed.text : box[place]}
+                aria-invalid={isTyped && !fits(replaced(box, place, typed.text), page) ? true : undefined}
+                onChange={(event) => {
+                  const text = event.target.value;
+                  setTyped({ place, text });
+                  const next = replaced(box, place, text);
+                  if (fits(next, page)) onBox(next);
+                }}
+                onBlur={() => setTyped(undefined)}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
+const replaced = (box: Box, place: number, text: string) => box.map((n, i) => (i === place ? (text ? Number(text) : NaN) : n)) as Box;
 
 /** What the app takes a number for. "1.299" can mean two things, and only the user knows. */
 function HowItIsRead({ element, rule, onRule }: { element: PageElement; rule: Rule; onRule: Props["onRule"] }) {

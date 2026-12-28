@@ -17,7 +17,7 @@ import { SELECT } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { areSame, needsScripts } from "@/lib/steps";
 import { choicesFor, EVERY_CHANGE, isSame, needsBrowser, type Kind } from "@/lib/rules";
-import { isLocal, type AiModel, type Area, type Loading, type Login, type Rule, type Suggestion, type Watch } from "@/lib/types";
+import { isLocal, type AiModel, type Area, type Box, type Loading, type Login, type Rule, type Suggestion, type Watch } from "@/lib/types";
 
 const UNITS = { minutes: 1, hours: 60, days: 60 * 24 };
 type Unit = keyof typeof UNITS;
@@ -39,6 +39,7 @@ type EditedArea = Rule & {
   id?: string;
   name: string;
   selector: string | null;
+  box: Box | null;
   exact: boolean;
   text: string | null;
   may_disappear: boolean;
@@ -71,7 +72,7 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
   const [url, setUrl] = useState(watch?.url ?? "");
   const [name, setName] = useState(watch?.name ?? "");
   const [login, setLogin] = useState(watch?.login?.id ?? null);
-  const [areas, setAreas] = useState<EditedArea[]>(() => (watch?.areas ?? []).map((area) => ({ ...area, key: area.id, kind: area.selector === null ? "page" : null })));
+  const [areas, setAreas] = useState<EditedArea[]>(() => (watch?.areas ?? []).map((area) => ({ ...area, key: area.id, kind: area.box ? "box" : area.selector === null ? "page" : null })));
   const [unsaved, setUnsaved] = useState(false);
   const [replace, setReplace] = useState(pickAgain?.id);
   const [wish, setWish] = useState(watch?.wish ?? "");
@@ -101,8 +102,8 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
     setAreas((areas) => {
       // What AI found before was for another question. What the user picked or changed stays.
       const kept = areas.filter((area) => !area.suggested);
-      const fresh = found.filter(({ selector }) => !kept.some((area) => area.selector === selector));
-      return [...kept, ...fresh.map((area) => ({ ...EVERY_CHANGE, ...area, kind: null, key: newKey(), suggested: true }))];
+      const fresh = found.filter(({ selector }) => !kept.some((area) => area.selector === selector && !area.box));
+      return [...kept, ...fresh.map((area) => ({ ...EVERY_CHANGE, ...area, box: null, kind: null, key: newKey(), suggested: true }))];
     });
   }, [replace]);
   const page = usePreview(onSuggestion, ({ needs_login }) => {
@@ -134,7 +135,7 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
     const body = {
       url,
       name,
-      areas: areas.map(({ id, name, selector, exact, may_disappear, rule, wanted, point }) => ({ id, name, selector, exact, may_disappear, rule, wanted, point })),
+      areas: areas.map(({ id, name, selector, box, exact, may_disappear, rule, wanted, point }) => ({ id, name, selector, box, exact, may_disappear, rule, wanted, point })),
       steps,
       tags: values.tags.split(","),
       every_minutes: Math.round(Number(values.every) * UNITS[values.unit as Unit]),
@@ -169,17 +170,17 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
     void load(watch.url, watch.login?.id, watch.steps, askAi && find ? { wish: watch.wish, ai_model_id: watch.ai_model_id, find } : undefined);
   }, [pickAgain, askAi, getReady, watch, load]);
 
-  function add({ selector, text, name, kind, rule, wanted, point }: Chosen, exact = selector !== null) {
+  function add({ selector, box, text, name, kind, rule, wanted, point }: Chosen, exact = selector !== null) {
     setUnsaved(true);
     if (replace) {
-      setAreas((areas) => areas.map((area) => (area.id === replace ? { ...area, selector, exact, text, suggested: false } : area)));
+      setAreas((areas) => areas.map((area) => (area.id === replace ? { ...area, selector, box, exact, text, suggested: false } : area)));
       setReplace(undefined);
       return;
     }
     setAreas((areas) => {
-      if (areas.some((area) => area.selector === selector && isSame(area, { rule, wanted, point }))) return areas;
+      if (areas.some((area) => area.selector === selector && String(area.box) === String(box) && isSame(area, { rule, wanted, point }))) return areas;
       // Without the part, the word isn't there either.
-      const area = { selector, exact, text, kind, rule, wanted, point, may_disappear: rule === "lacks" };
+      const area = { selector, box, exact, text, kind, rule, wanted, point, may_disappear: rule === "lacks" };
       return [...areas, { ...area, name: name ?? `Area ${areas.length + 1}`, key: newKey() }];
     });
   }
@@ -394,7 +395,7 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
                 <p className="text-sm text-muted-foreground">The page is always loaded in the browser, because of {needsScripts(steps) ? "what's done before every check" : "what you're watching"}.</p>
               )}
               {!login && !alwaysBrowser && <Choice label="How to load the page" name="loading" defaultValue={watch?.loading ?? "automatic"} options={LOADING} />}
-              <SelectorField onAdd={(selector) => add({ selector, text: "", name: null, kind: null, ...EVERY_CHANGE }, false)} />
+              <SelectorField onAdd={(selector) => add({ selector, box: null, text: "", name: null, kind: null, ...EVERY_CHANGE }, false)} />
             </div>
           </details>
 
@@ -448,11 +449,11 @@ function AreaItem({ form, area, onChange, onRemove }: { form: string; area: Edit
     <li className="grid gap-3 rounded-lg border bg-card p-3">
       <Field form={form} label="Name" value={area.name} onChange={(event) => onChange({ name: event.target.value })} maxLength={100} required />
       <p className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground" dir="auto">
-        {area.text || (area.suggested ? "Empty now" : (area.selector ?? "Everything on the page"))}
+        {area.box ? `${area.box[2]} × ${area.box[3]} pixels on the page` : area.text || (area.suggested ? "Empty now" : (area.selector ?? "Everything on the page"))}
       </p>
       <RuleSelect form={form} choices={choices} kind={area.kind} value={area} onChange={({ rule, wanted, point }) => onChange({ rule, wanted, point })} />
       <div className="flex flex-wrap items-center justify-between gap-x-4">
-        {area.rule === "gone" ? (
+        {area.rule === "gone" || area.box ? (
           <span />
         ) : (
           <Check label="May disappear" checked={area.may_disappear} onChange={(event) => onChange({ may_disappear: event.target.checked })} />

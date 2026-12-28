@@ -949,6 +949,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "cryptography" },
     { name = "fastapi" },
+    { name = "pillow" },
     { name = "playwright" },
     { name = "pydantic-settings" },
     { name = "pywebpush" },
@@ -961,7 +962,6 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "httpx2" },
-    { name = "pillow" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-xdist" },
@@ -975,6 +975,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.32,<0.33" },
     { name = "cryptography", specifier = ">=51,<52" },
     { name = "fastapi", specifier = ">=0.168,<0.169" },
+    { name = "pillow", specifier = ">=13,<14" },
     { name = "playwright", specifier = "==1.66.1" },
     { name = "pydantic-settings", specifier = ">=2.16,<3" },
     { name = "pywebpush", specifier = ">=2.5,<3" },
@@ -987,7 +988,6 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "httpx2", specifier = ">=2.18,<3" },
-    { name = "pillow" },
     { name = "pytest", specifier = ">=9,<10" },
     { name = "pytest-asyncio", specifier = ">=1.5,<2" },
     { name = "pytest-xdist", specifier = ">=3.8,<4" },

@@ -31,7 +31,8 @@ from app.logins.visits import Access, SignedOut, access, keep
 from app.pages.browser import Chrome
 from app.pages.loading import LIMIT, PageError, explain_error, go, runs_scripts
 from app.pages.models import Preview
-from app.pages.preview import Look, look_after, look_at, size_of
+from app.pages.preview import Look, Moving, look_after, look_at, size_of
+from app.pages.reading import Box
 from app.pages.script import call
 from app.pages.step import Hide, Scroll, Step, Tap
 from app.pages.steps import Hit, NoTap, at, is_risky, is_there, scroll_to_the_end, steps_from, tap
@@ -190,7 +191,7 @@ class Ready:
             raise PageError("login_unclear")
 
     async def _answer(self, job: Job, visit: "_Visit", page: Page, look: Look) -> str | None:
-        since, late, size = time.monotonic(), list(LATE), await size_of(page)
+        since, late, size, moving = time.monotonic(), list(LATE), await size_of(page), Moving()
         while True:
             await asyncio.sleep(self._look_every)
             async with self._sessions() as db:
@@ -209,6 +210,11 @@ class Ready:
                             steps = steps_from(row.steps)
                             look, size = await look_at(page, steps, scroll=False, wait=False), now
                             await self._show(job, look, row.number)
+                            moving = Moving()
+                elif moving.wait == 0:
+                    with suppress(PlaywrightError):
+                        if places := await moving.look(page):
+                            await self._show_moving(job, places, row.number)
                 continue
             visit.steps, visit.url = steps_from(row.steps), row.url  # what has to be there can have changed
             try:
@@ -233,7 +239,7 @@ class Ready:
             look = done.look or look
             if not await self._save(job, visit, done, page):
                 return None
-            since, late, size = time.monotonic(), list(LATE), await size_of(page)
+            since, late, size, moving = time.monotonic(), list(LATE), await size_of(page), Moving()
 
     # Actions
 
@@ -313,6 +319,13 @@ class Ready:
             row = await db.get(Preview, job.subject, with_for_update=True, populate_existing=True)
             if row and row.number == number and await queue.is_ours(db, job):
                 await look.save(db, row, self._clock())
+                await tell(db, "preview", row.id)
+
+    async def _show_moving(self, job: Job, places: list[Box], number: int) -> None:
+        async with self._sessions.begin() as db:
+            row = await db.get(Preview, job.subject, with_for_update=True, populate_existing=True)
+            if row and row.number == number and await queue.is_ours(db, job):
+                row.moving = [list(place) for place in places]
                 await tell(db, "preview", row.id)
 
     async def _save(self, job: Job, visit: "_Visit", done: _Done, page: Page) -> bool:

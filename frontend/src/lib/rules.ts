@@ -1,9 +1,9 @@
 import { plain } from "@/lib/picking";
-import type { PageElement, Point, Rule, RuleCode } from "@/lib/types";
+import type { Level, PageElement, Point, Rule, RuleCode } from "@/lib/types";
 
 /** When to tell about a part of a page. What each rule does is in backend/app/checks/rules.py. */
 
-export type Kind = "text" | "number" | "list" | "picture" | "empty" | "frame" | "page";
+export type Kind = "text" | "number" | "list" | "picture" | "empty" | "frame" | "page" | "box";
 
 export const KINDS: Record<Kind, string> = {
   text: "Text",
@@ -13,6 +13,7 @@ export const KINDS: Record<Kind, string> = {
   empty: "Empty place",
   frame: "Embedded page",
   page: "Whole page",
+  box: "Box on the page",
 };
 
 const LIST: RuleCode[] = ["added", "changes", "word", "picture"];
@@ -21,11 +22,12 @@ const CHOICES: Record<Kind, RuleCode[]> = {
   number: ["changes", "below", "above", "gone"],
   list: LIST,
   page: LIST,
-  picture: ["gone"],
+  picture: ["replaced", "looks", "gone"],
   empty: ["appears"],
-  frame: ["gone"], // what's inside isn't ours to read
+  frame: ["gone", "looks"], // what's inside isn't ours to read
+  box: ["looks"],
 };
-const ALL: RuleCode[] = ["changes", "contains", "lacks", "below", "above", "gone", "added", "word", "picture", "appears"];
+const ALL: RuleCode[] = ["changes", "contains", "lacks", "below", "above", "gone", "added", "word", "picture", "appears", "replaced", "looks"];
 
 const WORDS: Record<RuleCode, string> = {
   changes: "the text changes",
@@ -38,13 +40,18 @@ const WORDS: Record<RuleCode, string> = {
   word: "a word appears in it",
   picture: "a picture appears in it",
   appears: "something appears in it",
+  replaced: "it's a different picture",
+  looks: "it looks different",
 };
+
+export const LEVELS: Record<Level, string> = { little: "A little", clearly: "Clearly", very: "Very" };
+const USUAL_LEVEL: Level = "clearly";
 
 export const EVERY_CHANGE: Rule = { rule: "changes", wanted: null, point: null };
 
 /** What the rule needs from the user. */
-export const needs = (code: RuleCode): "word" | "number" | null =>
-  code === "below" || code === "above" ? "number" : code === "contains" || code === "lacks" || code === "word" ? "word" : null;
+export const needs = (code: RuleCode): "word" | "number" | "level" | null =>
+  code === "looks" ? "level" : code === "below" || code === "above" ? "number" : code === "contains" || code === "lacks" || code === "word" ? "word" : null;
 
 /** null is the whole page. */
 export function kindOf(element: PageElement | null): Kind {
@@ -68,15 +75,22 @@ export function wordsFor(code: RuleCode, kind: Kind | null): string {
 /** After "Tells you when". */
 export function sentence({ rule, wanted }: Rule, kind: Kind | null = null): string {
   if (rule === "word") return `“${wanted}” appears in it`;
+  if (rule === "looks") return `it looks ${wanted === "little" ? "a little" : (wanted ?? USUAL_LEVEL)} different`;
   const words = wordsFor(rule, kind);
   return needs(rule) === "word" ? `${words} “${wanted}”` : needs(rule) === "number" ? `${words} ${wanted}` : words;
 }
 
 /** Another choice for the same part. A number is no word, so what was typed only stays if it fits. */
-export const withRule = (rule: Rule, code: RuleCode): Rule => ({ ...rule, rule: code, wanted: needs(code) === needs(rule.rule) ? rule.wanted : null });
+export function withRule(rule: Rule, code: RuleCode): Rule {
+  const stays = needs(code) === needs(rule.rule);
+  return { ...rule, rule: code, wanted: stays ? rule.wanted : needs(code) === "level" ? USUAL_LEVEL : null };
+}
 
-/** Whether a check has to load the page completely. As LOOKS in backend/app/checks/rules.py. */
-export const needsBrowser = ({ rule }: Rule) => rule === "gone" || rule === "picture" || rule === "appears";
+/** Whether it's about how a part looks, and not about its text. */
+export const isPicture = ({ rule }: Rule) => rule === "replaced" || rule === "looks";
+
+/** Whether a check has to load the page completely. As NEEDS_BROWSER in backend/app/checks/rules.py. */
+export const needsBrowser = (rule: Rule) => isPicture(rule) || rule.rule === "gone" || rule.rule === "picture" || rule.rule === "appears";
 
 export const isSame = (a: Rule, b: Rule) => a.rule === b.rule && (needs(a.rule) === null || a.wanted === b.wanted);
 

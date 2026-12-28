@@ -9,12 +9,16 @@ from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, StringCo
 from app.changes.schemas import LastChange
 from app.checks.numbers import Point
 from app.checks.problems import ProblemOut
-from app.checks.rules import NEEDS_NUMBER, NEEDS_WORD, RuleCode, plain
+from app.checks.rules import NEEDS_NUMBER, NEEDS_WORD, SEES, RuleCode, plain
 from app.errors import AppError
+from app.pages.loading import WIDTH
+from app.pages.shots import TALLEST, TALLEST_PAGE
 from app.pages.step import Step
+from app.pictures.compare import LEVELS
 
 MOST_AREAS = 20
 MOST_STEPS = 20
+SMALLEST_BOX = 16  # pixels each way
 SHORTEST_INTERVAL = 5
 LONGEST_URL = 2000
 
@@ -67,6 +71,18 @@ class AreaIn(BaseModel):
     rule: RuleCode = "changes"  # when to tell about it
     wanted: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None
     point: Point | None = None  # how the page writes decimals
+    box: list[int] | None = None  # x, y, width and height, if it was drawn on the page
+
+    @model_validator(mode="after")
+    def _is_somewhere(self):
+        if self.box is not None and not (
+            self.selector is None and self.rule == "looks" and _fits_on_a_page(self.box)
+        ):
+            raise AppError(422, "unusable_box", "This box can't be watched. Draw it again.")
+        if self.rule in SEES and self.selector is None and self.box is None:
+            advice = "The whole page can't be compared as a picture. Choose a part of it, or draw a box."
+            raise AppError(422, "needs_a_part", advice)
+        return self
 
     @model_validator(mode="after")
     def _knows_what_to_look_for(self):
@@ -76,11 +92,24 @@ class AreaIn(BaseModel):
         elif self.rule in NEEDS_NUMBER:
             if not re.fullmatch(r"-?[0-9]{1,15}(\.[0-9]{1,6})?", self.wanted or ""):
                 raise AppError(422, "number_missing", "Say which number.")
+        elif self.rule == "looks":
+            self.wanted = self.wanted or "clearly"
+            if self.wanted not in LEVELS:
+                raise AppError(422, "unknown_level", "Say how much has to change.")
         else:
             self.wanted = None
         if self.rule not in NEEDS_NUMBER:
             self.point = None
         return self
+
+
+def _fits_on_a_page(box: list[int]) -> bool:
+    if len(box) != 4:
+        return False
+    x, y, width, height = box
+    is_large_enough = width >= SMALLEST_BOX and height >= SMALLEST_BOX
+    is_inside = x >= 0 and y >= 0 and x + width <= WIDTH and y + height <= TALLEST_PAGE
+    return is_large_enough and is_inside and height <= TALLEST
 
 
 def _some_areas(areas: list[AreaIn]) -> list[AreaIn]:
@@ -173,6 +202,8 @@ class AreaOut(BaseModel):
     rule: RuleCode
     wanted: str | None
     point: Point | None
+    box: list[int] | None
+    picture_id: UUID | None  # what it's compared with, if it's about how it looks
     text: str | None
     now: str | None  # its state in words, such as "Not there"
 

@@ -104,6 +104,12 @@ def test_a_picture_is_known_by_its_name(client):
     assert one.text == same.text != other.text
 
 
+def test_a_picture_that_a_test_gives(client):
+    client.put("/control/picture/mine", params={"misses": 1}, content=b"\xff\xd8 a photo")
+    assert client.get("/picture/mine").status_code == 404
+    assert client.get("/picture/mine?size=5").content == b"\xff\xd8 a photo"
+
+
 def test_counts_and_every_second_visit(client):
     client.post("/control/page", json={"name": "odd", "html": "one", "second": "two"})
     assert [client.get("/page/odd").text for _ in range(3)] == ["one", "two", "one"]

@@ -18,7 +18,7 @@ from app.watches.models import Area, Watch
 from app.watches.schemas import AreaIn, WatchChange, WatchIn
 
 # What an area is about. With another of these, what was read before says nothing.
-STARTS_OVER = ("selector", "exact", "rule", "wanted", "point")
+STARTS_OVER = ("selector", "exact", "box", "rule", "wanted", "point")
 
 
 async def get(db: AsyncSession, id: UUID, *, lock: bool = False) -> Watch:
@@ -124,7 +124,7 @@ async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime)
         _set_areas(watch, change.areas)
     if starts_over:
         for area in watch.areas:
-            area.text = area.told = area.known = None
+            area.start_over()
     if starts_over or "areas" in change.model_fields_set:
         watch.picture_id = None  # it shows something else. The daily clean-up removes it
     # The edit may be what solves the problem, or what makes the quick way work.
@@ -207,7 +207,7 @@ def _set_areas(watch: Watch, areas: list[AreaIn]) -> None:
         if area is None:
             area = Area(text=None, told=None, known=None)
         elif any(getattr(area, name) != getattr(new, name) for name in STARTS_OVER):
-            area.text = area.told = area.known = None
+            area.start_over()
         area.position, area.name = position, new.name
         area.may_disappear = new.may_disappear
         for name in STARTS_OVER:

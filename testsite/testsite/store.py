@@ -28,6 +28,15 @@ class Page:
 
 
 @dataclass
+class Picture:
+    """What /picture/{name} answers, if a test has given one."""
+
+    data: bytes
+    delay: float = 0
+    misses: int = 0  # how often it isn't there, before it is
+
+
+@dataclass
 class User:
     """"demo", or "demo-" and anything, so that each test can have a user of its own."""
 
@@ -59,6 +68,7 @@ class Store:
     order: Order = field(default_factory=Order)
     login_attempts: int = 0
     pages: dict[str, Page] = field(default_factory=dict)
+    pictures: dict[str, Picture] = field(default_factory=dict)
     counts: dict[str, int] = field(default_factory=dict)  # what pages have said that someone did
     delay: float = 0  # seconds before order data is sent
     phones: dict[str, Phone] = field(default_factory=dict)

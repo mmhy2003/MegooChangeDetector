@@ -67,6 +67,12 @@ test.each([
   expect(suggestName(PAGE, index)).toBe(expected);
 });
 
+test("a picture says best itself what it is", () => {
+  const lamp = { kind: "picture", label: "Desk lamp" } as const;
+  const page = [element("x", [0, 0, 9, 9]), element("Winter sale", [0, 0, 9, 9], 0), element("", [0, 9, 9, 9], 0, lamp), element("", [0, 9, 9, 9], 0, { kind: "picture" })];
+  expect([suggestName(page, 2), suggestName(page, 3)]).toEqual(["Desk lamp", null]);
+});
+
 test("long texts aren't names", () => {
   const long = [element("x", [0, 0, 9, 9]), element("word ".repeat(20), [0, 0, 9, 9], 0), element("14", [0, 9, 9, 9], 0)];
   expect(suggestName(long, 2)).toBeNull();

@@ -130,6 +130,10 @@ async def test_one_change(signed_in, add, db, clock, watch):
                 {"kind": "removed", "text": "14 January"},
                 {"kind": "added", "text": "2 February"},
             ],
+            "is_picture": False,
+            "before_picture": None,
+            "after_picture": None,
+            "places": [],
         }
     ]
     assert r["before_picture"] == {"id": str(before.id), "width": 1280, "height": 640, "boxes": box}
@@ -213,3 +217,27 @@ async def test_whether_there_is_something_to_compare_with(signed_in, add, before
     change = await add(before, "b", said=said)
     (text,) = (await signed_in.get(f"/api/changes/{change.id}")).json()["texts"]
     assert text["only_new"] is only_new
+
+
+async def test_a_change_has_the_pictures_of_its_parts(signed_in, db, watch, clock):
+    before, after = [Picture(id=uuid4(), width=w, height=100, boxes={}, taken_at=clock()) for w in (300, 320)]
+    db.add_all([before, after])
+    await db.flush()
+    looks = ChangedText(position=0, name="Banner", before="", after="", said="Banner looks different (12%)")
+    looks.before_picture_id, looks.after_picture_id = before.id, after.id
+    looks.decides, looks.places, looks.is_picture = "yes", [[0, 8, 16, 24]], True
+    price = ChangedText(position=1, name="Price", before="10", after="9")
+    change = Change(watch_id=watch.id, found_at=clock(), texts=[looks, price], description="x")
+    db.add(change)
+    await db.commit()
+    first, second = (await signed_in.get(f"/api/changes/{change.id}")).json()["texts"]
+    assert first["before_picture"] == {"id": str(before.id), "width": 300, "height": 100, "boxes": {}}
+    assert (first["after_picture"]["id"], first["places"]) == (str(after.id), [[0, 8, 16, 24]])
+    assert (first["is_picture"], second["is_picture"]) == (True, False)
+    assert (second["before_picture"], second["places"]) == (None, [])
+    # After its time, only the sentence is left.
+    await db.delete(before)
+    await db.delete(after)
+    await db.commit()
+    first, _ = (await signed_in.get(f"/api/changes/{change.id}")).json()["texts"]
+    assert (first["before_picture"], first["after_picture"], first["is_picture"]) == (None, None, True)

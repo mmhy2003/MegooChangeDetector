@@ -111,6 +111,7 @@ class PreviewOut(BaseModel):
     step_problem: str | None  # what couldn't be tapped
     covered: bool  # something lies in front of a large part of it
     tappable: list[dict[str, Any]]
+    moving: list[tuple[int, int, int, int]]  # where something moves by itself. Known a few seconds later
     live: Literal["opening", "open"] | None  # it stays open, so that the user can get it ready
     busy: bool  # with the last action
     number: int  # of that action

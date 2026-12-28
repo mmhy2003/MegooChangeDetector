@@ -126,13 +126,13 @@ async def test_a_long_job_is_held(db, clock, checker, sessions):
         started.append(job)
         for _ in range(4):
             clock.advance(seconds=60)
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(0.3)
 
     async with asyncio.TaskGroup() as group:
         c = checker(work, keep_every=0.03)
         group.create_task(c.run())
         await until(lambda: started)
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(1.5)
         c.stop()
     assert len(started) == 1
 

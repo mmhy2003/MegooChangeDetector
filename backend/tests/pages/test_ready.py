@@ -515,3 +515,19 @@ async def test_a_login_whose_session_can_not_be_read(screen, setup, sessions):  
         await db.execute(update(Login).values(session=b"broken"))
         assert service
     assert (await screen.open())["live"] is None
+
+
+async def test_what_moves_on_an_open_page(screen, site, monkeypatch):
+    slides = """<div class="show" style="width:600px;height:200px">Offers</div><p>Still</p><button>Nothing</button>
+      <script>let i = 0; setInterval(() => document.querySelector(".show").style.background = `hsl(${i++ * 47} 90% 50%)`, 400)</script>"""
+    await site.shows(slides)
+    page = await screen().load(site.url)
+    monkeypatch.setattr("app.pages.preview.MOVES_AFTER", (0.5, 1.5))
+    now = await page.open()
+    now = await page.until(lambda now: now["moving"])
+    assert len(now["moving"]) == 1
+    shown = next(e["selector"] for e in now["elements"] if e["text"] == "Offers")
+    now = await page.act("hide", selector=shown)
+    assert now["moving"] == []
+    await asyncio.sleep(4)
+    assert (await page.now())["moving"] == []

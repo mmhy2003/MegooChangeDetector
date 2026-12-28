@@ -171,6 +171,16 @@ To avoid two things with the same name, the field for the wish on the form is re
 - **A box** stays at its place on the page. If something above it grows, it shows something else. The screen says so when drawing one, and that tapping on a part is safer. A part or box can be at most 4,000 px tall to be compared. If the page has become shorter than the box, that is the problem "Can't find".
 - These watches always use the full browser. So does every watch with a tap or a scroll, and one that waits for something to appear or disappear, because only styles say what can be seen. The form says so instead of offering a choice.
 
+**Built in milestone 11,** with these differences:
+
+- The page is also loaded once more, at the first check and before a difference is believed. A part that looks different each time "keeps moving", such as an advert that is another one at each visit.
+- A part that has looked different for one visit only does that again. For a while, a difference then has to be there at three checks in a row.
+- How calm a part has to be depends on the level: up to half of it may differ from one look to the next. So a small counter in a large banner doesn't matter.
+- If something was in the way when the part was chosen and is gone later, that isn't a change either. The new look quietly becomes the starting point.
+- "It's a different picture" compares the image by itself, so nothing in front of it matters. A label that is part of the image, or another crop, counts as another picture.
+- Embedded frames can also be watched for "it looks different".
+- Behind a login, what moves is only found out at the first check, or while the page is open under "Get it ready".
+
 **On the page of a change**, a picture part shows before and after next to each other, cut out, with the differences marked, above the pictures of the page. On a narrow screen they are below each other. Sentences: "Product picture is different", "Banner looks different (12%)", "Order button is gone", "A picture appeared in Gallery".
 
 The starting picture is kept as long as the watch, also when old screenshots are deleted, and is part of the backup.

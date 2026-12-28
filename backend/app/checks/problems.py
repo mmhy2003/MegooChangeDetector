@@ -68,6 +68,18 @@ PROBLEMS = {
         "Can't tap “{detail}”",
         "The page has changed. Get it ready again.",
     ),
+    "part_covered": Problem(
+        "Something is in the way of “{detail}”",
+        "Get the page ready again, and close it.",
+    ),
+    "part_moves": Problem(
+        "“{detail}” keeps moving",
+        "It can't be compared like that. Hide what moves, or watch something else.",
+    ),
+    "not_loaded": Problem(
+        "The picture in “{detail}” didn't load",
+        "The next check tries again. If this stays, look at the page.",
+    ),
     "area_missing": Problem(
         "Can't find “{detail}”",
         "The page has changed. Pick the area again.",

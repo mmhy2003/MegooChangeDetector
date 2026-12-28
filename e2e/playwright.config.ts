@@ -28,6 +28,7 @@ const GROUPS: Record<string, Project[]> = {
   ],
   watching: [flows(/(watching|choosing)\.spec\.ts/)],
   ready: [flows(/ready\.spec\.ts/)],
+  pictures: [flows(/pictures\.spec\.ts/)],
   watches: [flows(/(watches|cloudflare-off)\.spec\.ts/)],
   // The only group with FlareSolverr.
   cloudflare: [flows(/cloudflare\.spec\.ts/)],

@@ -11,7 +11,7 @@ import { Steps } from "@/components/steps";
 import { Button } from "@/components/ui/button";
 import { everyText, when } from "@/lib/dates";
 import { getTimezone, requireSignedIn, serverApi, serverApiOnce, titleOf } from "@/lib/server-api";
-import { sentence } from "@/lib/rules";
+import { isPicture, sentence } from "@/lib/rules";
 import type { AiModel, Area, ChangeList, Watch } from "@/lib/types";
 
 export async function generateMetadata({ params }: PageProps<"/watches/[id]">): Promise<Metadata> {
@@ -41,21 +41,21 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
           <ProblemPanel problem={watch.problem} timezone={timezone}>
             {missing.map((area) => (
               <div key={area.id} className="mt-2 flex flex-wrap gap-2">
-                {hasAi && (
+                {hasAi && !area.box && (
                   <Button asChild variant="destructive" className="h-auto min-w-0 whitespace-normal">
                     <Link href={`/watches/${watch.id}/edit?pick=${area.id}&find`} className="wrap-anywhere">
                       {missing.length === 1 ? "Find it again" : `Find “${area.name}” again`}
                     </Link>
                   </Button>
                 )}
-                <Button asChild variant={hasAi ? "outline" : "destructive"} className="h-auto min-w-0 whitespace-normal">
+                <Button asChild variant={hasAi && !area.box ? "outline" : "destructive"} className="h-auto min-w-0 whitespace-normal">
                   <Link href={`/watches/${watch.id}/edit?pick=${area.id}`} className="wrap-anywhere">
-                    {hasAi ? "Pick it myself" : missing.length === 1 ? "Pick it again" : `Pick “${area.name}” again`}
+                    {hasAi && !area.box ? "Pick it myself" : missing.length === 1 ? "Pick it again" : `Pick “${area.name}” again`}
                   </Link>
                 </Button>
               </div>
             ))}
-            {watch.problem.code === "step_failed" && (
+            {["step_failed", "part_covered", "part_moves"].includes(watch.problem.code) && (
               <Button asChild variant="destructive" className="mt-2">
                 <Link href={`/watches/${watch.id}/edit?ready`}>Get it ready again</Link>
               </Button>
@@ -180,7 +180,16 @@ function AreaText({ area }: { area: Area }) {
         {name}
       </dt>
       <dd className="wrap-anywhere whitespace-pre-line" dir="auto">
-        {text === null ? (
+        {isPicture(area) ? (
+          area.picture_id ? (
+            <a href={`/api/pictures/${area.picture_id}`} target="_blank" rel="noopener" className="my-1 block w-fit max-w-full overflow-hidden rounded-md border bg-white outline-offset-2 focus-visible:outline-2">
+              {/* eslint-disable-next-line @next/next/no-img-element -- it's private, and has its right size already */}
+              <img src={`/api/pictures/${area.picture_id}`} alt={`${name}, as it was last`} className="h-auto max-h-40 min-h-11 w-auto max-w-full min-w-11 object-cover object-top" />
+            </a>
+          ) : (
+            "No picture yet."
+          )
+        ) : text === null ? (
           "Reading it for the first time…"
         ) : text === "" ? (
           <span className="text-muted-foreground">Empty now</span>
@@ -199,7 +208,7 @@ function AreaText({ area }: { area: Area }) {
           <span className="font-semibold">{text}</span>
         )}
       </dd>
-      <dd className="mt-1 text-sm wrap-anywhere text-muted-foreground">Tells you when {sentence(area, area.selector === null ? "page" : null)}</dd>
+      <dd className="mt-1 text-sm wrap-anywhere text-muted-foreground">Tells you when {sentence(area, area.selector === null && !area.box ? "page" : null)}</dd>
     </div>
   );
 }

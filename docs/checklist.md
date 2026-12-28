@@ -78,6 +78,13 @@ And getting pages ready:
 - [ ] An advert or something else that changes all the time: hide it.
 - [ ] A page behind your login: get it ready, and see a day later that you're still signed in.
 
+And comparing pictures:
+
+- [ ] A shop: choose a product picture, and "it's a different picture". After a few days there was no false change, also if the site has changed its addresses or sizes.
+- [ ] Draw a box around a banner on your phone, folded and unfolded. Drawing doesn't get in the way of scrolling.
+- [ ] A page with adverts or a slide show: a part next to them causes no false change. A part with them in it says that it keeps moving, and hiding them helps.
+- [ ] Look at a change of a picture: are the right places marked, and is "Clearly" the right amount for you?
+
 If the app can't find a part again although it's still there, write down what kind of page it is.
 
 ## 9. Reading and listening

@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Collection, Sequence
 from dataclasses import asdict, dataclass
 from decimal import Decimal
@@ -9,7 +10,9 @@ from hashlib import sha256
 from typing import Any, Literal
 
 from app.checks.numbers import Point, numbers_in
-from app.pages.reading import LONGEST_TEXT, Lost, Reading
+from app.pages.reading import LONGEST_TEXT, Box, Lost, Reading
+from app.pages.shots import Kind, Shot, alike, has_more_covers
+from app.pictures.compare import LEVELS, Difference, Unusable, calm, compare, is_another
 
 RuleCode = Literal[
     "changes",  # the text changes
@@ -22,10 +25,20 @@ RuleCode = Literal[
     "word",  # something new in a list, with a word
     "picture",  # a picture appears in it
     "appears",  # something appears in an empty place
+    "replaced",  # it's a different picture
+    "looks",  # it looks different. `wanted` is how much, see LEVELS
 ]
 NEEDS_WORD = ("contains", "lacks", "word")
 NEEDS_NUMBER = ("below", "above")
-LOOKS = ("gone", "picture", "appears")  # the text alone doesn't tell. These need the browser
+LOOKS = ("gone", "picture", "appears")  # the text alone doesn't tell
+SEES = ("replaced", "looks")  # compare pictures
+NEEDS_BROWSER = (*LOOKS, *SEES)
+
+# The app's browser was updated. It can draw everything a little differently.
+UPDATED = 0.05  # of the surface
+# A part that has looked different for one visit only does that again. For so many checks, a difference has to
+# be there this often in a row.
+VARIES_FOR, OFTEN_ENOUGH = 20, 3
 
 MOST_LINES = 5000  # that a list remembers
 SHORT = 60  # characters
@@ -37,7 +50,7 @@ type Known = dict[str, Any]
 @dataclass(frozen=True)
 class Rule:
     code: RuleCode = "changes"
-    wanted: str | None = None  # the word, or the number
+    wanted: str | None = None  # the word, the number, or how much
     point: Point | None = None  # how the page writes decimals
 
 
@@ -50,6 +63,7 @@ class Outcome:
     after: str
     said: str | None = None  # the sentence, if before and after don't say it
     reason: str | None = None  # why not, for "no"
+    places: tuple[Box, ...] = ()  # where two pictures differ
 
 
 @dataclass(frozen=True)
@@ -57,6 +71,9 @@ class Verdict:
     outcome: Outcome | None
     known: Known
     look_again: bool = False  # something is gone. Before believing that, load the page once more
+    # Only for pictures:
+    trouble: str | None = None  # why it can't be compared, see problems.py
+    keep_shot: bool = False  # it's what the next ones are compared with
 
 
 def judge(rule: Rule, name: str, text: str | None, known: Known | None, reading: Reading) -> Verdict:
@@ -217,6 +234,104 @@ def _new_pictures(before: Collection[str], after: Collection[str], earlier: Coll
     if before and len(new) == len(after) == len(before):
         return 0  # sites give their images new addresses with an update
     return len(new)
+
+
+# Pictures
+
+
+def look(
+    rule: Rule,
+    name: str,
+    picture: bytes | None,
+    known: Known | None,
+    shot: Shot,
+    *,
+    earlier: Shot | None = None,
+    browser: str = "",
+) -> Verdict:
+    """`picture` is what it's compared with: from the last change or the first check. `earlier` is how it
+    looked before the page was loaded once more."""
+    known = known or {}
+    trouble = _trouble_of(shot)
+    if trouble:
+        return Verdict(None, known, look_again=trouble != "part_moves", trouble=trouble)
+    kind = "image" if rule.code == "replaced" else "seen"
+    if earlier and earlier.image and _difference(kind, earlier.image, shot) is None:
+        earlier = Shot(None, earlier.size, "not_loaded")  # its file is damaged
+    now = known | {"browser": browser, "covered": dict(shot.covered), "missing": list(shot.missing)}
+    difference = _difference(kind, picture, shot)
+    if difference is None or "covered" not in known:
+        return _first_look(rule, kind, known, now, shot, earlier)
+
+    if obstacle := _obstacle(shot, known):
+        return Verdict(None, known, look_again=True, trouble=obstacle)
+    if _is_relieved(shot, known):
+        return Verdict(None, now, keep_shot=True)  # that's how it looks without what was in the way
+    if known["browser"] != browser and 0 < difference.share < UPDATED:
+        return Verdict(None, now, keep_shot=True)
+    least = LEVELS[rule.wanted] if kind == "seen" else 1
+    if difference.share < least:
+        was_different = earlier and earlier.image and _difference(kind, picture, earlier).share >= least
+        varies = VARIES_FOR if was_different else max(0, known.get("varies", 0) - (earlier is None))
+        return Verdict(None, now | {"varies": varies, "again": 0})
+
+    if earlier:
+        if doubt := _trouble_of(earlier) or _obstacle(earlier, known):
+            return Verdict(None, known, trouble=doubt)  # so this look was the only one
+        if not alike(kind, earlier, shot, calm(rule.wanted)):
+            return Verdict(None, known | {"varies": VARIES_FOR, "again": 0}, trouble="part_moves")
+        # Something that is one of two at random is often the same one twice in a row.
+        again = known.get("again", 0) + 1
+        if known.get("varies") and again < OFTEN_ENOUGH:
+            return Verdict(None, known | {"again": again})
+    if kind == "image":
+        said = f"{name} is different"
+    else:
+        said = f"{name} looks different ({max(1, round(difference.share * 100))}%)"
+    outcome = Outcome("yes", "", "", said, places=tuple(difference.places))
+    return Verdict(outcome, now | {"again": 0}, look_again=True, keep_shot=True)
+
+
+def _first_look(
+    rule: Rule, kind: Kind, known: Known, now: Known, shot: Shot, earlier: Shot | None
+) -> Verdict:
+    """There's nothing to compare it with, except for how it looked a moment ago."""
+    if earlier and earlier.image:
+        before = {"covered": dict(earlier.covered), "missing": list(earlier.missing)}
+        if obstacle := _obstacle(shot, before):
+            return Verdict(None, known, trouble=obstacle)
+        if not _is_relieved(shot, before) and not alike(kind, earlier, shot, calm(rule.wanted)):
+            return Verdict(None, known | {"varies": VARIES_FOR}, trouble="part_moves")
+    return Verdict(None, now, look_again=earlier is None, keep_shot=True)
+
+
+def _difference(kind: Kind, picture: bytes | None, shot: Shot) -> Difference | None:
+    """None if there's no picture that can be used. Two images by themselves are the same or not."""
+    try:
+        if picture is None:
+            return None
+        if kind == "image":
+            return Difference(float(is_another(picture, shot.image)), [])
+        return compare(picture, shot.image)
+    except Unusable:
+        return None
+
+
+def _trouble_of(shot: Shot) -> str | None:
+    return {None: None, "moves": "part_moves", "not_loaded": "not_loaded"}[shot.trouble]
+
+
+def _obstacle(shot: Shot, known: Known) -> str | None:
+    """Why it can't be compared, if that wasn't so when its picture was kept."""
+    if has_more_covers(dict(shot.covered), known["covered"]):
+        return "part_covered"
+    return "not_loaded" if Counter(shot.missing) - Counter(known.get("missing", ())) else None
+
+
+def _is_relieved(shot: Shot, known: Known) -> bool:
+    """Whether something that was in the way when its picture was kept is gone."""
+    fewer_covers = has_more_covers(known["covered"], dict(shot.covered))
+    return fewer_covers or bool(Counter(known.get("missing", ())) - Counter(shot.missing))
 
 
 # Words for people

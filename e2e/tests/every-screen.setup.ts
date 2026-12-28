@@ -10,7 +10,7 @@ const ARABIC = "موعد تسليم الطلب رقم ٤٨٢١ من المورد
 
 /** An installation in which every screen has something to show, with names that are hard to fit. */
 test("fill the app", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await reset();
   const { request } = page;
   const post = async (path: string, data: object) => {
@@ -36,8 +36,17 @@ test("fill the app", async ({ page }) => {
   await site.shows("", { status: 404 });
   await check(page, long);
   for (let n = 0; n < 4; n++) await post(`/api/watches/${await watch(`Order ${n}`)}/pause`, {});
+  const pictures = new WatchedPage();
+  const shop = (colour: string) => `<body style="margin:0"><div id="wide" style="width:900px;height:200px;background:${colour}">Sale</div><div id="tall" style="width:200px;height:2500px;background:${colour}"></div>`;
+  await pictures.shows(shop("#def"));
+  const part = (name: string, selector: string) => ({ name, selector, exact: true, rule: "looks", wanted: "clearly" });
+  const looks = (await post("/api/watches", { url: pictures.url, name: "Banner", areas: [part(LONG, "#wide"), part(ARABIC, "#tall")] })).id;
+  await expect.poll(async () => (await (await request.get(`/api/watches/${looks}`)).json()).last_checked_at, { timeout: 60_000 }).not.toBeNull();
+  await pictures.shows(shop("#d00"));
+  await check(page, looks);
+  const lookDifferent = (await (await request.get(`/api/changes?watch=${looks}`)).json()).changes[0].id;
   const { changes } = await (await request.get("/api/changes")).json();
   const ai = { provider: "other", model: LONG.slice(0, 40), address: `http://testsite:8000/${"ai".repeat(20)}`, key: "x", understood: true };
   await post("/api/ai/models", ai);
-  writeFileSync(SHOWN, JSON.stringify({ long, arabic, change: changes[0].id, login: login.id } satisfies Shown));
+  writeFileSync(SHOWN, JSON.stringify({ long, arabic, change: changes.find((change: { id: string }) => change.id !== lookDifferent).id, login: login.id, looks, lookDifferent } satisfies Shown));
 });

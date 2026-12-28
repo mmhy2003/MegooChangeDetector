@@ -1,7 +1,9 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import DateTime, ForeignKey, Index
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -66,3 +68,12 @@ class ChangedText(Base):
     # Who says whether it's worth an alert: ai (or always, without AI), or its rule: yes or no
     decides: Mapped[str] = mapped_column(default="ai", server_default="ai")
     reason: Mapped[str | None]  # why not, for "no"
+    # If it's about how it looks. `places` is where the two differ: x, y, width and height in the pictures.
+    before_picture_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("picture.id", ondelete="SET NULL", name="changed_text_before_picture")
+    )
+    after_picture_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("picture.id", ondelete="SET NULL", name="changed_text_after_picture")
+    )
+    places: Mapped[list[Any]] = mapped_column(JSONB, default=list, server_default="[]")
+    is_picture: Mapped[bool] = mapped_column(default=False, server_default="false")

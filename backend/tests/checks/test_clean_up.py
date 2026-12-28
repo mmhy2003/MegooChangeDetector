@@ -7,7 +7,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.account.models import Account
-from app.changes.models import Change
+from app.changes.models import Change, ChangedText
 from app.checks.clean_up import CleanUp
 from app.jobs import queue
 from app.jobs.models import Job
@@ -94,3 +94,30 @@ async def test_fresh_files_without_a_row_are_left_alone(clean_up, tmp_path, db):
     fresh.write_bytes(b"x")
     await clean_up()
     assert fresh.exists()
+
+
+async def test_starting_pictures_stay(db, clock, clean_up, signed_in, tmp_path):
+    area = {"name": "Banner", "selector": "#a", "rule": "looks"}
+    watch = await service.create(db, WatchIn(url="https://x.com", areas=[area]), clock())
+    watch_id = watch.id
+    ids = [(await store.save(db, b"x", (1, 1), {}, clock())).id for _ in range(4)]
+    watch.areas[0].picture_id = ids[3]
+    for days_ago, before, after in ((91, ids[0], ids[1]), (89, ids[1], ids[2])):
+        text = ChangedText(position=0, name="Banner", before="", after="")
+        text.before_picture_id, text.after_picture_id = before, after
+        found_at = clock() - timedelta(days=days_ago)
+        db.add(Change(watch_id=watch.id, found_at=found_at, texts=[text], description=""))
+    await db.commit()
+    clock.advance(hours=2)
+    await clean_up()
+    assert set(await db.scalars(select(Picture.id))) == set(ids[1:])
+    texts = await db.scalars(select(ChangedText).join(Change).order_by(Change.found_at))
+    assert [(t.before_picture_id, t.after_picture_id) for t in texts] == [(None, None), (ids[1], ids[2])]
+    clock.advance(days=100)
+    await clean_up()
+    assert set(await db.scalars(select(Picture.id))) == {ids[3]}
+    await service.delete(db, watch_id)
+    await db.commit()
+    clock.advance(days=1)
+    await clean_up()
+    assert list(tmp_path.iterdir()) == []

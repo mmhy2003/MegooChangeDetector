@@ -6,7 +6,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.account.service import get_account
-from app.changes.models import Change
+from app.changes.models import Change, ChangedText
 from app.clock import Clock
 from app.jobs import queue
 from app.jobs.models import Job
@@ -33,8 +33,11 @@ class CleanUp:
         async with self.sessions.begin() as db:
             account = await get_account(db)
             keep = timedelta(days=account.keep_pictures_days if account else KEEP_PICTURES_DAYS)
-            old = update(Change).where(Change.found_at < now - keep)
-            await db.execute(old.values(before_picture_id=None, after_picture_id=None))
+            is_old = Change.found_at < now - keep
+            old_texts = ChangedText.change_id.in_(select(Change.id).where(is_old))
+            for table, which in ((Change, is_old), (ChangedText, old_texts)):
+                none = {"before_picture_id": None, "after_picture_id": None}
+                await db.execute(update(table).where(which).values(none))
             await db.execute(delete(Preview).where(Preview.created_at < now - KEEP_PREVIEWS))
             unused = select(Picture.id).where(Picture.taken_at < now - FRESH, store.unused())
             await store.delete(db, (await db.scalars(unused)).all())

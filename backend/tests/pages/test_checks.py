@@ -11,17 +11,20 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.orm import selectinload
 
 from app.ai.models import AiModel
-from app.changes.models import Change
+from app.changes.models import Change, ChangedText
 from app.checks.run import Checks
 from app.jobs import queue
 from app.jobs.models import Job
 from app.jobs.queue import PAGES
+from app.pages import shots
 from app.pages.loading import PageError
 from app.pictures import store
+from app.pictures.compare import is_another
 from app.pictures.models import Picture
 from app.watches import service
 from app.watches.models import Area, Watch
 from app.watches.schemas import WatchChange, WatchIn
+from tests.pictures.photos import BLUE, RED, jpeg, product
 
 
 def order(date="14 January", status="Confirmed", extra=""):
@@ -778,3 +781,253 @@ async def test_a_part_inside_of_something_hidden_is_still_watched(watch, site):
     await site.shows(f"<main>{advert}</main>")
     await watch.start(areas=[area("changes")], steps=[hide, {"do": "scroll"}])
     assert (await watch.check()).areas[0].text == "5"
+
+
+# How a part looks
+
+
+@pytest.fixture
+def seeing(monkeypatch, watch):
+    """A watch of how a part looks. It gives the sentences and problems of checks."""
+    monkeypatch.setattr(shots, "WAITS", (1, 1.5, 1, 1.5))
+    monkeypatch.setattr(shots, "LOADED_WITHIN", 2)
+
+    class Seeing:
+        async def start(self, *areas, **settings):
+            await watch.start(areas=list(areas) or [LOOKS], **settings)
+            return await self.check()
+
+        async def check(self, times=1):
+            """The problem, or what is told."""
+            result = []
+            for _ in range(times):
+                before = await count(watch.db, Change)
+                self.now = await watch.check()
+                told = await watch.db.scalars(select(Change.description).order_by(Change.found_at))
+                result += [self.now.problem or told.all()[before:]]
+            return result if times > 1 else result[0]
+
+    return Seeing()
+
+
+LOOKS = {"name": "Banner", "selector": "#x", "exact": True, "rule": "looks", "wanted": "clearly"}
+IMAGE = LOOKS | {"name": "Product", "rule": "replaced", "wanted": None}
+
+
+def banner(colour="#def", more="", inside="Winter sale"):
+    style = f"width:600px;height:300px;background:{colour}"
+    return f'<body style="margin:0"><h1>Shop</h1><div id="x" style="{style}">{inside}</div>{more}'
+
+
+async def test_the_same_image_with_a_new_address_size_and_quality(seeing, site, db, tmp_path):
+    def shown(address, more=""):
+        return f'<h1>Shop</h1><img id="x" src="{address}" width="300">{more}'
+
+    red, blue = product(RED), product(BLUE)
+    await site.shows(shown(await site.has_picture(jpeg(red))))
+    assert await seeing.start(IMAGE) == []
+    label = '<b style="position:absolute;left:20px;top:90px;background:red">-20%</b>'
+    await site.shows(shown(await site.has_picture(jpeg(red, 40, (400, 300)), "new") + "?sig=2", label))
+    assert await seeing.check() == []
+    first = seeing.now.areas[0].picture_id
+    await site.shows(shown(await site.has_picture(jpeg(blue), "other")))
+    assert await seeing.check(2) == [["Product is different"], []]
+    (text,) = (await db.scalars(select(ChangedText))).all()
+    assert (text.before_picture_id, text.after_picture_id) == (first, seeing.now.areas[0].picture_id)
+    assert text.places == []
+    before, after = [store.path(id).read_bytes() for id in (first, text.after_picture_id)]
+    assert is_another(before, after) and not is_another(after, jpeg(blue))
+
+
+async def test_a_box_over_a_banner(seeing, site, db):
+    await site.shows(banner())
+    box = {"name": "Box", "selector": None, "box": [100, 100, 400, 200], "rule": "looks", "wanted": "clearly"}
+    assert await seeing.start(box, LOOKS) == []
+    await site.shows(banner(inside='<i style="display:block;width:300px;height:150px;background:red">'))
+    assert await seeing.check(2) == [["Box looks different (28%) and 1 more"], []]
+    change = await db.scalar(select(Change).options(selectinload(Change.texts)))
+    assert change.before_picture_id and change.after_picture_id
+    picture = await db.get(Picture, change.after_picture_id)
+    assert picture.boxes[str(seeing.now.areas[0].id)][2:] == [400, 200]
+    ((x, y, width, _),) = change.texts[0].places
+    assert (x, y) == (0, 0) and abs(width - 200) <= 8
+
+
+async def test_a_box_below_the_end_of_the_page(seeing, site):
+    box = LOOKS | {"selector": None, "box": [0, 1500, 400, 200]}
+    await site.shows(banner(more='<div style="height:1500px"></div>'))
+    assert await seeing.start(box) == []
+    await site.shows(banner())
+    assert await seeing.check() == "area_missing"
+    assert seeing.now.missing_areas == [seeing.now.areas[0].id]
+
+
+async def test_an_advert_that_is_another_one_each_time(seeing, site):
+    advert = '<div class="ad-slot" style="width:300px;height:250px;background:{}">Buy!</div>'
+    first, second = (banner(inside=advert.format(colour)) for colour in ("red", "blue"))
+    await site.shows(first, second=second)
+    assert await seeing.start() == "part_moves"
+    assert seeing.now.problem_detail == "Banner"
+    assert await seeing.check(2) == ["part_moves"] * 2
+    hide = {
+        "do": "hide",
+        "selector": "div.ad-slot",
+        "tag": "div",
+        "id": "",
+        "classes": ["ad-slot"],
+        "words": "",
+    }
+    await seeing.start(steps=[hide])
+    assert await seeing.check(2) == [[], []]
+
+
+async def test_a_page_without_its_styles_once(seeing, site):
+    await site.shows(banner())
+    assert await seeing.start() == []
+    if await site.visits() % 2:
+        await seeing.check()  # so that the next visit is an odd one, which gets the first of the two
+    await site.shows(banner("red", inside=""), second=banner())
+    assert await seeing.check() == []
+
+
+async def test_a_popup_over_the_picture(seeing, site, db):
+    price = LOOKS | {"name": "Price", "selector": "#p", "rule": "changes", "wanted": None}
+
+    def page(price, more=""):
+        return banner(more=f'<p id="p">{price}</p><p>{"Something to read. " * 30}</p>{more}')
+
+    await site.shows(page("10"))
+    assert await seeing.start(LOOKS, price) == []
+    await site.shows(page("9", popup()))
+    assert await seeing.check() == "part_covered"
+    assert (seeing.now.problem_detail, seeing.now.missing_areas) == ("Banner", [])
+    assert await count(db, Change) == 1  # the price
+    assert await seeing.start(LOOKS, price, steps=[tap("No thanks", needed=False)]) == []
+    assert await seeing.check() == []
+
+
+async def test_a_cookie_bar_that_was_there_when_it_was_chosen(seeing, site):
+    bar = '<div style="position:fixed;left:0;right:0;top:100px;height:200px;background:#222">Cookies</div>'
+    await site.shows(banner(more=f"<p>{'Something to read. ' * 30}</p>{bar}"))
+    assert await seeing.start() == []
+    await site.shows(banner(more=f"<p>{'Something to read. ' * 30}</p>"))
+    assert await seeing.check(2) == [[], []]
+    await site.shows(banner("red", more=f"<p>{'Something to read. ' * 30}</p>"))
+    assert await seeing.check() == ["Banner looks different (100%)"]
+
+
+async def test_a_picture_that_does_not_load(seeing, site):
+    address = await site.has_picture(jpeg(product(RED)))
+    await site.shows(f'<img id="x" src="{address}" width="400" height="300">')
+    assert await seeing.start(IMAGE, LOOKS) == []
+    await site.has_picture(jpeg(product(RED)), misses=1)
+    assert await seeing.check() == []
+    await site.has_picture(jpeg(product(RED)), misses=99)
+    assert await seeing.check() == "not_loaded"
+    assert seeing.now.problem_detail == "Product, Banner"
+    await site.has_picture(jpeg(product(BLUE)))
+    assert await seeing.check() == ["Product is different and 1 more"]
+
+
+async def test_the_file_of_the_starting_picture_is_gone(seeing, site):
+    await site.shows(banner())
+    await seeing.start()
+    store.path(seeing.now.areas[0].picture_id).unlink()
+    await site.shows(banner("red"))
+    assert await seeing.check() == []
+    await site.shows(banner("blue"))
+    assert await seeing.check() == ["Banner looks different (100%)"]
+
+
+async def test_how_often_the_page_is_loaded(seeing, site):
+    await site.shows(banner())
+    loads = []
+    for colour in ("#def", "#def", "red", "red"):
+        before = await site.visits()
+        await site.shows(banner(colour))
+        await (seeing.check() if loads else seeing.start())
+        loads.append(await site.visits() - before)
+    assert loads == [2, 1, 2, 1]
+
+
+async def test_a_careful_tap_and_a_new_look(seeing, site):
+    await site.shows(risky(site, banner()))
+    steps = [tap("Order now", careful=True)]
+    assert await seeing.start(steps=steps) == []
+    assert (seeing.now.doubtful, seeing.now.areas[0].picture_id) == (True, None)
+    assert await seeing.check() == []
+    assert seeing.now.areas[0].picture_id
+    await site.shows(risky(site, banner("red")))
+    assert await seeing.check(2) == [[], ["Banner looks different (100%)"]]
+    assert await site.count() == 4
+
+
+async def test_old_pictures_go_and_a_starting_picture_is_kept(seeing, site, db, tmp_path):
+    await site.shows(banner())
+    await seeing.start()
+    files = {file.stem for file in tmp_path.iterdir()}
+    assert files == {str(seeing.now.picture_id), str(seeing.now.areas[0].picture_id)}
+    kept = seeing.now.areas[0].picture_id
+    await seeing.check()
+    assert seeing.now.areas[0].picture_id == kept
+    # What was in the way is gone, so the picture is another one, without a change.
+    await db.execute(update(Area).values(known={"browser": "0", "covered": {"div.popup": 20}}))
+    await db.commit()
+    await seeing.check()
+    assert seeing.now.areas[0].picture_id != kept
+    files = {file.stem for file in tmp_path.iterdir()}
+    assert files == {str(seeing.now.picture_id), str(seeing.now.areas[0].picture_id)}
+
+
+async def test_an_edit_during_a_check_keeps_no_picture(seeing, watch, site, sessions, clock, monkeypatch, db):
+    await site.shows(banner())
+    await seeing.start()
+
+    async def then_edited(*args, **options):
+        raise AssertionError("it was edited, so nothing may be saved")
+
+    looking = watch.checks._look
+
+    async def interrupted(*args, **options):
+        result = await looking(*args, **options)
+        monkeypatch.setattr(store, "save", then_edited)
+        async with sessions.begin() as other:
+            now = await other.get(Watch, watch.id)
+            areas = [LOOKS | {"id": now.areas[0].id, "wanted": "very"}]
+            await service.change(other, watch.id, WatchChange.model_validate({"areas": areas}), clock())
+        return result
+
+    monkeypatch.setattr(watch.checks, "_look", interrupted)
+    await site.shows(banner("red"))
+    now = await watch.check()
+    assert (now.areas[0].picture_id, now.areas[0].known, await count(db, Change)) == (None, None, 0)
+
+
+async def test_a_photo_in_a_banner_that_does_not_load(seeing, site):
+    address = await site.has_picture(jpeg(product(RED)))
+    html = banner(inside=f'<img src="{address}" width="300" height="240">')
+    await site.shows(html)
+    assert await seeing.start() == []
+    await site.has_picture(jpeg(product(RED)), misses=99)
+    assert await seeing.check() == "not_loaded"
+    await site.has_picture(jpeg(product(RED)))
+    assert await seeing.check() == []
+
+
+async def test_a_careful_tap_and_an_advert_that_is_another_one_each_time(seeing, watch, site, db):
+    """What the check before has seen is what this one has to find again."""
+    advert = """<script>x.style.background = `hsl(${Math.random() * 360} 90% 50%)`</script>"""
+    await site.shows(risky(site, banner()))
+    steps = [tap("Order now", careful=True)]
+    await seeing.start(steps=steps)
+    assert await seeing.check() == []
+    assert seeing.now.areas[0].picture_id
+    await site.shows(risky(site, banner(more=advert)))
+    found = await seeing.check(4)
+    assert found == [[], "part_moves", "part_moves", "part_moves"]  # the problem stays while it's in doubt
+    assert await count(db, Change) == 0
+    await site.shows(risky(site, banner()))
+    assert await seeing.check() == []
+    assert (seeing.now.areas[0].doubted, seeing.now.areas[0].doubted_picture_id) == (None, None)
+    used = {seeing.now.picture_id, seeing.now.areas[0].picture_id}
+    assert set(await db.scalars(select(Picture.id))) == used
