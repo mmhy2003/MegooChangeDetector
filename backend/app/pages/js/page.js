@@ -181,15 +181,28 @@
     return around.filter((selector) => matches(selector).length === 1).length < around.length / 2;
   }
 
+  /** What a selector is about. With `exact`, a second match means that it's unclear. */
+  function partOf({ selector, exact }) {
+    const found = matches(selector);
+    return exact && found.length !== 1 ? null : (found.find(isVisible) ?? found[0] ?? null);
+  }
+
+  const pageHeight = () => Math.max(document.documentElement.scrollHeight, innerHeight);
+
   /**
    * With `exact`, a second match means that the page has changed, and it's unclear which one was meant.
    * With `look`, it also says what else there is to see. With `track`, it says what could be found again elsewhere. `lost` is what that was the last time.
    */
   function read({ targets, longest, hidden }) {
     if (hidden.length) hide({ parts: hidden, keep: targets.map(({ selector }) => selector) });
-    return targets.map(({ selector, exact, look, track, lost }) => {
+    return targets.map(({ selector, exact, look, track, lost, box, shot }) => {
+      if (shot) {
+        // Only how it looks matters, and nothing can be seen of what has no size.
+        const place = placeOf({ selector, exact, box });
+        return { text: "", long: false, box: place, seen: true, pictures: [], lost: null, unsure: false };
+      }
       const found = matches(selector);
-      let element = exact && found.length !== 1 ? null : (found.find(isVisible) ?? found[0]);
+      let element = partOf({ selector, exact });
       let unsure = exact && track && !element && (found.length > 1 || !lost);
       if (exact && track && !unsure && lost?.item) {
         const followed = followEntry(element, lost);
@@ -588,6 +601,179 @@
     return { nodes, elements, empty: empty.map(({ selector, parent, hint, at }) => ({ selector, parent, hint, at })) };
   }
 
-  const functions = { read, pickable: pickableThings, cover, deepest, tapOn, pathTo, atItsPlace, lookAlikes, follow, tappables, isReachable, scrollOn, scrollBack, hide, partAt };
+  // Pictures of parts, see shots.py
+
+  /** Where a part is on the whole page, or null if there's nothing to see. A box has to fit on the page. */
+  function placeOf({ selector, exact, box }) {
+    if (box) return box[1] + box[3] <= pageHeight() ? box : null;
+    const element = partOf({ selector, exact });
+    if (!element || !isVisible(element)) return null;
+    const place = boxOf(element);
+    return place[2] >= 1 && place[3] >= 1 ? place : null;
+  }
+
+  const PLACEHOLDER = 8; // pixels. Something smaller stands there until the real image has been loaded
+
+  /** The picture that a part is about: the largest one in it. */
+  function mainPicture(element) {
+    let all = drawn(element);
+    if (!all.length) all = [element, ...element.querySelectorAll("*")].slice(0, MOST_BACKGROUNDS).filter((e) => (e.matches(PICTURES) || backgroundOf(e)) && isVisible(e));
+    const area = (e) => {
+      const { width, height } = e.getBoundingClientRect();
+      return width * height;
+    };
+    return all.reduce((best, e) => (best === null || area(e) > area(best) ? e : best), null);
+  }
+
+  /** The address of a picture that is a file, or null for one that is drawn on the page. */
+  function fileOf(picture) {
+    if (picture.localName === "video") return picture.poster || null;
+    if (picture.localName !== "img") return backgroundOf(picture) ?? null;
+    const isSmall = picture.complete && picture.naturalWidth < PLACEHOLDER;
+    return (isSmall && backgroundOf(picture)) || picture.currentSrc || picture.src;
+  }
+
+  const stateOf = (image) => (!image.complete || (image.naturalWidth > 0 && image.naturalWidth < PLACEHOLDER) ? "waiting" : image.naturalWidth ? "ready" : "failed");
+
+  /** Whether the images of a part are there. Those in a part that is about more only count if they fill half of it. */
+  function imagesOf({ selector, exact, box, shot }) {
+    const element = box ? null : partOf({ selector, exact });
+    if (shot === "image") {
+      const picture = element && mainPicture(element);
+      if (!picture) return "failed";
+      return picture.localName === "img" && fileOf(picture) === (picture.currentSrc || picture.src) ? stateOf(picture) : "ready";
+    }
+    const [left, top, width, height] = box ?? boxOf(element);
+    const states = [...(element ?? document).querySelectorAll("img"), ...(element?.localName === "img" ? [element] : [])].map((image) => {
+      const [x, y, wide, tall] = boxOf(image);
+      const [shownWide, shownTall] = [Math.min(x + wide, left + width) - Math.max(x, left), Math.min(y + tall, top + height) - Math.max(y, top)];
+      if (shownWide <= 0 || shownTall <= 0 || !isVisible(image)) return "ready";
+      const state = stateOf(image);
+      if (shownWide * shownTall >= (width * height) / 2) return state === "waiting" && backgroundOf(image) ? "ready" : state;
+      return image.complete ? "ready" : "waiting a little";
+    });
+    return ["failed", "waiting", "waiting a little"].find((state) => states.includes(state)) ?? "ready";
+  }
+
+  const ALONE = "data-megoo-alone";
+  const [LARGEST, SMALLEST] = [512, 32]; // pixels of the longer side, by itself
+  const styled = ([width, height]) => `all: initial !important; display: block !important; width: ${width}px !important; height: ${height}px !important;`;
+
+  /** How large an image is shown by itself. It keeps its proportions. */
+  function sizeOf({ naturalWidth: width, naturalHeight: height }) {
+    const longer = Math.max(width, height);
+    const scale = Math.min(LARGEST, Math.max(SMALLEST, longer)) / longer;
+    return [width, height].map((side) => Math.max(1, Math.round(side * scale)));
+  }
+
+  /** A canvas always shows the first picture of an animated one. */
+  function canvasOf(image) {
+    const canvas = document.createElement("canvas");
+    const [width, height] = ([canvas.width, canvas.height] = sizeOf(image));
+    canvas.style.cssText = styled([width, height]);
+    const drawing = canvas.getContext("2d");
+    drawing.imageSmoothingQuality = "high";
+    drawing.fillStyle = "#fff";
+    drawing.fillRect(0, 0, width, height);
+    drawing.drawImage(image, 0, 0, width, height);
+    return canvas;
+  }
+
+  /**
+   * Shows the picture of a part by itself: at the top left in front of everything, whatever its size on the page
+   * and what lies on it. If it isn't a file, it stays in its place with everything else invisible, and this gives
+   * back where that is.
+   */
+  function showAlone({ selector, exact, scripts }) {
+    const picture = mainPicture(partOf({ selector, exact }));
+    const file = fileOf(picture);
+    if (!file) {
+      picture.setAttribute(ALONE, "");
+      const sheet = Object.assign(new CSSStyleSheet(), { isAlone: true });
+      sheet.replaceSync(`* { visibility: hidden !important } [${ALONE}] { visibility: visible !important } [${ALONE}] * { visibility: inherit !important }
+        html, body { background: #fff !important }`);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      return boxOf(picture);
+    }
+    const holder = document.createElement("div");
+    holder.setAttribute(ALONE, "");
+    holder.popover = "manual";
+    holder.style.cssText = `${styled([LARGEST, LARGEST])} position: fixed !important; inset: 0 auto auto 0 !important; background: #fff !important; overflow: hidden !important;`;
+    if (scripts && picture.localName === "img" && file === (picture.currentSrc || picture.src)) {
+      holder.append(canvasOf(picture)); // the very one, because its address may work only once
+    } else {
+      const image = document.createElement("img");
+      image.style.cssText = styled([LARGEST, LARGEST]);
+      image.src = file;
+      holder.append(image);
+    }
+    document.documentElement.append(holder);
+    holder.showPopover();
+    return "loading";
+  }
+
+  /** Its size, once it's there. */
+  function aloneState({ scripts }) {
+    const [canvas, image] = ["canvas", "img"].map((name) => document.querySelector(`[${ALONE}] > ${name}`));
+    if (canvas) return [canvas.width, canvas.height];
+    const state = stateOf(image);
+    if (state !== "ready") return state;
+    const size = sizeOf(image);
+    if (scripts) image.replaceWith(canvasOf(image));
+    else image.style.cssText = styled(size);
+    return size;
+  }
+
+  function endAlone() {
+    for (const element of document.querySelectorAll(`[${ALONE}]`)) {
+      if (element.popover === "manual" && element.parentElement === document.documentElement) element.remove();
+      else element.removeAttribute(ALONE);
+    }
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => !sheet.isAlone);
+  }
+
+  /** Whether an element lies over a part because it was put in front of the page, and isn't a label on it. */
+  function isInTheWay(found, element, area, half) {
+    for (let e = found; e && e !== document.body && e !== document.documentElement; e = above(e)) {
+      if (e === element) return false; // it's inside of the part
+      if (!isLifted(e, half)) continue;
+      let inside = element;
+      while (inside && inside !== e) inside = above(inside);
+      if (inside) continue; // the part is in it
+      const around = e.offsetParent;
+      if (getComputedStyle(e).position === "absolute" && around && around !== document.body && around.offsetWidth * around.offsetHeight <= area * 4) continue;
+      return true;
+    }
+    return false;
+  }
+
+  /** Whether something lies in front of a part, in a picture that is taken from the top of the page. */
+  function isCovered({ selector, exact, box, tallest }) {
+    const element = box ? null : partOf({ selector, exact });
+    const [left, top, width, whole] = box ?? boxOf(element);
+    const height = Math.min(whole, tallest);
+    const half = halfOfThePage();
+    let count = 0;
+    for (let row = 0; row < 5; row++) {
+      const y = top + (row + 0.5) * (height / 5);
+      const isFar = y >= innerHeight; // what is fixed to the window isn't there in the picture
+      scrollTo({ left: 0, top: isFar ? y - innerHeight / 2 : 0, behavior: "instant" });
+      for (let column = 0; column < 5; column++) {
+        const found = deepest(left + (column + 0.5) * (width / 5) - scrollX, y - scrollY, { behind: isFar });
+        if (found && isInTheWay(found, element, width * height, half)) count++;
+      }
+    }
+    scrollTo({ left: 0, top: 0, behavior: "instant" });
+    return count >= 3;
+  }
+
+  /** Everything that has to be known before a picture of a part is taken. Leaves the page at its top. */
+  function examine(part) {
+    scrollTo({ left: 0, top: 0, behavior: "instant" });
+    const place = placeOf(part);
+    return place && { place, state: imagesOf(part), covered: part.shot === "seen" && isCovered(part) };
+  }
+
+  const functions = { placeOf, examine, showAlone, aloneState, endAlone, read, pickable: pickableThings, cover, deepest, tapOn, pathTo, atItsPlace, lookAlikes, follow, tappables, isReachable, scrollOn, scrollBack, hide, partAt };
   return { ...functions, itself: () => functions };
 })()

@@ -32,6 +32,13 @@ class Site:
         body = {"name": name or self.name, "html": html, **answer}
         assert (await self.client.post("/control/page", json=body)).status_code == 204
 
+    async def has_picture(self, jpeg, name="photo", **how):
+        """And gives back its address."""
+        own = f"{self.name}-{name}"
+        answer = await self.client.put(f"/control/picture/{own}", content=jpeg, params=how)
+        assert answer.status_code == 204
+        return f"/picture/{own}"
+
     async def count(self, name="taps"):
         """How often something on the test's pages was tapped, see `tapped`."""
         return (await self.client.get(f"/control/count/{self.name}-{name}")).json()

@@ -1,0 +1,156 @@
+"""How parts of a page look. What that means is decided elsewhere."""
+
+import asyncio
+import time
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Literal
+
+from playwright.async_api import Page
+
+from app.pages.loading import WIDTH, runs_scripts
+from app.pages.script import call
+from app.pictures.compare import ALIKE, Unusable, check, compare, is_another
+
+if TYPE_CHECKING:
+    from app.pages.reading import Box, Target
+
+TALLEST = 4000  # pixels
+LOADED_WITHIN = 5  # seconds
+A_LITTLE = 1.5  # seconds, for images that are only a small part of it
+# Seconds between looks. Uneven, so that something that comes back regularly is noticed.
+WAITS = (4, 5, 4, 5)
+Kind = Literal["seen", "image"]
+
+
+@dataclass(frozen=True)
+class Shot:
+    image: bytes | None  # a JPEG. None if it can't be compared
+    size: tuple[int, int]  # of the image
+    trouble: Literal["moves", "not_loaded"] | None = None
+    covered: bool = False  # something lies in front of it that isn't part of it
+
+
+def alike(kind: Kind, one: Shot, other: Shot) -> bool:
+    if one.image is None or other.image is None:
+        return one.trouble == other.trouble
+    if one.covered != other.covered:
+        return False
+    if kind == "image":
+        return not is_another(one.image, other.image)
+    return compare(one.image, other.image).share < ALIKE
+
+
+@dataclass
+class _Part:
+    place: int  # in the list of targets
+    target: "Target"
+    shot: Shot | None = None
+    times: int = field(default=0)  # that it has looked the same in a row
+
+
+async def take(
+    page: Page,
+    targets: Sequence["Target"],
+    same: Callable[[int, Shot], bool],
+    tidy: Callable[[], Awaitable[None]],
+) -> list[Shot | None]:
+    """A picture of each target that wants one, once it holds still. None if there's nothing to see.
+
+    `same` says whether a target looks as it did the last time. `tidy` is called before each look, for popups
+    that have come meanwhile.
+    """
+    parts = [_Part(i, target) for i, target in enumerate(targets) if target.shot]
+    waiting = parts
+    for wait in (0, *WAITS):
+        if wait:
+            await page.wait_for_timeout(wait * 1000)
+        await tidy()
+        for part in waiting:
+            before, part.shot = part.shot, await _look(page, part.target, is_first=not wait)
+            if part.shot is None:
+                continue
+            if wait and before and await asyncio.to_thread(alike, part.target.shot, before, part.shot):
+                part.times += 1
+            else:
+                part.times = 1
+            if not part.target.first and await asyncio.to_thread(same, part.place, part.shot):
+                part.times = 99
+        waiting = [p for p in waiting if p.shot and p.times < (3 if p.target.first else 2)]
+        if not waiting:
+            break
+    for part in waiting:
+        part.shot = Shot(None, part.shot.size, "moves", part.shot.covered)
+    shots: list[Shot | None] = [None] * len(targets)
+    for part in parts:
+        shots[part.place] = part.shot
+    return shots
+
+
+async def _look(page: Page, target: "Target", is_first: bool) -> Shot | None:
+    what = {
+        "selector": target.selector,
+        "exact": target.exact,
+        "box": target.box,
+        "shot": target.shot,
+        "tallest": TALLEST,
+        "scripts": runs_scripts(page),
+    }
+    if is_first:
+        if (place := await call(page, "placeOf", what)) is None:
+            return None
+        if place[1] + place[3] > page.viewport_size["height"]:
+            # Many images are only loaded when they come into view.
+            await page.evaluate("y => scrollTo({ top: y, behavior: 'instant' })", place[1] - 100)
+            await page.wait_for_timeout(200)
+    start = time.monotonic()
+    while True:
+        found = await call(page, "examine", what)
+        if found is None or (clip := _clip(found["place"])) is None:
+            return None
+        size, state, waited = (clip["width"], clip["height"]), found["state"], time.monotonic() - start
+        if state == "ready" or (state == "waiting a little" and waited > A_LITTLE):
+            break
+        # One that has failed can be tried again by the page itself.
+        if waited > (A_LITTLE if state == "failed" else LOADED_WITHIN):
+            return Shot(None, size, "not_loaded")
+        await page.wait_for_timeout(100)
+    try:
+        if target.shot == "image":
+            alone = await _alone(page, what)
+            return Shot(*alone) if alone else Shot(None, size, "not_loaded")
+        return Shot(await _photograph(page, clip), size, covered=found["covered"])
+    except Unusable:
+        return Shot(None, size, "not_loaded")
+
+
+async def _alone(page: Page, what: dict) -> tuple[bytes, tuple[int, int]] | None:
+    """The image itself, whatever its size and what lies on it. And how large it is here."""
+    shown = await call(page, "showAlone", what)
+    try:
+        if shown != "loading":
+            clip = _clip(shown)
+        else:
+            start = time.monotonic()
+            while (state := await call(page, "aloneState", what)) == "waiting":
+                if time.monotonic() - start > LOADED_WITHIN:
+                    break
+                await page.wait_for_timeout(50)
+            clip = None if isinstance(state, str) else _clip((0, 0, *state))
+        return clip and (await _photograph(page, clip), (clip["width"], clip["height"]))
+    finally:
+        await call(page, "endAlone")
+
+
+def _clip(box: "Box") -> dict[str, int] | None:
+    """What of it can be photographed."""
+    left, top = max(0, box[0]), max(0, box[1])
+    width, height = min(WIDTH, box[0] + box[2]) - left, min(TALLEST, box[1] + box[3] - top)
+    return {"x": left, "y": top, "width": width, "height": height} if width > 0 and height > 0 else None
+
+
+async def _photograph(page: Page, clip: dict[str, int]) -> bytes:
+    how = {"type": "jpeg", "quality": 90, "animations": "disabled", "timeout": 12_000}
+    image = await page.screenshot(**how, full_page=True, clip=clip)
+    await asyncio.to_thread(check, image, (clip["width"], clip["height"]))
+    return image

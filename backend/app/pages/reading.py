@@ -3,6 +3,7 @@ import time
 import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass, replace
+from typing import Literal
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
@@ -10,6 +11,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from app.pages.loading import HEIGHT, WIDTH
 from app.pages.script import call
+from app.pages.shots import Shot, take
 from app.pages.step import Hide
 
 LONGEST_TEXT = 200_000  # characters
@@ -51,6 +53,10 @@ class Target:
     look: bool = False
     track: bool = False  # someone wants to know when it's gone
     lost: Lost | None = None  # what it was the last time
+    box: Box | None = None  # drawn on the page, instead of a selector
+    # Only how it looks matters: what can be seen there, or its image by itself.
+    shot: Literal["seen", "image"] | None = None
+    first: bool = False  # there's nothing to compare that with yet
 
 
 @dataclass(frozen=True)
@@ -63,6 +69,8 @@ class Reading:
     # Only with Target.track:
     unsure: bool = False  # it isn't where it was, but it could be somewhere else
     lost: Lost | None = None
+    # Only with Target.shot:
+    shot: Shot | None = None
 
 
 @dataclass(frozen=True)
@@ -97,12 +105,14 @@ async def read(
     same: Callable[[Sequence[Reading]], bool] | None = None,
     hide: Sequence[Hide] = (),
     late: Callable[[], Awaitable[bool]] | None = None,
+    same_shot: Callable[[int, Shot], bool] = lambda i, shot: False,
 ) -> Snapshot:
     """Reads parts of the page, once it has finished changing.
 
     `same` says whether that's what was there the last time. Anything else is only believed when it hasn't
     changed a few seconds later: some pages show "Loading…" for a while, with nothing to tell that more
     will come. `late` closes popups that have come meanwhile, and says whether there was one.
+    `same_shot` is like `same`, for how the target at that place looks.
     """
     targets = [t if isinstance(t, Target) else Target(t) for t in targets]
     found = await (_when_ready(page, targets, hide) if wait else _look(page, targets, hide))
@@ -116,6 +126,18 @@ async def read(
             readings, shortened = _understand(await _look(page, targets, hide))
             if [_what(r) for r in readings] == [_what(r) for r in before]:
                 break
+    if any(target.shot for target in targets):
+        # After the texts, because it scrolls, and that can load more of the page.
+        async def tidy() -> None:
+            if late:
+                await late()
+            elif hide:
+                await _look(page, targets, hide)
+
+        # Only what is still there. A box can have lost its place.
+        there = [t if r.box else replace(t, shot=None) for t, r in zip(targets, readings, strict=True)]
+        shots = await take(page, there, same_shot, tidy)
+        readings = [replace(r, shot=shot) for r, shot in zip(readings, shots, strict=True)]
     image, size, top = None, None, 0
     if picture:
         image, size, top, readings = await _take_picture(page, targets, readings, hide)
@@ -159,7 +181,10 @@ async def _when_ready(page: Page, targets: list[Target], hide: Sequence[Hide]) -
         pass  # some pages never stop
     found, steady_since = await _look(page, targets, hide), time.monotonic()
     while time.monotonic() - start < READY_WITHIN:
-        complete = all(part["box"] and (part["text"].strip() or part["pictures"]) for part in found)
+        complete = all(
+            part["box"] and (target.shot or part["text"].strip() or part["pictures"])
+            for target, part in zip(targets, found, strict=True)
+        )
         if time.monotonic() - steady_since >= (STEADY_FOR if complete else STEADY_FOR_WHEN_INCOMPLETE):
             break
         await page.wait_for_timeout(250)
@@ -178,13 +203,9 @@ async def photograph(page: Page, tallest: int, *, scroll: bool = True) -> tuple[
 
     `scroll`: goes through the page first, because many images are only loaded when they come into view.
     """
-    start, y = time.monotonic(), 0
-    while scroll and y < min(tallest, await _height(page)) and time.monotonic() - start < LONGEST_SCROLLING:
-        await page.evaluate("y => scrollTo({ top: y, behavior: 'instant' })", y)
-        await page.wait_for_timeout(100)
-        y += HEIGHT
-    await page.evaluate("scrollTo({ top: 0, behavior: 'instant' })")
-    await page.wait_for_timeout(300)
+    if scroll:
+        await _scroll_through(page, 0, tallest)
+    await _to_the_top(page)
     height = min(tallest, await _height(page))
     how = {"type": "jpeg", "quality": 75, "animations": "disabled"}
     clip = {"x": 0, "y": 0, "width": WIDTH, "height": height}
@@ -201,32 +222,57 @@ async def photograph(page: Page, tallest: int, *, scroll: bool = True) -> tuple[
     return await page.screenshot(**how, clip=clip, timeout=15_000), (WIDTH, height)
 
 
+async def _scroll_through(page: Page, top: int, bottom: int) -> None:
+    start, y = time.monotonic(), top
+    while y < min(bottom, await _height(page)) and time.monotonic() - start < LONGEST_SCROLLING:
+        await page.evaluate("y => scrollTo({ top: y, behavior: 'instant' })", y)
+        await page.wait_for_timeout(100)
+        y += HEIGHT
+
+
+async def _to_the_top(page: Page) -> None:
+    await page.evaluate("scrollTo({ top: 0, behavior: 'instant' })")
+    await page.wait_for_timeout(300)
+
+
 async def _take_picture(
     page: Page, targets: list[Target], readings: list[Reading], hide: Sequence[Hide]
 ) -> tuple[bytes, tuple[int, int], int, list[Reading]]:
-    """A picture of the areas and what's around them. Of the whole page if none was found.
-
-    The window is made as tall as the picture. Asking the browser for what's outside of its window
-    is easier, but hangs on long pages with many images. The page can look different in a taller
-    window, so where everything is has to be measured again.
-    """
+    """A picture of the areas and what's around them. Of the whole page if none was found."""
     top, bottom = _part_to_show(readings, await _height(page))
-    if bottom - top > HEIGHT:
-        await page.set_viewport_size({"width": WIDTH, "height": bottom - top})
-        await page.wait_for_timeout(300)
-        found = await _look(page, targets, hide)
-        readings = [
-            replace(r, box=f["box"] and tuple(f["box"])) for r, f in zip(readings, found, strict=True)
-        ]
+    if bottom > HEIGHT:
+        await _scroll_through(page, top, bottom)  # for images that load when they come into view
+        await _to_the_top(page)
+        readings = await _measured(page, targets, readings, hide)
         top, bottom = _part_to_show(readings, await _height(page))
+    how = {"type": "jpeg", "quality": 75, "animations": "disabled"}
+    clip = {"x": 0, "y": top, "width": WIDTH, "height": bottom - top}
+    try:
+        image = await page.screenshot(**how, full_page=True, clip=clip, timeout=12_000)
+        return image, (WIDTH, bottom - top), top, readings
+    except PlaywrightError:
+        if page.is_closed():
+            raise
+    # The other way: a window as tall as the picture. The page can look different in it.
+    await page.set_viewport_size({"width": WIDTH, "height": max(HEIGHT, bottom - top)})
+    await page.wait_for_timeout(300)
+    readings = await _measured(page, targets, readings, hide)
+    top, bottom = _part_to_show(readings, await _height(page))
     # The end of the page can't be scrolled to the top of the window.
     scrolled = await page.evaluate("y => { scrollTo({ top: y, behavior: 'instant' }); return scrollY }", top)
     window = page.viewport_size["height"]
     height = max(1, min(bottom - top, window - round(top - scrolled)))
-    await page.wait_for_timeout(300)  # for images that load when they come into view
+    await page.wait_for_timeout(300)
     clip = {"x": 0, "y": top - scrolled, "width": WIDTH, "height": height}
-    image = await page.screenshot(type="jpeg", quality=75, clip=clip, animations="disabled", timeout=15_000)
-    return image, (WIDTH, height), top, readings
+    return await page.screenshot(**how, clip=clip, timeout=15_000), (WIDTH, height), top, readings
+
+
+async def _measured(
+    page: Page, targets: list[Target], readings: list[Reading], hide: Sequence[Hide]
+) -> list[Reading]:
+    """The same readings, with where everything is now."""
+    found = await _look(page, targets, hide)
+    return [replace(r, box=f["box"] and tuple(f["box"])) for r, f in zip(readings, found, strict=True)]
 
 
 async def _height(page: Page) -> int:

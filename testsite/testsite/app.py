@@ -14,7 +14,7 @@ from testsite.ai import add_ai
 from testsite.challenge import add_challenge
 from testsite.logins import add_logins
 from testsite.push import add_push
-from testsite.store import Order, Page, Store
+from testsite.store import Order, Page, Picture, Store
 from testsite.telegram import add_telegram
 
 CookieKind = Literal["cookie", "renewing", "tricky", "same", "two-step", "codes", "framed"]
@@ -135,10 +135,20 @@ def create_app() -> FastAPI:
     @app.get("/picture/{name}")
     def picture(name: str, size: int = 100):
         """An image for each name. Its address can have anything else in it, as on sites that sign theirs."""
+        if given := store().pictures.get(name):
+            time.sleep(given.delay)
+            if given.misses:
+                given.misses -= 1
+                raise HTTPException(404)
+            return Response(given.data)
         colour = zlib.crc32(name.encode()) % 360
         svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}">
           <rect width="100%" height="100%" fill="hsl({colour} 80% 45%)"/></svg>"""
         return Response(svg, media_type="image/svg+xml")
+
+    @app.put("/control/picture/{name}", status_code=204)
+    async def change_picture(name: str, request: Request, delay: float = 0, misses: int = 0):
+        store().pictures[name] = Picture(await request.body(), delay, misses)
 
     @app.post("/control/page", status_code=204)
     def change_page(change: PageChange):
