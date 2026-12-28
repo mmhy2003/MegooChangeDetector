@@ -6,7 +6,7 @@ from sqlalchemy import DateTime, ForeignKey, Integer, String, Uuid
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.checks.rules import Rule, now
+from app.checks.rules import SEES, Rule, now
 from app.db import Base
 
 
@@ -108,4 +108,6 @@ class Area(Base):
     @property
     def now(self) -> str | None:
         """Its state, in words for the user."""
+        if self.rule in SEES:
+            return "Looks the same" if self.picture_id else None
         return now(self.tells, self.text, self.known)

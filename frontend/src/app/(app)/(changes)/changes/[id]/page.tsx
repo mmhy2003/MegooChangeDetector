@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { MarkRead } from "@/app/(app)/(changes)/changes/[id]/mark-read";
 import { ChangePictures } from "@/app/(app)/(changes)/changes/[id]/change-pictures";
 import { Decision } from "@/app/(app)/(changes)/changes/[id]/decision";
+import { Compared } from "@/components/compared";
 import { Described } from "@/components/described";
 import { Difference } from "@/components/difference";
 import { PageHeader } from "@/components/page-header";
@@ -44,9 +45,13 @@ export default async function ChangePage({ params }: PageProps<"/changes/[id]">)
             </>
           )}
         </p>
-        {change.texts.map((text, i) => (
-          <Difference key={i} name={text.name} parts={text.parts} onlyNew={text.only_new} />
-        ))}
+        {change.texts.map((text, i) =>
+          text.is_picture ? (
+            <Compared key={i} name={text.name} before={text.before_picture} after={text.after_picture} places={text.places} />
+          ) : (
+            <Difference key={i} name={text.name} parts={text.parts} onlyNew={text.only_new} />
+          ),
+        )}
         <Decision key={change.id} change={change} />
         <ChangePictures before={change.before_picture} after={change.after_picture} areas={areas} />
         <Button asChild>

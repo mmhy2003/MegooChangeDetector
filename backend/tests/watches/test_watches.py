@@ -431,6 +431,8 @@ async def test_what_starts_a_picture_over(db, signed_in, create, clock, monkeypa
         {**area, "id": saved["id"]} for area, saved in zip([BOX, LOOKS], watch["areas"], strict=True)
     )
     assert await then(name="Other") == [True, True]
+    listed = (await signed_in.get("/api/watches")).json()[0]["areas"]
+    assert [area["now"] for area in listed] == ["Looks the same"] * 2
     assert await then(areas=[box | {"name": "B"}, looks]) == [True, True]
     assert await then(areas=[box | {"box": [0, 100, 300, 201]}, looks]) == [False, True]
     assert await then(areas=[box, looks | {"wanted": "little"}]) == [False, False]

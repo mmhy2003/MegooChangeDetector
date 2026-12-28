@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { forgetPictures } from "./database.ts";
 import { checkScreen, watchForErrors } from "./screens.ts";
 import { addWatch, check, chooser, done, openChooser, parts, readWatch, signUp, tapOn, WatchedPage } from "./testsite.ts";
 import { ALL_SIZES, SIZES } from "../sizes.ts";
@@ -259,4 +260,84 @@ test("the chooser with a box at every size", async ({ page }) => {
     }
   }
   expect(errors).toEqual([]);
+});
+
+test.describe("what has changed", () => {
+  const areas = [
+    { name: "Banner", selector: "#banner", exact: true, rule: "looks", wanted: "little" },
+    { name: "Lamp", selector: "#lamp", exact: true, rule: "replaced" },
+    { name: "Price", selector: "#price" },
+  ] as never;
+
+  test("before and after are shown, with the place marked", async ({ page }) => {
+    const site = new WatchedPage();
+    await site.shows(shop());
+    const id = await addWatch(page, site, { areas });
+    await page.goto(`/watches/${id}`);
+    await expect(page.getByRole("img", { name: "Banner, as it was last" })).toBeVisible();
+    await expect(page.getByText("Tells you when it looks a little different")).toBeVisible();
+    const badge = '<i style="display:block;width:100px;height:100px;background:#d00">';
+    await site.shows(shop({ price: "€44.00", picture: "/picture/chair" }).replace("Winter sale", badge));
+    await check(page, id);
+    await page.goto("/");
+    await page.getByRole("link", { name: /Banner looks different \(\d%\) and 2 more/ }).click();
+    const part = (name: string) => page.getByRole("region", { name });
+    for (const name of ["Banner", "Lamp"]) {
+      for (const side of ["before", "after"]) {
+        const picture = part(name).getByRole("img", { name: `${name} ${side} the change` });
+        await expect(picture).toBeVisible();
+        const address = (await picture.locator("image").getAttribute("href"))!;
+        expect((await page.request.get(address)).headers()["content-type"]).toBe("image/jpeg");
+      }
+    }
+    await expect(part("Banner").locator("rect")).toHaveCount(2); // one in each
+    await expect(part("Lamp").locator("rect")).toHaveCount(0);
+    await expect(page.locator("del")).toContainText("49");
+    await expect(page.locator("ins")).toContainText("44");
+    const [opened] = await Promise.all([page.context().waitForEvent("page"), part("Banner").getByRole("link", { name: "Open Banner before the change" }).click()]);
+    await expect(opened).toHaveURL(/\/api\/pictures\//);
+
+    // On the list of watches there's no text to show.
+    await page.goto("/watches");
+    await expect(page.getByText("Empty now")).toHaveCount(0);
+  });
+
+  test("a tall one starts at what is different, and pictures that aren't kept any more say so", async ({ page }) => {
+    const site = new WatchedPage();
+    const tall = (colour: string) => `<body style="margin:0"><div id="banner" style="width:900px;height:3500px;background:#def"><div style="height:2500px"></div><p style="margin:0;height:300px;background:${colour}">Offers</p></div>`;
+    await site.shows(tall("#d00"));
+    const id = await addWatch(page, site, { areas: [{ name: "Banner", selector: "#banner", exact: true, rule: "looks", wanted: "clearly" }] as never });
+    await site.shows(tall("#00d"));
+    await check(page, id);
+    const change = (await (await page.request.get("/api/changes")).json()).changes[0].id;
+    await page.goto(`/changes/${change}`);
+    const region = page.getByRole("region", { name: "Banner" });
+    await expect(region.locator("rect").first()).toBeInViewport({ ratio: 0.5 });
+    expect((await region.getByRole("link").first().boundingBox())!.height).toBeLessThanOrEqual(520);
+    await forgetPictures();
+    await page.reload();
+    await expect(region.getByText("These pictures aren't kept any more.")).toBeVisible();
+  });
+
+  test("something in the way leads to getting the page ready", async ({ page }) => {
+    const site = new WatchedPage();
+    const text = `<p>${"Something to read. ".repeat(30)}</p>`;
+    await site.shows(shop({ more: text }));
+    const id = await addWatch(page, site, { areas });
+    await site.shows(shop({ price: "€44.00", more: `${text}<div class="pop" style="position:fixed;inset:0;background:#fff;z-index:9"><button onclick="this.closest('.pop').remove()">No thanks</button></div>` }));
+    await check(page, id);
+    await page.goto(`/watches/${id}`);
+    await expect(page.getByText("Something is in the way of “Banner”")).toBeVisible();
+    await expect(page.getByRole("link", { name: /Price: €49.00 → €44.00/ })).toBeVisible(); // the rest goes on
+    await page.getByRole("link", { name: "Get it ready again" }).click();
+    await expect(chooser(page).getByRole("radio", { name: "Get it ready" })).toBeChecked({ timeout: 40_000 });
+    await expect(chooser(page).getByText("Something is in the way. Close it first.")).toBeVisible({ timeout: 40_000 });
+    await chooser(page).getByRole("list", { name: "What can be tapped" }).getByRole("button", { name: "No thanks" }).click();
+    await expect(chooser(page).getByRole("list", { name: "Before every check" }).getByRole("listitem")).toHaveCount(1, { timeout: 20_000 });
+    await done(page);
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page).toHaveURL(/\/watches\/[0-9a-f-]{36}$/);
+    await expect.poll(async () => (await readWatch(page, id)).areas[0].picture_id, { timeout: 60_000 }).not.toBeNull();
+    expect((await readWatch(page, id)).problem).toBeNull();
+  });
 });

@@ -13,4 +13,4 @@ export const ALL_SIZES = { ...SIZES, "653 × 280": { width: 653, height: 280 }, 
 
 /** What every-screen.setup.ts has made. */
 export const SHOWN = "/tmp/shown.json";
-export type Shown = { long: string; arabic: string; change: string; login: string };
+export type Shown = { long: string; arabic: string; change: string; login: string; looks: string; lookDifferent: string };
