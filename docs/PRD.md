@@ -294,11 +294,13 @@ The [screen designs](design/screens.html) set the direction. Build with shadcn c
 
 **Settings** has five sections: General, Alerts, AI, Cloudflare and Account. From 600 px their list is beside the open section, below that it comes first. A red dot marks a section that needs the user.
 
+The side menu has a theme switcher at the bottom, if the window is tall enough. The icon of a menu entry moves when it's clicked.
+
 | Width | Layout |
 |---|---|
 | 280 to 599 px | One column, tabs at the bottom |
 | 600 to 1023 px (unfolded Fold, tablet) | Narrow icon menu, with the list and details side by side |
-| 1024 px and up | Full side menu, list and details |
+| 1024 px and up | Full side menu, which can be collapsed, list and details |
 
 **Rules**
 
