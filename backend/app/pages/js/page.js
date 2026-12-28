@@ -644,6 +644,8 @@
       return picture.localName === "img" && fileOf(picture) === (picture.currentSrc || picture.src) ? stateOf(picture) : "ready";
     }
     const [left, top, width, height] = box ?? boxOf(element);
+    // An image that isn't there yet can push a box down.
+    if (box && [...document.images].some((image) => !image.complete && boxOf(image)[1] < top)) return "waiting for others";
     const states = [...(element ?? document).querySelectorAll("img"), ...(element?.localName === "img" ? [element] : [])].map((image) => {
       const [x, y, wide, tall] = boxOf(image);
       const [shownWide, shownTall] = [Math.min(x + wide, left + width) - Math.max(x, left), Math.min(y + tall, top + height) - Math.max(y, top)];
@@ -673,8 +675,6 @@
     canvas.style.cssText = styled([width, height]);
     const drawing = canvas.getContext("2d");
     drawing.imageSmoothingQuality = "high";
-    drawing.fillStyle = "#fff";
-    drawing.fillRect(0, 0, width, height);
     drawing.drawImage(image, 0, 0, width, height);
     return canvas;
   }
@@ -724,6 +724,14 @@
     return size;
   }
 
+  /** Puts it on something dark. */
+  function darken() {
+    const holder = [...document.querySelectorAll(`[${ALONE}]`)].find((element) => element.popover === "manual");
+    holder?.style.setProperty("background", "#222", "important");
+    const sheet = document.adoptedStyleSheets.find((sheet) => sheet.isAlone);
+    sheet?.insertRule("html, body { background: #222 !important }", sheet.cssRules.length);
+  }
+
   function endAlone() {
     for (const element of document.querySelectorAll(`[${ALONE}]`)) {
       if (element.popover === "manual" && element.parentElement === document.documentElement) element.remove();
@@ -732,48 +740,57 @@
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => !sheet.isAlone);
   }
 
-  /** Whether an element lies over a part because it was put in front of the page, and isn't a label on it. */
-  function isInTheWay(found, element, area, half) {
+  /** What to know something in front by, from one visit to the next. */
+  function nameOfCover(element) {
+    const { id, localName, classList } = element;
+    const classes = [...classList].filter((name) => /^[a-z][a-z_-]{3,}$/i.test(name) && !STYLING.test(name)).sort();
+    return [localName, id && !/\d{4}|:/.test(id) ? `#${id}` : "", ...classes.map((name) => `.${name}`)].join("").slice(0, 200);
+  }
+
+  /** What lies over a part there because it was put in front of the page, and isn't a label on it. */
+  function whatIsInTheWay(found, element, area, half) {
     for (let e = found; e && e !== document.body && e !== document.documentElement; e = above(e)) {
-      if (e === element) return false; // it's inside of the part
+      if (e === element) return null; // it's inside of the part
       if (!isLifted(e, half)) continue;
       let inside = element;
       while (inside && inside !== e) inside = above(inside);
       if (inside) continue; // the part is in it
       const around = e.offsetParent;
       if (getComputedStyle(e).position === "absolute" && around && around !== document.body && around.offsetWidth * around.offsetHeight <= area * 4) continue;
-      return true;
+      return e;
     }
-    return false;
+    return null;
   }
 
-  /** Whether something lies in front of a part, in a picture that is taken from the top of the page. */
-  function isCovered({ selector, exact, box, tallest }) {
+  /** The names of what lies in front of a part, in a picture that is taken from the top of the page. */
+  function coversOf({ selector, exact, box, tallest }) {
     const element = box ? null : partOf({ selector, exact });
     const [left, top, width, whole] = box ?? boxOf(element);
     const height = Math.min(whole, tallest);
     const half = halfOfThePage();
-    let count = 0;
+    const covers = new Map(); // each with how many places it covers
     for (let row = 0; row < 5; row++) {
       const y = top + (row + 0.5) * (height / 5);
       const isFar = y >= innerHeight; // what is fixed to the window isn't there in the picture
       scrollTo({ left: 0, top: isFar ? y - innerHeight / 2 : 0, behavior: "instant" });
       for (let column = 0; column < 5; column++) {
         const found = deepest(left + (column + 0.5) * (width / 5) - scrollX, y - scrollY, { behind: isFar });
-        if (found && isInTheWay(found, element, width * height, half)) count++;
+        const cover = found && whatIsInTheWay(found, element, width * height, half);
+        if (cover) covers.set(cover, (covers.get(cover) ?? 0) + 1);
       }
     }
     scrollTo({ left: 0, top: 0, behavior: "instant" });
-    return count >= 3;
+    const names = [...covers].filter(([, count]) => count >= 3).map(([cover]) => nameOfCover(cover));
+    return [...new Set(names)].sort();
   }
 
   /** Everything that has to be known before a picture of a part is taken. Leaves the page at its top. */
   function examine(part) {
     scrollTo({ left: 0, top: 0, behavior: "instant" });
     const place = placeOf(part);
-    return place && { place, state: imagesOf(part), covered: part.shot === "seen" && isCovered(part) };
+    return place && { place, state: imagesOf(part), covered: part.shot === "seen" ? coversOf(part) : [] };
   }
 
-  const functions = { placeOf, examine, showAlone, aloneState, endAlone, read, pickable: pickableThings, cover, deepest, tapOn, pathTo, atItsPlace, lookAlikes, follow, tappables, isReachable, scrollOn, scrollBack, hide, partAt };
+  const functions = { placeOf, examine, showAlone, aloneState, darken, endAlone, read, pickable: pickableThings, cover, deepest, tapOn, pathTo, atItsPlace, lookAlikes, follow, tappables, isReachable, scrollOn, scrollBack, hide, partAt };
   return { ...functions, itself: () => functions };
 })()

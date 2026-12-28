@@ -74,6 +74,11 @@ def is_another(before: bytes, after: bytes) -> bool:
     return others >= ANOTHER * SMALL[0] * SMALL[1]
 
 
+def is_blank(jpeg: bytes) -> bool:
+    """Whether it's of one colour, or nearly so."""
+    return all(most - least < OTHER_COLOUR for least, most in _open(jpeg).getextrema())
+
+
 def _open(jpeg: bytes) -> Image.Image:
     try:
         image = Image.open(io.BytesIO(jpeg), formats=["JPEG"])

@@ -971,7 +971,7 @@ async def test_old_pictures_go_and_a_starting_picture_is_kept(seeing, site, db, 
     await seeing.check()
     assert seeing.now.areas[0].picture_id == kept
     # What was in the way is gone, so the picture is another one, without a change.
-    await db.execute(update(Area).values(known={"browser": "0", "covered": True}))
+    await db.execute(update(Area).values(known={"browser": "0", "covered": ["div.popup"]}))
     await db.commit()
     await seeing.check()
     assert seeing.now.areas[0].picture_id != kept

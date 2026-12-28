@@ -11,7 +11,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from app.pages.loading import HEIGHT, WIDTH
 from app.pages.script import call
-from app.pages.shots import Shot, take
+from app.pages.shots import Shot, page_height, scroll_through, take
 from app.pages.step import Hide
 from app.pictures.compare import ALIKE
 
@@ -24,7 +24,6 @@ CONFIRM_AFTER = 4  # seconds until a new text is read once more
 MOST_CONFIRMATIONS = 3
 AROUND = 200  # pixels above and below the areas in a picture
 TALLEST_PICTURE = 4000
-LONGEST_SCROLLING = 10  # seconds
 
 Box = tuple[int, int, int, int]  # x, y, width, height on the whole page
 
@@ -206,9 +205,9 @@ async def photograph(page: Page, tallest: int, *, scroll: bool = True) -> tuple[
     `scroll`: goes through the page first, because many images are only loaded when they come into view.
     """
     if scroll:
-        await _scroll_through(page, 0, tallest)
+        await scroll_through(page, 0, tallest)
     await _to_the_top(page)
-    height = min(tallest, await _height(page))
+    height = min(tallest, await page_height(page))
     how = {"type": "jpeg", "quality": 75, "animations": "disabled"}
     clip = {"x": 0, "y": 0, "width": WIDTH, "height": height}
     try:
@@ -224,14 +223,6 @@ async def photograph(page: Page, tallest: int, *, scroll: bool = True) -> tuple[
     return await page.screenshot(**how, clip=clip, timeout=15_000), (WIDTH, height)
 
 
-async def _scroll_through(page: Page, top: int, bottom: int) -> None:
-    start, y = time.monotonic(), top
-    while y < min(bottom, await _height(page)) and time.monotonic() - start < LONGEST_SCROLLING:
-        await page.evaluate("y => scrollTo({ top: y, behavior: 'instant' })", y)
-        await page.wait_for_timeout(100)
-        y += HEIGHT
-
-
 async def _to_the_top(page: Page) -> None:
     await page.evaluate("scrollTo({ top: 0, behavior: 'instant' })")
     await page.wait_for_timeout(300)
@@ -241,12 +232,12 @@ async def _take_picture(
     page: Page, targets: list[Target], readings: list[Reading], hide: Sequence[Hide]
 ) -> tuple[bytes, tuple[int, int], int, list[Reading]]:
     """A picture of the areas and what's around them. Of the whole page if none was found."""
-    top, bottom = _part_to_show(readings, await _height(page))
+    top, bottom = _part_to_show(readings, await page_height(page))
     if bottom > HEIGHT:
-        await _scroll_through(page, top, bottom)  # for images that load when they come into view
+        await scroll_through(page, top, bottom)  # for images that load when they come into view
         await _to_the_top(page)
         readings = await _measured(page, targets, readings, hide)
-        top, bottom = _part_to_show(readings, await _height(page))
+        top, bottom = _part_to_show(readings, await page_height(page))
     how = {"type": "jpeg", "quality": 75, "animations": "disabled"}
     clip = {"x": 0, "y": top, "width": WIDTH, "height": bottom - top}
     try:
@@ -259,7 +250,7 @@ async def _take_picture(
     await page.set_viewport_size({"width": WIDTH, "height": max(HEIGHT, bottom - top)})
     await page.wait_for_timeout(300)
     readings = await _measured(page, targets, readings, hide)
-    top, bottom = _part_to_show(readings, await _height(page))
+    top, bottom = _part_to_show(readings, await page_height(page))
     # The end of the page can't be scrolled to the top of the window.
     scrolled = await page.evaluate("y => { scrollTo({ top: y, behavior: 'instant' }); return scrollY }", top)
     window = page.viewport_size["height"]
@@ -275,10 +266,6 @@ async def _measured(
     """The same readings, with where everything is now."""
     found = await _look(page, targets, hide)
     return [replace(r, box=f["box"] and tuple(f["box"])) for r, f in zip(readings, found, strict=True)]
-
-
-async def _height(page: Page) -> int:
-    return await page.evaluate("Math.max(document.documentElement.scrollHeight, innerHeight)")
 
 
 def _part_to_show(readings: list[Reading], page_height: int) -> tuple[int, int]:

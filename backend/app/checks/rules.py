@@ -255,7 +255,7 @@ def look(
     if earlier and earlier.image is None:
         earlier = None  # that was no look at all
     kind = "image" if rule.code == "replaced" else "seen"
-    now = {"browser": browser, "covered": shot.covered}
+    now = {"browser": browser, "covered": list(shot.covered)}
     new = Verdict(None, now, keep_shot=True)
     most = calm(rule.wanted)
     share, places = 0.0, []
@@ -269,14 +269,14 @@ def look(
         except Unusable:
             picture = None
     if picture is None or known is None:
-        if shot.covered and earlier and not earlier.covered:
+        if earlier and set(shot.covered) - set(earlier.covered):
             return Verdict(None, known or {}, trouble="part_covered")
         if earlier and earlier.covered == shot.covered and not alike(kind, earlier, shot, most):
             return Verdict(None, known or {}, trouble="part_moves")
         return replace(new, look_again=earlier is None)
-    if shot.covered and not known["covered"]:
+    if set(shot.covered) - set(known["covered"]):
         return Verdict(None, known, look_again=True, trouble="part_covered")
-    if known["covered"] and not shot.covered:
+    if set(known["covered"]) - set(shot.covered):
         return new
     if known["browser"] != browser and share < UPDATED:
         return new if share else replace(same, known=now)

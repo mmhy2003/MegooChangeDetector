@@ -4,7 +4,7 @@ import time
 import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance
 
-from app.pictures.compare import Unusable, check, compare, is_another
+from app.pictures.compare import Unusable, check, compare, is_another, is_blank
 from tests.pictures.photos import BLUE, RED, jpeg, photo, product
 
 BANNER = photo(1, 800, 400)
@@ -136,6 +136,12 @@ def test_the_size_has_to_be_the_one_that_was_asked_for():
     check(GOOD, (800, 400))
     with pytest.raises(Unusable):
         check(GOOD, (800, 401))
+
+
+def test_whether_there_is_anything_to_see():
+    white = Image.new("RGB", (200, 100), "white")
+    assert is_blank(jpeg(white))
+    assert not is_blank(jpeg(with_box(white, (90, 40, 20, 20), colour="#ccc")))
 
 
 def test_it_is_quick():

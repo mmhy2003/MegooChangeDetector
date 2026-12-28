@@ -282,7 +282,7 @@ TEXT = "<p>" + "Something to read. " * 40 + "</p>"
 )  # fmt: skip
 async def test_what_is_in_the_way(take, html, covered):
     (shot,) = await take(TEXT + html if "1700px" not in html else html + TEXT, SEEN)
-    assert shot.covered is covered
+    assert bool(shot.covered) is covered
     assert shot.image  # someone else decides what that means
 
 
@@ -305,7 +305,7 @@ async def test_a_popup_that_a_step_closes_meanwhile(opened, site):
             late=lambda: finish(page, steps, prepared),
         )
     (shot,) = [reading.shot for reading in found.readings]
-    assert (shot.covered, shot.trouble) == (False, None)
+    assert (shot.covered, shot.trouble) == ((), None)
     assert prepared.used == {0}
 
 
@@ -334,3 +334,39 @@ async def test_products_are_told_apart(take, site):
     red, blue = [await site.has_picture(jpeg(product(c)), str(c[0])) for c in (RED, BLUE)]
     one, other = [(await take(f'<img id="a" src="{src}">', IMAGE))[0] for src in (red, blue)]
     assert is_another(one.image, other.image) and differs(one, other)
+
+
+async def test_what_is_in_the_way_has_a_name(take):
+    """Which stays the same with every visit, or a new popup would look like the old header."""
+    header = '<header class="site-head" style="position:fixed;inset:0 0 auto 0;height:300px;background:#cde">Shop</header>'
+    chat = '<div id="chat-4711" class="chat-button flex" style="position:fixed;left:0;top:300px;width:400px;height:300px">Chat</div>'
+    (alone,) = await take(TEXT + header + NEAR, SEEN)
+    (both,) = await take(TEXT + header + NEAR + chat, SEEN)
+    assert (alone.covered, both.covered) == (("header.site-head",), ("div.chat-button", "header.site-head"))
+
+
+async def test_a_box_is_where_the_user_has_drawn_it(take, site):
+    """Images above it that are only loaded when someone scrolls push everything down."""
+    image = await site.has_picture(jpeg(photo(1, 400, 500)), delay=0.5)
+    images = "".join(f'<img loading="lazy" src="{image}?{n}" style="display:block">' for n in range(6))
+    box = Target(None, box=(0, 3000, 300, 200), shot="seen")
+    (shot,) = await take(f'{images}<div style="height:200px;background:#00f"></div><p>End</p>', box)
+    assert compare(shot.image, jpeg(Image.new("RGB", (300, 200), "#00f"))).share == 0
+
+
+async def test_a_white_logo(take, site):
+    """On white, there would be nothing to see."""
+    found = []
+    for name, shape in (
+        ("round", '<circle cx="50" cy="50" r="40" fill="#fff"/>'),
+        ("flat", '<rect y="40" width="100" height="20" fill="#fff"/>'),
+    ):
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">{shape}</svg>'
+        await site.shows(svg, name=f"{site.name}-{name}", headers={"content-type": "image/svg+xml"})
+        found += await take(
+            f'<body style="background:#123"><img id="a" src="/page/{site.name}-{name}">', IMAGE
+        )
+    assert is_another(found[0].image, found[1].image)
+    white = await site.has_picture(jpeg(Image.new("RGB", (100, 100), "white")))
+    (plain,) = await take(f'<img id="a" src="{white}">', IMAGE)
+    assert not is_another(plain.image, jpeg(Image.new("RGB", (100, 100), "white")))

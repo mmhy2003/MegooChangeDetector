@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Literal
 
 from playwright.async_api import Page
 
-from app.pages.loading import WIDTH, runs_scripts
+from app.pages.loading import HEIGHT, WIDTH, runs_scripts
 from app.pages.script import call
-from app.pictures.compare import ALIKE, Unusable, check, compare, is_another
+from app.pictures.compare import ALIKE, Unusable, check, compare, is_another, is_blank
 
 if TYPE_CHECKING:
     from app.pages.reading import Box, Target
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 TALLEST = 4000  # pixels
 TALLEST_PAGE = 10_000  # of which there's a picture to choose from
 LOADED_WITHIN = 5  # seconds
+LONGEST_SCROLLING = 10
 A_LITTLE = 1.5  # seconds, for images that are only a small part of it
 # Seconds between looks. Uneven, so that something that comes back regularly is noticed.
 WAITS = (4, 5, 4, 5)
@@ -29,7 +30,7 @@ class Shot:
     image: bytes | None  # a JPEG. None if it can't be compared
     size: tuple[int, int]  # of the image
     trouble: Literal["moves", "not_loaded"] | None = None
-    covered: bool = False  # something lies in front of it that isn't part of it
+    covered: tuple[str, ...] = ()  # the names of what lies in front of it, and isn't part of it
 
 
 def alike(kind: Kind, one: Shot, other: Shot, most: float = ALIKE) -> bool:
@@ -93,6 +94,19 @@ async def take(
     return shots
 
 
+async def scroll_through(page: Page, top: int, bottom: int) -> None:
+    """For what is only loaded when it comes into view."""
+    start, y = time.monotonic(), top
+    while y < min(bottom, await page_height(page)) and time.monotonic() - start < LONGEST_SCROLLING:
+        await page.evaluate("y => scrollTo({ top: y, behavior: 'instant' })", y)
+        await page.wait_for_timeout(100)
+        y += HEIGHT
+
+
+async def page_height(page: Page) -> int:
+    return await page.evaluate("Math.max(document.documentElement.scrollHeight, innerHeight)")
+
+
 async def _look(page: Page, target: "Target", is_first: bool) -> Shot | None:
     what = {
         "selector": target.selector,
@@ -105,7 +119,10 @@ async def _look(page: Page, target: "Target", is_first: bool) -> Shot | None:
     if is_first:
         if (place := await call(page, "placeOf", what)) is None:
             return None
-        if place[1] + place[3] > page.viewport_size["height"]:
+        if target.box:
+            # What's above it has to be complete, or it would be about something else than the user has seen.
+            await scroll_through(page, 0, place[1] + place[3])
+        elif place[1] + place[3] > page.viewport_size["height"]:
             # Many images are only loaded when they come into view.
             await page.evaluate("y => scrollTo({ top: y, behavior: 'instant' })", place[1] - 100)
             await page.wait_for_timeout(200)
@@ -115,7 +132,8 @@ async def _look(page: Page, target: "Target", is_first: bool) -> Shot | None:
         if found is None or (clip := _clip(found["place"])) is None:
             return None
         size, state, waited = (clip["width"], clip["height"]), found["state"], time.monotonic() - start
-        if state == "ready" or (state == "waiting a little" and waited > A_LITTLE):
+        patience = {"ready": 0, "waiting a little": A_LITTLE, "waiting for others": LOADED_WITHIN}
+        if waited >= patience.get(state, float("inf")):
             break
         # One that has failed can be tried again by the page itself.
         if waited > (A_LITTLE if state == "failed" else LOADED_WITHIN):
@@ -125,7 +143,7 @@ async def _look(page: Page, target: "Target", is_first: bool) -> Shot | None:
         if target.shot == "image":
             alone = await _alone(page, what)
             return Shot(*alone) if alone else Shot(None, size, "not_loaded")
-        return Shot(await _photograph(page, clip), size, covered=found["covered"])
+        return Shot(await _photograph(page, clip), size, covered=tuple(found["covered"]))
     except Unusable:
         return Shot(None, size, "not_loaded")
 
@@ -143,7 +161,13 @@ async def _alone(page: Page, what: dict) -> tuple[bytes, tuple[int, int]] | None
                     break
                 await page.wait_for_timeout(50)
             clip = None if isinstance(state, str) else _clip((0, 0, *state))
-        return clip and (await _photograph(page, clip), (clip["width"], clip["height"]))
+        if clip is None:
+            return None
+        image = await _photograph(page, clip)
+        if await asyncio.to_thread(is_blank, image):
+            await call(page, "darken")  # something white can only be seen on something dark
+            image = await _photograph(page, clip)
+        return image, (clip["width"], clip["height"])
     finally:
         await call(page, "endAlone")
 

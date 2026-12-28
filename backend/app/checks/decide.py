@@ -48,7 +48,7 @@ class AreaBefore:
 
     def looks_same(self, shot: Shot) -> bool:
         """Whether there's nothing new about it, so that one look is enough."""
-        if self.picture is None or shot.image is None or shot.covered != self.known["covered"]:
+        if self.picture is None or shot.image is None or list(shot.covered) != self.known["covered"]:
             return False
         verdict = look(self.rule, self.name, self.picture, self.known, shot, browser=self.known["browser"])
         return not verdict.outcome and not verdict.keep_shot

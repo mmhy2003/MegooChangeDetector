@@ -38,7 +38,7 @@ async def fill(db, many: int) -> None:
     start = await store.save(db, b"start " * 1000, (300, 200), {}, NOW)
     date = m.Area(position=0, name="Date", selector="#d", may_disappear=False, text="14 January")
     box = m.Area(position=1, name="Box", box=[0, 0, 300, 200], may_disappear=False, rule="looks", wanted="little")
-    box.text, box.known, box.picture_id = "", {"browser": "1", "covered": False}, start.id
+    box.text, box.known, box.picture_id = "", {"browser": "1", "covered": []}, start.id
     watch.areas = [date, box]
     db.add(watch)
     await db.flush()

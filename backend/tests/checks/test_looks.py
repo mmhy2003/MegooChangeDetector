@@ -145,28 +145,37 @@ def test_a_new_browser_draws_a_little_differently():
 def test_something_in_the_way():
     part = Part()
     part.check(0)
-    assert part.check(looks(80, covered=True)) == "part_covered"
+    assert part.check(looks(80, covered=("popup",))) == "part_covered"
     assert part.loads == 2
-    assert part.check(looks(80, covered=True), looks(0)) is None  # only the first time
+    assert part.check(looks(80, covered=("popup",)), looks(0)) is None  # only the first time
     assert part.check(0) is None
 
 
 def test_something_that_was_in_the_way_when_it_was_chosen():
     part = Part()
-    assert part.check(looks(80, covered=True)) is None
-    assert part.check(looks(81, covered=True)) is None
+    assert part.check(looks(80, covered=("popup",))) is None
+    assert part.check(looks(81, covered=("popup",))) is None
     assert part.loads == 1
     assert part.check(0) is None  # that's how it looks without it
     assert part.picture == surface(0)
-    assert part.check(looks(80, covered=True)) == "part_covered"
+    assert part.check(looks(80, covered=("popup",))) == "part_covered"
+
+
+def test_a_popup_over_a_part_that_something_else_covers_anyway():
+    """Such as a header that stays in its place."""
+    part, header = Part(), ("header",)
+    part.check(looks(0, covered=header))
+    assert part.check(looks(0, covered=header)) is None
+    assert part.check(looks(80, covered=("div.popup", "header"))) == "part_covered"
+    assert part.check(looks(50, covered=header)) == "Banner looks different (50%)"
 
 
 def test_a_popup_that_comes_only_sometimes_while_choosing():
     part = Part()
-    assert part.check(looks(80, covered=True), 0) is None
+    assert part.check(looks(80, covered=("popup",)), 0) is None
     assert part.picture == surface(0)
     part = Part()
-    assert part.check(0, looks(80, covered=True)) == "part_covered"
+    assert part.check(0, looks(80, covered=("popup",))) == "part_covered"
 
 
 @pytest.mark.parametrize("code", ["looks", "replaced"])
@@ -215,7 +224,7 @@ def test_only_what_is_the_same_is_not_looked_at_again():
     assert not part.before.looks_same(shot)
     part.check(0)
     assert part.before.looks_same(shot) and part.before.looks_same(looks(4).shot)
-    for other in (looks(6), looks(0, covered=True), looks(None, trouble="moves")):
+    for other in (looks(6), looks(0, covered=("popup",)), looks(None, trouble="moves")):
         assert not part.before.looks_same(other.shot)
 
 
@@ -227,7 +236,7 @@ def test_several_parts_and_which_problem_is_shown():
     trouble = [
         looks(None, trouble="moves"),
         Reading("", (0, 0, *SIZE), shot=Shot(None, SIZE, "not_loaded")),
-        looks(50, covered=True),
+        looks(50, covered=("popup",)),
         MISSING,
     ]
     readings = [Reading("9", (0, 0, 1, 1)), *trouble]
