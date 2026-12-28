@@ -125,6 +125,9 @@
   }
 
   /* An icon of the menu that was just clicked. Its parts are those of Lucide's icons in navigation.ts. */
+  [data-moves] {
+    overflow: visible; /* the opened lock reaches out of its square */
+  }
   [data-moves] * {
     transform-box: view-box;
     transform-origin: 12px 12px;

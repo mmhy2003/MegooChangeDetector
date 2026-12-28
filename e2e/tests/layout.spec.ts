@@ -65,6 +65,8 @@ test("the full menu collapses, and stays that way", async ({ page, viewport }) =
     await expect(page.getByRole("button", { name: /(Collapse|Expand) menu/ })).toHaveCount(0);
     return;
   }
+  const room = await menu.getByText("Change Detector").evaluate((e) => e.clientWidth - e.scrollWidth);
+  expect(room, "room for the name").toBeGreaterThanOrEqual(0);
   await page.getByRole("button", { name: "Collapse menu" }).press("Enter");
   await expect.poll(width).toBe(80);
   await expect(page.getByRole("button", { name: "Expand menu" })).toBeFocused();

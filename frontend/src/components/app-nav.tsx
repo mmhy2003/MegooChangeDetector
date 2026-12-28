@@ -35,9 +35,9 @@ export function AppNav({ narrow = false }: { narrow?: boolean }) {
       data-menu={collapsed ? "narrow" : "full"}
       className="@container fixed inset-x-0 bottom-0 z-10 border-t bg-card pb-[env(safe-area-inset-bottom)] sm:sticky sm:top-0 sm:flex sm:h-dvh sm:flex-col sm:w-20 sm:shrink-0 sm:overflow-y-auto sm:border-t-0 sm:border-r sm:pb-0 sm:transition-[width] sm:duration-200 full:w-60"
     >
-      <div className="hidden flex-col items-center gap-2.5 py-4 sm:flex sm:[@media(max-height:21rem)]:hidden full:flex-row full:py-2.5 full:pr-2 full:pl-4">
+      <div className="hidden flex-col items-center gap-2.5 py-4 sm:flex sm:[@media(max-height:21rem)]:hidden full:flex-row full:gap-2 full:py-2.5 full:pr-1 full:pl-4">
         <Logo />
-        <span className="hidden min-w-0 flex-1 font-bold whitespace-nowrap full:inline">Change Detector</span>
+        <span className="hidden min-w-0 flex-1 text-sm font-bold whitespace-nowrap full:block">Change Detector</span>
         <Button
           variant="ghost"
           size="icon"
