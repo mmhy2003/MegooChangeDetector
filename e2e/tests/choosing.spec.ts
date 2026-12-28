@@ -100,7 +100,7 @@ test("each part offers what fits", async ({ page }) => {
   expect(await choices(page)).toEqual(["the number changes", "it falls below", "it rises above", "it disappears or comes back"]);
   await tapOn(page, "A red shoe");
   await expect(chooser(page).getByText("Selected: A red shoe")).toBeVisible();
-  expect(await choices(page)).toEqual(["it disappears or comes back"]);
+  expect(await choices(page)).toEqual(["it's a different picture", "it looks different", "it disappears or comes back"]);
   await tapOn(page, "Red");
   await chooser(page).getByRole("button", { name: "Larger" }).click();
   await expect(chooser(page).getByText("Selected: Red Green")).toBeVisible();

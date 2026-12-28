@@ -27,10 +27,11 @@ test("each kind of part offers its choices, in order", () => {
   const list = ["something new is added", "anything in it changes", "a word appears in it", "a picture appears in it"];
   expect(offered(element("a b", { kind: "list" }))).toEqual(list);
   expect(offered(null)).toEqual(list);
-  expect(offered(element("", { kind: "picture" }))).toEqual(["it disappears or comes back"]);
+  expect(offered(element("", { kind: "picture" }))).toEqual(["it's a different picture", "it looks different", "it disappears or comes back"]);
   expect(offered(element("", { kind: "empty" }))).toEqual(["something appears in it"]);
-  expect(offered(element("", { kind: "frame" }))).toEqual(["it disappears or comes back"]);
-  expect(choicesFor(null)).toHaveLength(10);
+  expect(offered(element("", { kind: "frame" }))).toEqual(["it disappears or comes back", "it looks different"]);
+  expect(choicesFor("box")).toEqual(["looks"]);
+  expect(choicesFor(null)).toHaveLength(12);
 });
 
 test("a number among words can also be watched for words", () => {
@@ -44,6 +45,8 @@ test("sentences", () => {
   expect(sentence(rule("below", "45.5"))).toBe("it falls below 45.5");
   expect(sentence(rule("gone"))).toBe("it disappears or comes back");
   expect(sentence(rule("changes"), "page")).toBe("anything in it changes");
+  expect(sentence(rule("replaced"))).toBe("it's a different picture");
+  expect(["little", "clearly", "very"].map((level) => sentence(rule("looks", level)))).toEqual(["it looks a little different", "it looks clearly different", "it looks very different"]);
 });
 
 test.each([
@@ -82,5 +85,7 @@ test("what's missing, and what's the same", () => {
 test("what was typed stays if it fits the new choice", () => {
   expect(withRule(rule("below", "45", "."), "above")).toEqual(rule("above", "45", "."));
   expect(withRule(rule("below", "45", "."), "contains")).toEqual(rule("contains", null, "."));
-  expect([needsBrowser(rule("gone")), needsBrowser(rule("below", "4"))]).toEqual([true, false]);
+  expect(withRule(rule("contains", "very"), "looks")).toEqual(rule("looks", "clearly"));
+  expect(withRule(rule("looks", "very"), "replaced")).toEqual(rule("replaced"));
+  expect([needsBrowser(rule("gone")), needsBrowser(rule("looks")), needsBrowser(rule("replaced")), needsBrowser(rule("below", "4"))]).toEqual([true, true, true, false]);
 });

@@ -134,9 +134,10 @@ function useLivePage(preview: Preview | undefined, setPreview: (preview: Preview
   }, [id, setPreview]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const stop = listenForNews((news) => (news.id === id || news.kind === "everything") && void refresh());
-    const timer = setInterval(refresh, busy ? ASK_EVERY : ASK_OPEN_EVERY);
+    if (!id) return;
+    // Also while it isn't open: what moves by itself is only known a few seconds later.
+    const stop = listenForNews((news) => (news.id === id || (isOpen && news.kind === "everything")) && void refresh());
+    const timer = isOpen ? setInterval(refresh, busy ? ASK_EVERY : ASK_OPEN_EVERY) : undefined;
     return () => {
       stop();
       clearInterval(timer);

@@ -4,8 +4,8 @@ import { FormError } from "@/components/form";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SELECT } from "@/components/ui/select";
-import { needs, withRule, wordsFor, type Kind } from "@/lib/rules";
-import type { Rule, RuleCode } from "@/lib/types";
+import { LEVELS, needs, withRule, wordsFor, type Kind } from "@/lib/rules";
+import type { Level, Rule, RuleCode } from "@/lib/types";
 
 type Props = {
   choices: RuleCode[];
@@ -32,13 +32,42 @@ export function RuleRadios({ choices, kind, value, onChange, problem, wantedRef,
             />
             {wordsFor(code, kind)}
           </label>
-          {value.rule === code && needs(code) && (
+          {value.rule === code && needs(code) === "level" && (
+            <div className="pb-2 pl-7.5">
+              <LevelRadios value={value} onChange={onChange} />
+            </div>
+          )}
+          {value.rule === code && needs(code) && needs(code) !== "level" && (
             <div className="grid gap-1.5 pb-2 pl-7.5">
               <Wanted value={value} onChange={onChange} problem={problem} ref={wantedRef} onKeyDown={(event) => event.key === "Enter" && onEnter()} />
             </div>
           )}
         </div>
       ))}
+    </fieldset>
+  );
+}
+
+/** How different it has to look. */
+export function LevelRadios({ value, onChange }: { value: Rule; onChange: Props["onChange"] }) {
+  const name = `level${useId()}`;
+  return (
+    <fieldset className="grid min-w-0">
+      <legend className="mb-1 text-sm font-medium">How much has to change?</legend>
+      <div className="flex flex-wrap gap-x-4">
+        {(Object.keys(LEVELS) as Level[]).map((level) => (
+          <label key={level} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="radio"
+              name={name}
+              checked={value.wanted === level}
+              onChange={() => onChange({ ...value, wanted: level })}
+              className="size-5 shrink-0 accent-primary outline-offset-2 focus-visible:outline-2"
+            />
+            {LEVELS[level]}
+          </label>
+        ))}
+      </div>
     </fieldset>
   );
 }
@@ -58,7 +87,19 @@ export function RuleSelect({ choices, kind, value, onChange, form }: Props & { f
           ))}
         </select>
       </div>
-      {needs(value.rule) && (
+      {needs(value.rule) === "level" && (
+        <div className="grid gap-1.5">
+          <Label htmlFor={`${id}-level`}>How much has to change?</Label>
+          <select id={`${id}-level`} form={form} className={SELECT} value={value.wanted ?? ""} onChange={(event) => onChange({ ...value, wanted: event.target.value })}>
+            {Object.entries(LEVELS).map(([level, words]) => (
+              <option key={level} value={level}>
+                {words}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {needs(value.rule) && needs(value.rule) !== "level" && (
         <div className="grid gap-1.5">
           <Wanted value={value} onChange={onChange} form={form} required />
         </div>

@@ -1,7 +1,9 @@
 import { Minus, Plus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 
+import { DrawnBox, useDragging } from "@/components/chooser/box";
 import { Button } from "@/components/ui/button";
+import { drawn, startingBox } from "@/lib/box";
 import { smallestAt } from "@/lib/picking";
 import type { Box, Preview } from "@/lib/types";
 
@@ -15,11 +17,17 @@ type Props = {
   onTap: (index: number | null, x: number, y: number) => void;
   tapping?: { x: number; y: number }; // something is being done there
   isTool?: boolean; // taps are for the page itself, and nothing is selected
+  isDrawing?: boolean; // a box. The first one appears by itself
+  box?: Box | null;
+  onBox?: (box: Box) => void;
 };
 
+const nobody = () => {};
+
 /** A picture of the page to tap on. It fills its place, and can be zoomed. */
-export function PagePicture({ preview, picked, watched, likely, onTap, tapping, isTool = false }: Props) {
+export function PagePicture({ preview, picked, watched, likely, onTap, tapping, isTool = false, isDrawing = false, box = null, onBox = nobody }: Props) {
   const frame = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
   const [frameWidth, setFrameWidth] = useState(0);
   const [zoom, setZoom] = useState<number | null>(null); // null: as wide as the frame
   const [hovered, setHovered] = useState<number | null>(null); // by a mouse
@@ -54,6 +62,24 @@ export function PagePicture({ preview, picked, watched, likely, onTap, tapping, 
     if (x < box.scrollLeft || x + width > box.scrollLeft + box.clientWidth) box.scrollLeft = x - 20;
   }, [picked, scale]);
 
+  const dragging = useDragging(frame, surface, scale, onBox);
+  const needsBox = isDrawing && box === null && frameWidth > 0;
+  useEffect(() => {
+    if (!needsBox) return;
+    const { scrollLeft, scrollTop, clientWidth, clientHeight } = frame.current!;
+    const seen = [scrollLeft, scrollTop, clientWidth, clientHeight].map((n) => n / scale) as Box;
+    seen[3] = Math.min(seen[3], preview.height - seen[1]);
+    onBox(startingBox(seen, preview));
+  }, [needsBox, scale, preview, onBox]);
+  // With the keys or the fields, it can be moved out of sight.
+  useEffect(() => {
+    if (!box || !isDrawing) return;
+    const { scrollLeft, scrollTop, clientWidth, clientHeight } = frame.current!;
+    const [x, y, width, height] = box.map((n) => n * scale);
+    if (y > scrollTop + clientHeight || y + height < scrollTop) frame.current!.scrollTop = y - clientHeight / 3;
+    if (x > scrollLeft + clientWidth || x + width < scrollLeft) frame.current!.scrollLeft = x - 20;
+  }, [box, isDrawing, scale]);
+
   function place(event: MouseEvent<HTMLElement>): [number, number] {
     const box = event.currentTarget.getBoundingClientRect();
     return [Math.max(0, (event.clientX - box.left) / scale), Math.max(0, (event.clientY - box.top) / scale)];
@@ -76,10 +102,18 @@ export function PagePicture({ preview, picked, watched, likely, onTap, tapping, 
         className="h-full overflow-auto bg-white outline-offset-[-3px] outline-[#0B4550] focus-visible:outline-3"
       >
         <div
+          ref={surface}
           className={isTool ? "relative cursor-pointer" : "relative cursor-crosshair"}
           style={{ width: preview.width * scale, height: preview.height * scale }}
-          onClick={(event) => onTap(under(event), ...place(event))}
-          onPointerMove={(event) => event.pointerType === "mouse" && !isTool && setHovered(under(event))}
+          onClick={(event) => !isDrawing && onTap(under(event), ...place(event))}
+          // With a finger, that's how the page is scrolled.
+          onPointerDown={(event) => isDrawing && event.pointerType === "mouse" && dragging.start(event, (at, from) => drawn(from, at, preview))}
+          onPointerUp={dragging.end}
+          onPointerCancel={dragging.end}
+          onPointerMove={(event) => {
+            dragging.move(event);
+            if (event.pointerType === "mouse" && !isTool && !isDrawing) setHovered(under(event));
+          }}
           onPointerLeave={() => setHovered(null)}
           // So that tests know where to tap.
           data-elements={"megooTesting" in window ? JSON.stringify(preview.elements.map(({ text, label, box }) => ({ text, label, box }))) : undefined}
@@ -89,7 +123,7 @@ export function PagePicture({ preview, picked, watched, likely, onTap, tapping, 
           {likely.map((box, i) => (
             <div key={i} className="pointer-events-none absolute rounded-sm shadow-[0_0_0_1px_#ffffffb3] outline-1 outline-dashed outline-[#0B4550]" style={outline(box)} />
           ))}
-          {hovered !== null && preview.elements[hovered] && (
+          {hovered !== null && !isDrawing && preview.elements[hovered] && (
             <div className="pointer-events-none absolute rounded-sm shadow-[0_0_0_2px_#fff] outline-2 outline-dashed outline-[#0B4550]" style={outline(preview.elements[hovered].box)} />
           )}
           {watched.map((box, i) => (
@@ -107,6 +141,7 @@ export function PagePicture({ preview, picked, watched, likely, onTap, tapping, 
               style={outline(picked)}
             />
           )}
+          {isDrawing && box && <DrawnBox box={box} page={preview} scale={scale} dragging={dragging} onBox={onBox} />}
         </div>
       </div>
       <div className="absolute right-3 bottom-3 flex gap-1 rounded-lg border bg-card p-1 shadow-md">

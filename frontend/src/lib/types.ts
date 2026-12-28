@@ -2,12 +2,15 @@
 
 export type Problem = { code: string; title: string; advice: string; since: string | null; failures: number };
 
-export type RuleCode = "changes" | "contains" | "lacks" | "below" | "above" | "gone" | "added" | "word" | "picture" | "appears";
+export type RuleCode = "changes" | "contains" | "lacks" | "below" | "above" | "gone" | "added" | "word" | "picture" | "appears" | "replaced" | "looks";
 
 /** The sign that a page writes before decimals. */
 export type Point = "." | ",";
 
-/** When to tell about a part. `wanted` is the word, or the number as "45.5". */
+/** How different a part has to look. */
+export type Level = "little" | "clearly" | "very";
+
+/** When to tell about a part. `wanted` is the word, the number as "45.5", or a Level. */
 export type Rule = { rule: RuleCode; wanted: string | null; point: Point | null };
 
 /** What the user did to get a page ready. It's done again before every check. Kept as the API gave it. */
@@ -24,7 +27,9 @@ export type Area = Rule & {
   name: string;
   selector: string | null;
   exact: boolean; // picked, so it has to match one element
+  box: Box | null; // drawn on the page. Then there's no selector
   may_disappear: boolean;
+  picture_id: string | null; // what it's compared with, if it's about how it looks
   text: string | null;
   now: string | null; // its state in words, such as "Not there"
 };
@@ -95,6 +100,7 @@ export type Preview = {
   step_problem: string | null; // what couldn't be tapped
   covered: boolean; // something lies in front of a large part of it
   tappable: { words: string; x: number; y: number; front: boolean }[];
+  moving: Box[]; // where something moves by itself. Known a few seconds later
   live: "opening" | "open" | null; // the page stays open while the user gets it ready
   busy: boolean; // with the last action
   number: number; // of that action
@@ -129,12 +135,24 @@ export type Part = { kind: "same" | "removed" | "added" | "skipped"; text: strin
 
 export type ChangePicture = { id: string; width: number; height: number; boxes: Record<string, Box> };
 
+/** What has happened to one part. Either its text, or how it looks. */
+export type ChangedPart = {
+  area_id: string | null;
+  name: string;
+  only_new: boolean;
+  parts: Part[];
+  is_picture: boolean;
+  before_picture: ChangePicture | null; // null: it isn't kept any more
+  after_picture: ChangePicture | null;
+  places: Box[]; // where these two differ
+};
+
 export type Change = ChangeListed & {
   wish: string;
   feedback: "not_useful" | "should_have_told" | null;
   can_correct: boolean;
   url: string;
-  texts: { area_id: string | null; name: string; only_new: boolean; parts: Part[] }[];
+  texts: ChangedPart[];
   before_picture: ChangePicture | null;
   after_picture: ChangePicture | null;
 };

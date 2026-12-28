@@ -7,14 +7,15 @@ import { describe, Panel, type Selected } from "@/components/chooser/panel";
 import { ReadyPanel } from "@/components/chooser/ready-panel";
 import type { LivePage } from "@/components/chooser/use-preview";
 import { Button } from "@/components/ui/button";
+import { overlaps, TALLEST } from "@/lib/box";
 import { larger, likely, smaller, suggestName } from "@/lib/picking";
-import { choicesFor, EVERY_CHANGE, isSame, kindOf, pointOf, type Kind } from "@/lib/rules";
-import type { PageElement, Preview, Rule } from "@/lib/types";
+import { choicesFor, EVERY_CHANGE, isSame, kindOf, pointOf, withRule, type Kind } from "@/lib/rules";
+import type { Box, PageElement, Preview, Rule } from "@/lib/types";
 
 /** What was chosen, as the form keeps it. */
-export type Chosen = Rule & { selector: string | null; text: string; name: string | null; kind: Kind | null };
+export type Chosen = Rule & { selector: string | null; box: Box | null; text: string; name: string | null; kind: Kind | null };
 /** What is being watched already. */
-export type Watched = Rule & { key: string; name: string; selector: string | null; kind: Kind | null };
+export type Watched = Rule & { key: string; name: string; selector: string | null; box: Box | null; kind: Kind | null };
 
 type Props = {
   preview: Preview;
@@ -25,10 +26,14 @@ type Props = {
   again?: Watched; // couldn't be found, and is picked again
   message?: string; // from AI, why the user has to choose
   onAdd: (chosen: Chosen) => void;
-  onChange: (key: string, rule: Rule) => void;
+  onChange: (key: string, changed: Rule & { box?: Box }) => void;
   onRemove: (key: string) => void;
   onClose: () => void;
 };
+
+const TOO_TALL = "This is too tall to compare as a picture. Draw a box instead.";
+const MOVES = "This moves by itself, so it can't be compared. Hide the moving part under “Get it ready”, or choose something else.";
+const A_BOX = withRule(EVERY_CHANGE, "looks");
 
 /** Fills the window with the page, to get it ready and to tap on what to watch. */
 export function Chooser({ preview, live, signedIn, getReady, watched, again, message, onAdd, onChange, onRemove, onClose }: Props) {
@@ -41,7 +46,9 @@ export function Chooser({ preview, live, signedIn, getReady, watched, again, mes
   const close = () => dialog.current?.close();
   const [isReadying, setIsReadying] = useState(getReady || preview.covered || preview.step_problem !== null);
   const selection = useSelection(elements);
-  const [rule, setRule] = useState<Rule>(EVERY_CHANGE);
+  const [rule, setRule] = useState<Rule>(again?.box ? A_BOX : EVERY_CHANGE);
+  const [isDrawing, setIsDrawing] = useState(Boolean(again?.box));
+  const [box, setBox] = useState<Box | null>(null);
   const [changing, setChanging] = useState<Watched>(); // one that's being watched already
   const [folded, setFolded] = useState(false); // on narrow screens, to see more of the page
   const [done, setDone] = useState<string>(); // what has just happened to the list
@@ -87,6 +94,7 @@ export function Chooser({ preview, live, signedIn, getReady, watched, again, mes
   function choose(index: number | "page" | null, from?: number) {
     selection.set(index, from);
     setChanging(undefined);
+    setIsDrawing(false);
     setFolded(false);
     setDone(undefined);
     if (index === null) return;
@@ -95,31 +103,48 @@ export function Chooser({ preview, live, signedIn, getReady, watched, again, mes
     setRule({ rule: usual, wanted: null, point: element && pointOf(element) });
   }
 
+  function draw(from: Box | null = null) {
+    choose(null);
+    setIsDrawing(true);
+    setBox(from);
+    setRule(A_BOX);
+    setFolded(true); // on a narrow screen, so that there's room for it
+  }
+
   const { index, isPage } = selection;
   const element = index === null ? null : elements[index];
-  const isPicked = element !== null || isPage;
+  const isBox = isDrawing && box !== null;
+  const isPicked = element !== null || isPage || isBox;
 
   let selected: Selected | null = null;
-  if (isPicked) {
+  if (isBox) {
+    selected = { kind: "box", element: null, choices: choicesFor("box"), box };
+  } else if (isPicked) {
     const kind = kindOf(element);
-    selected = { kind, element, choices: choicesFor(kind, element?.text) };
+    const isTooTall = element !== null && element.box[3] > TALLEST && choicesFor(kind).includes("looks");
+    selected = { kind, element, choices: choicesFor(kind, element?.text).filter((code) => code !== "looks" || !isTooTall), hint: isTooTall ? TOO_TALL : undefined };
   } else if (changing) {
     selected = { kind: changing.kind, element: null, choices: choicesFor(changing.kind) };
   }
   // A choice made elsewhere may not be one of the usual ones for what's selected.
   if (selected && !selected.choices.includes(rule.rule)) selected.choices = [...selected.choices, rule.rule];
+  const place = isBox ? box : element?.box;
+  if (selected && place && rule.rule === "looks" && preview.moving.some((moving) => overlaps(moving, place))) selected.hint = MOVES;
 
   const selector = element?.selector ?? null;
-  const isDouble = isPicked && watched.some((other) => other.key !== changing?.key && other.selector === selector && isSame(other, rule));
+  const isDouble = isPicked && watched.some((other) => other.key !== changing?.key && other.selector === selector && String(other.box) === String(isBox ? box : null) && isSame(other, rule));
 
   function save() {
     let what = "Added.";
     if (changing) {
-      onChange(changing.key, rule);
+      onChange(changing.key, isBox ? { ...rule, box } : rule);
       what = `Changed “${changing.name}”.`;
+    } else if (isBox) {
+      onAdd({ selector: null, box, text: "", name: "Box", kind: "box", ...rule });
+      what = "Added the box.";
     } else if (isPicked) {
       const name = (index === null ? "Whole page" : suggestName(elements, index)) ?? (element?.label.slice(0, 40) || null);
-      onAdd({ selector, text: element?.text ?? "", name, kind: kindOf(element), ...rule });
+      onAdd({ selector, box: null, text: element?.text ?? "", name, kind: kindOf(element), ...rule });
       if (name) what = `Added “${name}”.`;
     }
     choose(null);
@@ -128,6 +153,12 @@ export function Chooser({ preview, live, signedIn, getReady, watched, again, mes
   }
 
   function change(area: Watched) {
+    if (area.box) {
+      draw(area.box);
+      setChanging(area);
+      setRule({ rule: area.rule, wanted: area.wanted, point: area.point });
+      return;
+    }
     const place = area.selector === null ? "page" : elements.findIndex((e) => e.selector === area.selector);
     choose(place === -1 ? null : place);
     setChanging(area);
@@ -179,8 +210,11 @@ export function Chooser({ preview, live, signedIn, getReady, watched, again, mes
         <PagePicture
           preview={preview}
           picked={isReadying ? (hidden?.box ?? null) : (element?.box ?? null)}
-          watched={isReadying ? [] : elements.filter((e) => watched.some((area) => area.selector === e.selector)).map((e) => e.box)}
-          likely={isReadying ? [] : shown.map((i) => elements[i].box)}
+          watched={isReadying ? [] : [...elements.filter((e) => watched.some((area) => area.selector === e.selector)).map((e) => e.box), ...watched.flatMap((area) => (area.box && area.key !== changing?.key ? [area.box] : []))]}
+          isDrawing={!isReadying && isDrawing}
+          box={box}
+          onBox={setBox}
+          likely={isReadying || isDrawing ? [] : shown.map((i) => elements[i].box)}
           isTool={!isSelecting}
           tapping={isReadying && live.busy ? tapped : undefined}
           onTap={(index, x, y) => {
@@ -247,6 +281,9 @@ export function Chooser({ preview, live, signedIn, getReady, watched, again, mes
             folded={folded}
             onFold={setFolded}
             // What is being changed stays the same part.
+            onDraw={() => draw()}
+            onBox={setBox}
+            onStopDrawing={() => choose(null)}
             onSmaller={changing ? undefined : step(selection.inner, choose, selection.from)}
             onLarger={changing ? undefined : step(selection.outer, choose, selection.from)}
             onPick={choose}
