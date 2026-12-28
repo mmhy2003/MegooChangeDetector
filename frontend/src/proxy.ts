@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { NARROW_MENU, NARROW_MENU_SECONDS } from "@/lib/narrow-menu";
+
 const DEVELOPMENT = process.env.NODE_ENV === "development";
 
 /** Runs before every page. */
@@ -16,6 +18,10 @@ export function proxy(request: NextRequest) {
 
   const response = NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", policy);
+  // Only with whole pages. A refresh could answer after the user has expanded the menu, and collapse it again.
+  if (request.cookies.has(NARROW_MENU) && request.headers.get("accept")?.includes("text/html")) {
+    response.cookies.set(NARROW_MENU, "1", { path: "/", maxAge: NARROW_MENU_SECONDS, sameSite: "lax" });
+  }
   return response;
 }
 

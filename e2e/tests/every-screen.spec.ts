@@ -132,4 +132,13 @@ test("with reduced motion, nothing moves", async ({ page }) => {
     const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && Number(a.effect!.getComputedTiming().duration) > 1).length);
     expect(moving, path).toBe(0);
   }
+  await page.goto("/");
+  await page.evaluate(() => {
+    const times: number[] = ((window as unknown as { times: number[] }).times = []);
+    document.addEventListener("animationstart", ({ target }) => times.push(parseFloat(getComputedStyle(target as Element).animationDuration)));
+  });
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Watches" }).click();
+  const times = () => page.evaluate(() => (window as unknown as { times: number[] }).times);
+  await expect.poll(async () => (await times()).length).toBe(2);
+  expect(Math.max(...(await times())), "seconds").toBeLessThan(0.001);
 });

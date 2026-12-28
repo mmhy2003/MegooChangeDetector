@@ -105,8 +105,8 @@ The settings are in `.env`. Run `make up` again after changing them.
 
 | | At home | On a server with a domain |
 |---|---|---|
-| `SITE_ADDRESS` | `:80` | `megoo.example.com` |
-| Address | `http://` and your computer's network address | `https://megoo.example.com` |
+| `SITE_ADDRESS` | `:80` | `changes.example.com` |
+| Address | `http://` and your computer's network address | `https://changes.example.com` |
 | Before you start | Nothing | Point the domain at the server, and open ports 80 and 443 |
 
 - **Port 80 is taken:** set `HTTP_PORT`, for example to `8088`.

@@ -133,7 +133,7 @@
     transform-origin: 12px 12px;
   }
   [data-moves="draw"] path {
-    stroke-dasharray: 50; /* the line is 48.5 long */
+    stroke-dasharray: 50; /* the line is 49.2 long */
     animation: draw 0.6s ease-out;
   }
   [data-moves="blink"] * {

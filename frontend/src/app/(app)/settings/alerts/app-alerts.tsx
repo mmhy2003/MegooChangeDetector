@@ -24,7 +24,7 @@ const WHY_NOT: Record<Exclude<PushSupport, "ready">, ReactNode> = {
       <ol className="mt-2 list-decimal space-y-1 pl-5">
         <li>Tap Share.</li>
         <li>Tap “Add to Home Screen”.</li>
-        <li>Open Change Detector from there, and come back to Alerts in Settings.</li>
+        <li>Open it from there, where it&apos;s called Detector, and come back to Alerts in Settings.</li>
       </ol>
     </>
   ),

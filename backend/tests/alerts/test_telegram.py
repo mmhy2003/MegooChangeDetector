@@ -535,6 +535,20 @@ async def test_a_bot_that_is_used_elsewhere(link, service, sessions, app_client)
     assert await until(shown) == problem
 
 
+async def test_a_problem_from_before_the_app_was_renamed_goes_away(link, sessions, db, clock):
+    await link()
+    await set_problem(
+        db, "telegram", "This bot is used by another program. Make a new one for Megoo.", clock()
+    )
+    await db.commit()
+
+    async def gone():
+        async with sessions() as db:
+            return await db.scalar(select(ChannelProblem.problem)) is None
+
+    assert await until(gone)
+
+
 async def test_the_token_stays_private(app_client, link, service, channel, alert, caplog, db):
     caplog.set_level(logging.DEBUG)
     await link()

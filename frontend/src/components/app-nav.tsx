@@ -8,7 +8,7 @@ import { useState } from "react";
 import { Logo } from "@/components/logo";
 import { ThemeChoice } from "@/components/theme-choice";
 import { Button } from "@/components/ui/button";
-import { NARROW_MENU } from "@/lib/narrow-menu";
+import { NARROW_MENU, NARROW_MENU_SECONDS } from "@/lib/narrow-menu";
 import { isCurrent, NAVIGATION } from "@/lib/navigation";
 
 /**
@@ -16,7 +16,7 @@ import { isCurrent, NAVIGATION } from "@/lib/navigation";
  * Only the styling changes, so folding the phone never rebuilds the page and loses typed text.
  *
  * With very large text on a narrow phone, four tabs don't fit next to each other. Then it's two rows of words.
- * In a low window, such as that of a folded phone held sideways, the logo makes room for the last entry.
+ * In a low window, such as that of a folded phone held sideways, the logo makes room for the last entry. The button stays.
  */
 export function AppNav({ narrow = false }: { narrow?: boolean }) {
   const path = usePathname();
@@ -25,7 +25,7 @@ export function AppNav({ narrow = false }: { narrow?: boolean }) {
   const what = collapsed ? "Expand menu" : "Collapse menu";
 
   function toggle() {
-    document.cookie = `${NARROW_MENU}=1; path=/; max-age=${collapsed ? 0 : 60 * 60 * 24 * 365}; samesite=lax`;
+    document.cookie = `${NARROW_MENU}=1; path=/; max-age=${collapsed ? 0 : NARROW_MENU_SECONDS}; samesite=lax`;
     setCollapsed(!collapsed);
   }
 
@@ -33,10 +33,10 @@ export function AppNav({ narrow = false }: { narrow?: boolean }) {
     <nav
       aria-label="Main"
       data-menu={collapsed ? "narrow" : "full"}
-      className="@container fixed inset-x-0 bottom-0 z-10 border-t bg-card pb-[env(safe-area-inset-bottom)] sm:sticky sm:top-0 sm:flex sm:h-dvh sm:flex-col sm:w-20 sm:shrink-0 sm:overflow-y-auto sm:border-t-0 sm:border-r sm:pb-0 sm:transition-[width] sm:duration-200 full:w-60"
+      className="@container fixed inset-x-0 bottom-0 z-10 border-t bg-card pb-[env(safe-area-inset-bottom)] sm:sticky sm:top-0 sm:flex sm:h-dvh sm:flex-col sm:w-20 sm:shrink-0 sm:overflow-x-hidden sm:overflow-y-auto sm:border-t-0 sm:border-r sm:pb-0 sm:transition-[width] sm:duration-200 full:w-60"
     >
-      <div className="hidden flex-col items-center gap-2.5 py-4 sm:flex sm:[@media(max-height:21rem)]:hidden full:flex-row full:gap-2 full:py-2.5 full:pr-1 full:pl-4">
-        <Logo />
+      <div className="hidden flex-col items-center gap-2.5 py-4 sm:flex sm:max-lg:[@media(max-height:21rem)]:hidden full:flex-row full:gap-2 full:py-2.5 full:pr-1 full:pl-4">
+        <Logo className="lg:[@media(max-height:22rem)]:hidden full:[@media(max-height:22rem)]:block" />
         <span className="hidden min-w-0 flex-1 text-sm font-bold whitespace-nowrap full:block">Change Detector</span>
         <Button
           variant="ghost"
