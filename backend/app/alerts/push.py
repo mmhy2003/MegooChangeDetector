@@ -75,7 +75,7 @@ class Push:
             device = await db.get(PushDevice, id)
         if device is None:
             raise _gone()
-        test = Alert(id=uuid4(), title="Megoo", body="This is a test. Alerts arrive here.", path="/settings")
+        test = Alert(id=uuid4(), title="Megoo", body="This is a test. Alerts arrive here.", path="/settings/alerts")
         try:
             (answer,) = await self._send_to([device], test)
         except GaveUp as error:

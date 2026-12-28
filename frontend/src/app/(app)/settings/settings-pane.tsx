@@ -48,7 +48,7 @@ export function SettingsPane({ needs, children }: { needs: SectionName[]; childr
                     >
                       {label}
                     </span>{" "}
-                    <span className="block text-sm text-muted-foreground">{about}</span>
+                    <span className="block text-sm text-muted-foreground sm:text-xs">{about}</span>
                   </span>{" "}
                   {needs.includes(name) && (
                     <span className="size-2.5 shrink-0 rounded-full bg-attention">

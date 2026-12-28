@@ -168,7 +168,7 @@ test("a wish and a summary in Arabic", async ({ page }) => {
 });
 
 test("a hosted model explains first, a local one doesn't", async ({ page }) => {
-  await page.goto("/settings");
+  await page.goto("/settings/ai");
   const ai = page.getByRole("region", { name: "AI" });
   await ai.getByRole("button", { name: "Add a model" }).click();
   await ai.getByLabel("Model", { exact: true }).fill("gpt-of-the-day");
@@ -206,6 +206,21 @@ test("a refused key shows on the home screen, and changes still alert", async ({
   await everySize(page);
   await page.getByRole("link", { name: /Price: \$620/ }).click();
   await expect(page.getByText("AI couldn't look at this one, so you were told.")).toBeVisible();
+
+  await page.goto("/");
+  await page.getByRole("link", { name: "See the settings" }).click();
+  await expect(page).toHaveURL("/settings/ai");
+  await page.getByRole("link", { name: "Back" }).click();
+  const entry = page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: /^AI/ });
+  await expect(entry).toContainText("Needs you");
+  await everySize(page);
+  await ai.does(); // the key works again
+  await entry.click();
+  await page.getByRole("button", { name: "Try it" }).click();
+  await expect(page.getByRole("listitem", { name: "Pretender" })).toContainText("Works.", { timeout: 60_000 });
+  await page.getByRole("link", { name: "Back" }).click();
+  await expect(entry).toBeVisible();
+  await expect(entry).not.toContainText("Needs you");
 });
 
 test("find it again after the page has changed", async ({ page }) => {

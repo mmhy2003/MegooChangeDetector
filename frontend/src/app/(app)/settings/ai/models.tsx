@@ -46,7 +46,7 @@ function Model({ model }: { model: AiModel }) {
       ) : (
         <>
           <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
-            <h3 className="min-w-0 font-semibold wrap-anywhere">{model.name}</h3>
+            <h2 className="min-w-0 font-semibold wrap-anywhere">{model.name}</h2>
             {model.is_default && <span className="text-sm text-muted-foreground">Default</span>}
           </div>
           <p className="text-sm wrap-anywhere text-muted-foreground">

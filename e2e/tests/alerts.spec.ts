@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
 const alerts = (page: Page) => page.getByRole("region", { name: "Alerts" });
 
 async function turnOn(page: Page) {
-  await page.goto("/settings");
+  await page.goto("/settings/alerts");
   await alerts(page).getByRole("button", { name: "Turn on for this device" }).click();
   await expect(alerts(page).getByText("Chrome on Linux (this device)")).toBeVisible();
 }
@@ -36,7 +36,7 @@ test("turn on alerts, and a change arrives on the phone", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("Alerts are off.")).toBeVisible();
   await page.getByRole("link", { name: "Turn on" }).click();
-  await expect(page).toHaveURL(/\/settings#alerts$/);
+  await expect(page).toHaveURL("/settings/alerts");
   await alerts(page).getByRole("button", { name: "Turn on for this device" }).click();
   await expect(alerts(page).getByText("Chrome on Linux (this device)")).toBeVisible();
 
@@ -110,6 +110,7 @@ test("send a test, remove the device, sign out", async ({ page }) => {
 
   await alerts(page).getByRole("button", { name: "Turn on for this device" }).click();
   await expect(alerts(page).getByText("Chrome on Linux (this device)")).toBeVisible();
+  await page.goto("/settings/account");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/sign-in/);
   // Signing in again on this device brings its alerts back.
@@ -164,14 +165,14 @@ test("saying no to the browser's question is explained", async ({ page, context 
     Object.defineProperty(Notification, "permission", { get: () => answer });
     Notification.requestPermission = async () => (answer = "denied");
   });
-  await page.goto("/settings");
+  await page.goto("/settings/alerts");
   await alerts(page).getByRole("button", { name: "Turn on for this device" }).click();
   await expect(alerts(page).getByText("Notifications are blocked for this site. Allow them in your browser's settings.")).toBeVisible();
 });
 
 test("over plain http it explains why, and offers Telegram", async ({ page }) => {
   const errors = watchForErrors(page);
-  await page.goto("http://caddy/sign-in?next=%2Fsettings");
+  await page.goto("http://caddy/sign-in?next=%2Fsettings%2Falerts");
   await page.getByLabel("Password", { exact: true }).fill("correct horse battery");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(alerts(page).getByText("Alerts on this device need a secure address (https). Telegram works without one.")).toBeVisible();
@@ -184,7 +185,7 @@ test("an iPhone is told to install the app first", async ({ browser, page }) => 
   const { userAgent, viewport, isMobile, hasTouch } = devices["iPhone 15"];
   const iphone = await browser.newContext({ userAgent, viewport, isMobile, hasTouch, storageState: await page.context().storageState() });
   const app = await iphone.newPage();
-  await app.goto("http://localhost/settings");
+  await app.goto("http://localhost/settings/alerts");
   await expect(alerts(app).getByText("On an iPhone, first add Megoo to the Home Screen:")).toBeVisible();
   await expect(alerts(app).getByRole("listitem").filter({ hasText: "Add to Home Screen" })).toBeVisible();
   await checkScreen(app);
@@ -192,7 +193,7 @@ test("an iPhone is told to install the app first", async ({ browser, page }) => 
 });
 
 test("connect Telegram from start to end, and get a change there", async ({ page }) => {
-  await page.goto("/settings");
+  await page.goto("/settings/alerts");
   await expect(alerts(page).getByText("Telegram can read what the bot sends.")).toBeVisible();
   const token = alerts(page).getByLabel("Bot token");
   await token.fill("123456:not-a-token-that-anybody-has-ever-made");
@@ -236,6 +237,7 @@ test("a channel's problem and an undelivered change show up on the home screen",
   await expect(page.getByText("Not delivered")).toHaveCount(1);
   await checkScreen(page);
   await page.getByRole("link", { name: "See the settings" }).click();
+  await expect(page).toHaveURL("/settings/alerts");
   await expect(alerts(page).getByText(/The push service refuses alerts/)).toBeVisible();
   await phone.answers(201);
   await page.getByRole("button", { name: "Send test to Chrome on Linux" }).click();
@@ -261,7 +263,7 @@ test("one watch can be quiet, and so can a whole channel", async ({ page }) => {
   await site.shows(order("2 February"));
   await check(page, id);
 
-  await page.goto("/settings");
+  await page.goto("/settings/alerts");
   await alerts(page).getByRole("switch", { name: "Send app alerts" }).uncheck();
   await expect.poll(async () => (await (await page.request.get("/api/account")).json()).push_on).toBe(false);
   await change(page, { name: "Second" });
@@ -289,7 +291,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         for (const size of Object.values(SIZES)) {
           await test.step(`${state}, ${size.width} px`, async () => {
             await page.setViewportSize(size);
-            await page.goto("/settings");
+            await page.goto("/settings/alerts");
             await expect(alerts(page).getByText(shows).first()).toBeVisible();
             await checkScreen(page);
           });

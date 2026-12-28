@@ -300,7 +300,7 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
           models.length === 0 && (
             <p className="text-sm text-muted-foreground">
               Want to describe in words what matters? Add an AI model in{" "}
-              <Link href="/settings#ai" className="font-medium text-foreground underline underline-offset-4">
+              <Link href="/settings/ai" className="font-medium text-foreground underline underline-offset-4">
                 Settings
               </Link>
               .

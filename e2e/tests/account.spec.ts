@@ -48,7 +48,7 @@ test("the time zone comes from the browser", async ({ browser }) => {
   const context = await browser.newContext({ timezoneId: "Asia/Riyadh" });
   const page = await context.newPage();
   await createAccount(page);
-  await page.goto("/settings");
+  await page.goto("/settings/general");
   await expect(page.getByLabel("Time zone")).toHaveValue("Asia/Riyadh");
   await page.getByLabel("Time zone").selectOption("Europe/Paris");
   await expect(page.getByText("Saved")).toBeVisible();
@@ -59,7 +59,7 @@ test("the time zone comes from the browser", async ({ browser }) => {
 
 test("signing out and in again", async ({ page }) => {
   await createAccount(page);
-  await page.goto("/settings");
+  await page.goto("/settings/account");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL("/sign-in");
   await page.goto("/logins");
@@ -83,12 +83,12 @@ test("the password can be shown and hidden", async ({ page }) => {
 
 test("after the sign-in ends, the next action leads to sign-in and back", async ({ page }) => {
   await createAccount(page);
-  await page.goto("/settings");
+  await page.goto("/settings/general");
   await endSignIns();
   await page.getByLabel("Time zone").selectOption("Europe/Paris");
-  await expect(page).toHaveURL("/sign-in?next=%2Fsettings");
+  await expect(page).toHaveURL("/sign-in?next=%2Fsettings%2Fgeneral");
   await signIn(page);
-  await expect(page).toHaveURL("/settings");
+  await expect(page).toHaveURL("/settings/general");
 });
 
 for (const [place, address] of [["Changes", "/"], ["Watches", "/watches"], ["Logins", "/logins"], ["Settings", "/settings"]]) {
@@ -117,7 +117,7 @@ test("works over plain http from another device", async ({ page }) => {
   const problems: string[] = [];
   page.on("pageerror", (error) => problems.push(error.message));
   await createAccount(page, "http://caddy/");
-  await page.goto("http://caddy/settings");
+  await page.goto("http://caddy/settings/account");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL("http://caddy/sign-in");
   await signIn(page);
@@ -132,7 +132,7 @@ test("changing the password signs out the other browser", async ({ page, browser
   await signIn(other);
   await expect(other).toHaveURL("/");
 
-  await page.goto("/settings");
+  await page.goto("/settings/account");
   await page.getByLabel("Current password").fill(PASSWORD);
   await page.getByLabel("New password").fill("a brand new password");
   await page.getByRole("button", { name: "Change password" }).click();
@@ -162,9 +162,11 @@ test("opening the app keeps you signed in for longer", async ({ page, context })
 test("folding keeps what was typed", async ({ page }) => {
   await createAccount(page);
   await page.setViewportSize({ width: 720, height: 800 });
-  await page.goto("/settings");
+  await page.goto("/settings/account");
   await page.getByLabel("Current password").fill("half a pass");
   await page.setViewportSize({ width: 280, height: 653 });
   await expect(page.getByLabel("Current password")).toHaveValue("half a pass");
   await expect(page.getByLabel("Current password")).toBeFocused();
+  await expect(page).toHaveURL("/settings/account");
+  await expect(page.getByRole("button", { name: "Change password" })).toBeVisible();
 });

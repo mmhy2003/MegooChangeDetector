@@ -6,10 +6,7 @@ export async function Cloudflare() {
   const found = await serverApi<CloudflareState>("/api/cloudflare");
   if (!found) return null; // signed out just now
   return (
-    <section aria-labelledby="cloudflare" className="grid gap-1.5 text-sm">
-      <h2 id="cloudflare" className="text-base font-semibold">
-        Cloudflare
-      </h2>
+    <div className="grid gap-1.5 text-sm">
       <p className="text-muted-foreground">
         Some sites check whether visitors are people. FlareSolverr can pass some of these checks, but not all. It hasn&apos;t
         been tried with real sites yet.
@@ -26,6 +23,6 @@ export async function Cloudflare() {
           It&apos;s on, but it isn&apos;t answering. Look at <code>make logs</code> on the server.
         </p>
       )}
-    </section>
+    </div>
   );
 }
