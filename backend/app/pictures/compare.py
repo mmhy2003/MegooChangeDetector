@@ -12,6 +12,13 @@ Level = Literal["little", "clearly", "very"]
 LEVELS: dict[Level, float] = {"little": 0.005, "clearly": 0.05, "very": 0.25}
 ALIKE = 0.005  # with less than this, it's the same look
 
+
+def calm(level: Level | None) -> float:
+    """How much of it can differ between two looks that count as the same. A small counter in a banner doesn't
+    matter to someone who wants to know when that looks very different."""
+    return max(ALIKE, LEVELS[level] / 2) if level else ALIKE
+
+
 MOST_PIXELS = 1280 * 4000
 CELL = 8  # pixels each way
 DIFFERS = 12  # of 255, on average in a cell

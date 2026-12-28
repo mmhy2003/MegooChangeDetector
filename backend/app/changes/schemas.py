@@ -42,13 +42,6 @@ class PartOut(BaseModel):
         return cls(kind=part.kind, text=part.text)
 
 
-class TextOut(BaseModel):
-    area_id: UUID | None
-    name: str
-    only_new: bool  # there's nothing to compare it with, such as for a new entry of a list
-    parts: list[PartOut]
-
-
 class PictureOut(BaseModel):
     id: UUID
     width: int
@@ -58,6 +51,19 @@ class PictureOut(BaseModel):
     @classmethod
     def of(cls, picture: Picture | None) -> Self | None:
         return picture and cls.model_validate(picture, from_attributes=True)
+
+
+class TextOut(BaseModel):
+    area_id: UUID | None
+    name: str
+    only_new: bool  # there's nothing to compare it with, such as for a new entry of a list
+    parts: list[PartOut]
+    is_picture: (
+        bool  # it's about how it looks. Then the pictures are missing only if they aren't kept any more
+    )
+    before_picture: PictureOut | None
+    after_picture: PictureOut | None
+    places: list[tuple[int, int, int, int]]  # where these two differ
 
 
 Feedback = Literal["not_useful", "should_have_told"]

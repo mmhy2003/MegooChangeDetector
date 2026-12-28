@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import select, update
 
 from app.jobs.models import Job
+from app.pictures import store
 from app.watches.models import Area, Watch
 
 DATE = {"name": "Delivery date", "selector": "#delivery-date", "exact": True, "may_disappear": False}
@@ -37,7 +38,7 @@ def code_of(response):
 
 async def test_create_and_read(signed_in, create):
     watch = await create(tags=["Orders"], every_minutes=30)
-    rule = {"rule": "changes", "wanted": None, "point": None}
+    rule = {"rule": "changes", "wanted": None, "point": None, "box": None, "picture_id": None}
     assert watch["areas"][0] == DATE | rule | {"id": watch["areas"][0]["id"], "text": None, "now": None}
     expected = {"name": "Order 4821", "tags": ["Orders"], "every_minutes": 30, "paused": False}
     assert expected.items() <= watch.items()
@@ -252,7 +253,7 @@ async def test_unusable_addresses_are_refused(signed_in, url):
         ({"areas": [DATE | {"rule": "below"}]}, "number_missing"),
         ({"areas": [DATE | {"rule": "above", "wanted": "4,5"}]}, "number_missing"),
         ({"areas": [DATE | {"rule": "above", "wanted": "1e9"}]}, "number_missing"),
-        ({"areas": [DATE | {"rule": "looks"}]}, "invalid_input"),
+        ({"areas": [DATE | {"rule": "sounds"}]}, "invalid_input"),
     ],
 )
 async def test_unusable_settings_are_refused(signed_in, change, code):
@@ -363,3 +364,80 @@ async def test_steps_that_make_no_sense_are_refused(signed_in, steps, code):
     for path, body in (("watches", {"areas": [DATE]}), ("previews", {})):
         r = await signed_in.post(f"/api/{path}", json={"url": "https://x.com", "steps": steps} | body)
         assert (r.status_code, code_of(r)) == (422, code)
+
+
+# How a part looks
+
+LOOKS = {"name": "Banner", "selector": "#banner", "exact": True, "rule": "looks", "wanted": "very"}
+BOX = {"name": "Box", "selector": None, "rule": "looks", "wanted": "clearly", "box": [0, 100, 300, 200]}
+
+
+async def test_boxes_and_levels(create):
+    areas = (await create(areas=[BOX, LOOKS, LOOKS | {"wanted": None}, LOOKS | {"rule": "replaced"}]))[
+        "areas"
+    ]
+    assert [(a["rule"], a["wanted"], a["box"]) for a in areas] == [
+        ("looks", "clearly", [0, 100, 300, 200]),
+        ("looks", "very", None),
+        ("looks", "clearly", None),
+        ("replaced", None, None),
+    ]
+    assert [a["picture_id"] for a in areas] == [None] * 4
+
+
+@pytest.mark.parametrize(
+    ("area", "code"),
+    [
+        *(
+            (BOX | {"box": box}, "unusable_box")
+            for box in (
+                [0, 0, 15, 100],
+                [0, 0, 100, 15],
+                [-1, 0, 100, 100],
+                [1200, 0, 100, 100],
+                [0, 0, 100, 4001],
+                [0, 9950, 100, 100],
+                [0, 0, 100],
+                [],
+            )
+        ),
+        (BOX | {"box": [0, 0, "x", 100]}, "invalid_input"),
+        (BOX | {"selector": "#a"}, "unusable_box"),
+        (BOX | {"rule": "changes", "wanted": None}, "unusable_box"),
+        (BOX | {"box": None}, "needs_a_part"),
+        (BOX | {"box": None, "rule": "replaced"}, "needs_a_part"),
+        (LOOKS | {"wanted": "enormously"}, "unknown_level"),
+    ],
+)
+async def test_boxes_and_levels_that_make_no_sense(signed_in, area, code):
+    r = await signed_in.post("/api/watches", json={"url": "https://x.com", "areas": [area]})
+    assert (r.status_code, code_of(r)) == (422, code)
+
+
+async def test_what_starts_a_picture_over(db, signed_in, create, clock, monkeypatch, tmp_path):
+    monkeypatch.setattr(store, "folder", lambda: tmp_path)
+    watch = await create(areas=[BOX, LOOKS])
+    picture = await store.save(db, b"x", (1, 1), {}, clock())
+    known = {"browser": "1", "covered": False}
+
+    async def then(**change):
+        values = {"text": "", "known": known, "picture_id": picture.id}
+        await db.execute(update(Area).values(**values))
+        await db.commit()
+        r = await signed_in.patch(f"/api/watches/{watch['id']}", json=change)
+        return [area["picture_id"] is not None for area in r.json()["areas"]]
+
+    box, looks = (
+        {**area, "id": saved["id"]} for area, saved in zip([BOX, LOOKS], watch["areas"], strict=True)
+    )
+    assert await then(name="Other") == [True, True]
+    assert await then(areas=[box | {"name": "B"}, looks]) == [True, True]
+    assert await then(areas=[box | {"box": [0, 100, 300, 201]}, looks]) == [False, True]
+    assert await then(areas=[box, looks | {"wanted": "little"}]) == [False, False]
+    assert await then(steps=[{"do": "scroll"}]) == [False, False]
+    await then(name="Again")
+    copy = (await signed_in.post(f"/api/watches/{watch['id']}/duplicate")).json()
+    assert [(a["box"], a["wanted"], a["picture_id"]) for a in copy["areas"]] == [
+        ([0, 100, 300, 200], "clearly", None),
+        (None, "little", None),
+    ]

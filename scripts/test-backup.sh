@@ -55,7 +55,7 @@ restore "$backup" || fail "no restore"
 says "Restored. Sign in again"
 ! grep -q "enter the keys of AI models" "$work/out" || fail "it talks about another key"
 after=$(look)
-for what in secrets pictures watch revision; do is "$what" "$(part $what <<< "$after")" "$(part $what <<< "$before")"; done
+for what in secrets pictures watch box revision; do is "$what" "$(part $what <<< "$after")" "$(part $what <<< "$before")"; done
 is "all rows but the sign-in" "$(part counts <<< "$after")" "$(part counts <<< "$before" | sed 's/, "sign_in": 1//')"
 is "jobs that nobody has" "$(part jobs_free <<< "$after")" true
 is "running" "$(runs)" "api db"

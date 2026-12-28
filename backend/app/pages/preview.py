@@ -19,6 +19,7 @@ from app.pages.elements import Element, EmptyPlace, Thing, covered, find, tappab
 from app.pages.loading import PageError
 from app.pages.models import Preview
 from app.pages.reading import photograph, read
+from app.pages.shots import TALLEST_PAGE
 from app.pages.step import Step
 from app.pages.steps import Prepared, hide, prepare, steps_from
 from app.pictures import store
@@ -27,7 +28,6 @@ LIMIT = 75  # seconds. Someone is waiting
 LIMIT_WITH_LOGIN = 180  # it may have to sign in first
 MORE_WITH_STEPS = 60
 MOST_TRIES = 2
-TALLEST = 10_000  # pixels of the picture
 
 
 @dataclass(frozen=True)
@@ -168,7 +168,7 @@ async def look_at(page: Page, steps: Sequence[Step], *, scroll: bool = True, wai
     # Before the picture, for which the page is scrolled. What only appears then isn't there in a check.
     found = await find(page, hidden)
     in_front, things, whole = await covered(page), await tappable(page), await size_of(page)
-    picture, size = await photograph(page, TALLEST, scroll=scroll)
+    picture, size = await photograph(page, TALLEST_PAGE, scroll=scroll)
     return Look(
         title=snapshot.title,
         text=snapshot.readings[0].text or "",

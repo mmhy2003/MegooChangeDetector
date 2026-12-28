@@ -81,15 +81,25 @@ class Area(Base):
     name: Mapped[str]
     selector: Mapped[str | None]  # none is the whole page
     exact: Mapped[bool] = mapped_column(default=False, server_default="false")  # picked, see reading.Target
+    # x, y, width and height of a box that was drawn on the page. Then there's no selector
+    box: Mapped[list[int] | None] = mapped_column(JSONB(none_as_null=True))
     may_disappear: Mapped[bool]
     # When to tell about it, see checks/rules.py.
     rule: Mapped[str] = mapped_column(default="changes", server_default="changes")
-    wanted: Mapped[str | None]  # the word, or the number as "45.5"
+    wanted: Mapped[str | None]  # the word, the number as "45.5", or how different: little, clearly or very
     point: Mapped[str | None]  # how the page writes decimals
     # What the rule remembers from the last check. None for areas from before there were rules, too.
     known: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     text: Mapped[str | None]  # the last good one. None until it has been read
     told: Mapped[str | None]  # what the user was last told about. Changes that AI ignored don't count
+    # What it's compared with, if it's about how it looks: from the last change, or from the first check.
+    picture_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("picture.id", ondelete="SET NULL", name="area_picture")
+    )
+
+    def start_over(self) -> None:
+        """What was there before says nothing any more. The next check is like the first one."""
+        self.text = self.told = self.known = self.picture_id = None
 
     @property
     def tells(self) -> Rule:

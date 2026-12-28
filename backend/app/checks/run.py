@@ -13,8 +13,8 @@ from app.alerts.channel import Channels
 from app.alerts.service import alert_about_problem
 from app.changes.describe import describe
 from app.changes.models import Change, ChangedText
-from app.checks.decide import AreaBefore, Decision, decide
-from app.checks.rules import LOOKS
+from app.checks.decide import AreaBefore, ChangedArea, Decision, decide
+from app.checks.rules import NEEDS_BROWSER, SEES
 from app.clock import Clock
 from app.cloudflare.ways import Doors, MoreTime, make_doors, more_of
 from app.events import tell
@@ -35,7 +35,7 @@ from app.watches.schedule import Schedule, next_check
 
 LIMIT = 90  # seconds for one check
 LIMIT_WITH_LOGIN = 150  # it may have to make sure that it was signed in, and twice
-LIMIT_WITH_STEPS, LIMIT_WITH_BOTH = 150, 240
+LIMIT_WITH_MORE, LIMIT_WITH_BOTH = 150, 240  # with steps, or parts that are compared as pictures
 HELPER_AGAIN_AFTER = timedelta(minutes=5)
 MOST_TRIES = 3  # before something that goes wrong on our side is shown as a problem
 
@@ -61,6 +61,10 @@ class _Watch:
     def is_careful(self) -> bool:
         return any(isinstance(step, Tap) and step.careful for step in self.steps)
 
+    @property
+    def takes_longer(self) -> bool:
+        return bool(self.steps) or any(area.rule.code in SEES for area in self.areas)
+
     def is_same(self, readings: Sequence[Reading]) -> bool:
         """Whether that's what was there at the last check."""
         return all(area.is_same(reading) for area, reading in zip(self.areas, readings, strict=True))
@@ -84,6 +88,14 @@ class _Outcome:
     session: Session | None = None  # to keep, because the site has renewed it
 
 
+def _picture(id: UUID | None) -> bytes | None:
+    """None if there's none, or if its file is gone. Then it's like the first check."""
+    try:
+        return store.path(id).read_bytes() if id else None
+    except OSError:
+        return None
+
+
 def _shown(reading: Reading) -> tuple:
     return reading.text, reading.seen, reading.pictures
 
@@ -105,6 +117,7 @@ async def _read(page: Page, watch: _Watch, quickly: bool = False) -> Snapshot:
     """The page as the user has got it ready."""
     steps, prepared = watch.steps, watch.prepared
     how = {"picture": not quickly, "wait": not quickly, "same": watch.is_same}
+    how["same_shot"] = lambda i, shot: watch.areas[i].looks_same(shot)
     if steps:
         keep_shown = [target.selector for target in watch.targets]
         try:
@@ -143,10 +156,12 @@ class Checks:
             if job.tries > tries:
                 raise PageError("browser_stopped")  # nobody ever got to the end of this check
             if watch.login:
-                async with asyncio.timeout(LIMIT_WITH_BOTH if watch.steps else LIMIT_WITH_LOGIN) as time:
+                async with asyncio.timeout(
+                    LIMIT_WITH_BOTH if watch.takes_longer else LIMIT_WITH_LOGIN
+                ) as time:
                     outcome = await self._look_with_login(watch, more_of(time))
             else:
-                async with asyncio.timeout(LIMIT_WITH_STEPS if watch.steps else LIMIT) as time:
+                async with asyncio.timeout(LIMIT_WITH_MORE if watch.takes_longer else LIMIT) as time:
                     outcome = _Outcome(await self._look(watch, more_of(time)))
         except TimeoutError:
             outcome = _Outcome(problem=PageError("too_slow"))
@@ -181,9 +196,12 @@ class Checks:
             automatic = watch.loading == "automatic"
             quickly = watch.loads_quickly if automatic else watch.loading == "quick"
             steps = steps_from(watch.steps)
-            if any(area.rule in LOOKS for area in watch.areas) or needs_browser(steps):
+            if any(area.rule in NEEDS_BROWSER for area in watch.areas) or needs_browser(steps):
                 quickly = False  # without styles and images, nobody knows what can be seen
-            areas = [AreaBefore(a.id, a.name, a.text, a.may_disappear, a.tells, a.known) for a in watch.areas]
+            areas = [
+                AreaBefore(a.id, a.name, a.text, a.may_disappear, a.tells, a.known, _picture(a.picture_id))
+                for a in watch.areas
+            ]
             return _Watch(
                 id=watch.id,
                 version=watch.version,
@@ -191,12 +209,20 @@ class Checks:
                 automatic=automatic,
                 quickly=quickly,
                 areas=areas,
-                targets=[now.target(a.selector, a.exact) for now, a in zip(areas, watch.areas, strict=True)],
+                targets=[
+                    now.target(a.selector, a.exact, a.box) for now, a in zip(areas, watch.areas, strict=True)
+                ],
                 has_picture=watch.picture_id is not None,
                 login=login,
                 steps=steps,
                 doubtful=watch.doubtful,
             )
+
+    async def _decide(self, watch: _Watch, snapshot: Snapshot, earlier: Snapshot | None = None) -> Decision:
+        """In a thread, because comparing pictures takes a while. `earlier`: of the same check."""
+        browser = (await self.chrome.browser()).version
+        readings = snapshot.readings, earlier and earlier.readings
+        return await asyncio.to_thread(decide, watch.areas, *readings, browser=browser)
 
     # Looking at the page
 
@@ -208,7 +234,7 @@ class Checks:
 
         if result.decision.look_again and _may_look_again(watch):
             snapshot = await self._visit(watch, False if watch.automatic else bool(result.quickly), more_time)
-            decision = decide(watch.areas, snapshot.readings)
+            decision = await self._decide(watch, snapshot, result.snapshot)
             quickly = result.quickly
             if watch.automatic:
                 # If the browser finds what the quick way didn't, stay with the browser.
@@ -232,12 +258,12 @@ class Checks:
                 raise
             quickly = False
             snapshot = await self._visit(watch, quickly, more_time)
-        return _Result(snapshot, decide(watch.areas, snapshot.readings), quickly)
+        return _Result(snapshot, await self._decide(watch, snapshot), quickly)
 
     async def _compare_ways(self, watch: _Watch, more_time: MoreTime) -> _Result:
         """Reads the page both ways, to find out if the quick one is good enough."""
         snapshot = await self._visit(watch, False, more_time)
-        decision = decide(watch.areas, snapshot.readings)
+        decision = await self._decide(watch, snapshot)
         if decision.missing:
             return _Result(snapshot, decision, None)
         try:
@@ -279,16 +305,16 @@ class Checks:
                     raise
                 await go(page, watch.url, LIMIT)
                 snapshot = await _read(page, watch)
-            decision = decide(watch.areas, snapshot.readings)
+            decision = await self._decide(watch, snapshot)
             if decision.look_again and _may_look_again(watch):
                 await go(page, watch.url, LIMIT)
-                snapshot = await _read(page, watch)
-                decision = decide(watch.areas, snapshot.readings)
+                earlier, snapshot = snapshot, await _read(page, watch)
+                decision = await self._decide(watch, snapshot, earlier)
             return _Result(snapshot, decision, None)
 
         def matters(result: _Result) -> bool:
             decision = result.decision
-            return bool(decision.new_texts or decision.changed or decision.missing)
+            return bool(decision.new_texts or decision.changed or decision.troubles or decision.new_shots)
 
         browser = await self.chrome.browser()
         visited = await visit(browser, watch.login, watch.url, look, matters, self.doors, more_time)
@@ -310,7 +336,7 @@ class Checks:
     # Saving
 
     async def _save(self, job: Job, before: _Watch, outcome: _Outcome) -> None:
-        unused_picture = None
+        unused: list[UUID] = []
         async with self.sessions() as db, db.begin() as transaction:
             watch = await db.get(Watch, before.id, with_for_update=True)
             # What the site renewed is worth keeping, whatever has happened to the watch.
@@ -344,18 +370,25 @@ class Checks:
                 watch.missing_areas = []
                 self._set_problem(watch, outcome.problem.code, outcome.problem.detail)
             else:
-                unused_picture = await self._save_result(db, watch, before, outcome.result)
+                unused = await self._save_result(db, watch, before, outcome.result)
             await alert_about_problem(db, watch, now, self.channels)
             await tell(db, "watch", watch.id)
-        if unused_picture:
-            store.path(unused_picture).unlink(missing_ok=True)
+        for picture in unused:
+            store.path(picture).unlink(missing_ok=True)
 
     async def _save_result(
         self, db: AsyncSession, watch: Watch, before: _Watch, result: _Result
-    ) -> UUID | None:
-        """Gives back the picture that isn't needed any more."""
+    ) -> list[UUID]:
+        """Gives back the pictures that aren't needed any more."""
         now, decision, snapshot = self.clock(), result.decision, result.snapshot
+        replaced: dict[
+            UUID, tuple[UUID | None, UUID]
+        ] = {}  # area -> what it was compared with, and what is now
         for area in watch.areas:
+            if shot := decision.new_shots.get(area.id):
+                picture = await store.save(db, shot.image, shot.size, {}, now)
+                replaced[area.id] = area.picture_id, picture.id
+                area.picture_id = picture.id
             if area.id in decision.new_texts:
                 if area.text is None:  # read for the first time, which is no news
                     area.told = decision.new_texts[area.id]
@@ -368,8 +401,9 @@ class Checks:
         watch.missing_areas = decision.missing
         watch.shortened = snapshot.shortened
         names = {area.id: area.name for area in before.areas}
-        if decision.missing:
-            self._set_problem(watch, "area_missing", ", ".join(names[id] for id in decision.missing))
+        if decision.problem:
+            code, parts = decision.problem
+            self._set_problem(watch, code, ", ".join(names[id] for id in parts))
         else:
             self._set_problem(watch, None)
 
@@ -383,10 +417,7 @@ class Checks:
             picture = await store.save(db, snapshot.picture, snapshot.picture_size, boxes, now)
             watch.picture_id = picture.id
         if decision.changed:
-            texts = [
-                ChangedText(position=i, area_id=c.id, name=c.name, **asdict(c.outcome))
-                for i, c in enumerate(decision.changed)
-            ]
+            texts = [self._changed(i, c, replaced.get(c.id)) for i, c in enumerate(decision.changed)]
             change = Change(watch_id=watch.id, found_at=now, texts=texts, description=describe(texts))
             change.before_picture_id = old
             change.after_picture_id = watch.picture_id if watch.picture_id != old else None
@@ -395,9 +426,19 @@ class Checks:
             await tell(db, "change", change.id)
             await judge_or_alert(db, watch, change, now, self.channels)
         await db.flush()
-        if old and old != watch.picture_id and await store.forget_if_unused(db, old):
-            return old
-        return None
+        olds = {old if old != watch.picture_id else None, *(before for before, _ in replaced.values())} - {
+            None
+        }
+        return [picture for picture in olds if await store.forget_if_unused(db, picture)]
+
+    def _changed(
+        self, position: int, part: ChangedArea, pictures: tuple[UUID | None, UUID] | None
+    ) -> ChangedText:
+        text = ChangedText(position=position, area_id=part.id, name=part.name, **asdict(part.outcome))
+        if pictures:
+            text.is_picture = True
+            text.before_picture_id, text.after_picture_id = pictures
+        return text
 
     def _set_problem(self, watch: Watch, code: str | None, detail: str = "") -> None:
         if code is None:

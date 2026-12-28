@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from app.checks.decide import TROUBLES
 from app.checks.problems import PROBLEMS, explain
 from app.cloudflare import ways
 from app.logins import visits
@@ -13,7 +14,7 @@ def test_every_code_has_wording():
     used = set()
     for module in (browser, loading, preview, ready, steps, visits, ways):
         used |= set(re.findall(r'PageError\(\s*"(\w+)"', Path(module.__file__).read_text()))
-    assert used | {"area_missing"} == set(PROBLEMS)
+    assert used | set(TROUBLES) == set(PROBLEMS)
 
 
 @pytest.mark.parametrize("code", PROBLEMS)

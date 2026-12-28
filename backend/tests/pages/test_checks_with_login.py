@@ -446,3 +446,18 @@ async def test_a_doubt_keeps_the_renewed_session(setup):
     watch = await watching.check()
     assert (watch["problem"]["code"], await watching.state()) == ("area_missing", "ready")
     assert await watching.still_works()  # last, because that uses it up
+
+
+async def test_a_sign_in_page_is_not_a_new_look(setup):
+    """Its place shows a form when they're signed out, and nothing of that is told or kept."""
+    box = {"name": "Box", "selector": None, "box": [0, 0, 600, 300], "rule": "looks", "wanted": "little"}
+    watching = await setup("cookie", areas=[box])
+    first = (await watching.check())["areas"][0]["picture_id"]
+    assert first
+    await watching.person.change(expire=True)
+    await watching.check()
+    assert await watching.state() == "signed_out"
+    await watching.signs_in()
+    watch = await watching.check()
+    assert (watch["areas"][0]["picture_id"], watch["problem"]) == (first, None)
+    assert await watching.rows(Change) == []

@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from app.pages.reading import Box, Target
 
 TALLEST = 4000  # pixels
+TALLEST_PAGE = 10_000  # of which there's a picture to choose from
 LOADED_WITHIN = 5  # seconds
 A_LITTLE = 1.5  # seconds, for images that are only a small part of it
 # Seconds between looks. Uneven, so that something that comes back regularly is noticed.
@@ -31,14 +32,15 @@ class Shot:
     covered: bool = False  # something lies in front of it that isn't part of it
 
 
-def alike(kind: Kind, one: Shot, other: Shot) -> bool:
+def alike(kind: Kind, one: Shot, other: Shot, most: float = ALIKE) -> bool:
+    """`most`: how much of it may differ, see calm()."""
     if one.image is None or other.image is None:
         return one.trouble == other.trouble
     if one.covered != other.covered:
         return False
     if kind == "image":
         return not is_another(one.image, other.image)
-    return compare(one.image, other.image).share < ALIKE
+    return compare(one.image, other.image).share < most
 
 
 @dataclass
@@ -70,7 +72,11 @@ async def take(
             before, part.shot = part.shot, await _look(page, part.target, is_first=not wait)
             if part.shot is None:
                 continue
-            if wait and before and await asyncio.to_thread(alike, part.target.shot, before, part.shot):
+            if (
+                wait
+                and before
+                and await asyncio.to_thread(alike, part.target.shot, before, part.shot, part.target.calm)
+            ):
                 part.times += 1
             else:
                 part.times = 1

@@ -3,13 +3,15 @@
 import re
 import unicodedata
 from collections.abc import Collection, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from decimal import Decimal
 from hashlib import sha256
 from typing import Any, Literal
 
 from app.checks.numbers import Point, numbers_in
-from app.pages.reading import LONGEST_TEXT, Lost, Reading
+from app.pages.reading import LONGEST_TEXT, Box, Lost, Reading
+from app.pages.shots import Shot, alike
+from app.pictures.compare import LEVELS, Unusable, calm, compare, is_another
 
 RuleCode = Literal[
     "changes",  # the text changes
@@ -22,10 +24,17 @@ RuleCode = Literal[
     "word",  # something new in a list, with a word
     "picture",  # a picture appears in it
     "appears",  # something appears in an empty place
+    "replaced",  # it's a different picture
+    "looks",  # it looks different. `wanted` is how much, see LEVELS
 ]
 NEEDS_WORD = ("contains", "lacks", "word")
 NEEDS_NUMBER = ("below", "above")
-LOOKS = ("gone", "picture", "appears")  # the text alone doesn't tell. These need the browser
+LOOKS = ("gone", "picture", "appears")  # the text alone doesn't tell
+SEES = ("replaced", "looks")  # compare pictures
+NEEDS_BROWSER = (*LOOKS, *SEES)
+
+# The app's browser was updated. It can draw everything a little differently.
+UPDATED = 0.05  # of the surface
 
 MOST_LINES = 5000  # that a list remembers
 SHORT = 60  # characters
@@ -37,7 +46,7 @@ type Known = dict[str, Any]
 @dataclass(frozen=True)
 class Rule:
     code: RuleCode = "changes"
-    wanted: str | None = None  # the word, or the number
+    wanted: str | None = None  # the word, the number, or how much
     point: Point | None = None  # how the page writes decimals
 
 
@@ -50,6 +59,7 @@ class Outcome:
     after: str
     said: str | None = None  # the sentence, if before and after don't say it
     reason: str | None = None  # why not, for "no"
+    places: tuple[Box, ...] = ()  # where two pictures differ
 
 
 @dataclass(frozen=True)
@@ -57,6 +67,9 @@ class Verdict:
     outcome: Outcome | None
     known: Known
     look_again: bool = False  # something is gone. Before believing that, load the page once more
+    # Only for pictures:
+    trouble: str | None = None  # why it can't be compared, see problems.py
+    keep_shot: bool = False  # it's what the next ones are compared with
 
 
 def judge(rule: Rule, name: str, text: str | None, known: Known | None, reading: Reading) -> Verdict:
@@ -217,6 +230,63 @@ def _new_pictures(before: Collection[str], after: Collection[str], earlier: Coll
     if before and len(new) == len(after) == len(before):
         return 0  # sites give their images new addresses with an update
     return len(new)
+
+
+# Pictures
+
+
+def look(
+    rule: Rule,
+    name: str,
+    picture: bytes | None,
+    known: Known | None,
+    shot: Shot,
+    *,
+    earlier: Shot | None = None,
+    browser: str = "",
+) -> Verdict:
+    """`picture` is what it's compared with: from the last change or the first check. `earlier` is how it
+    looked a moment ago, if the page had to be loaded once more."""
+    same = Verdict(None, known or {})
+    if shot.trouble:
+        moves = shot.trouble == "moves"
+        code = "part_moves" if moves else "not_loaded"
+        return Verdict(None, known or {}, look_again=not moves, trouble=code)
+    if earlier and earlier.image is None:
+        earlier = None  # that was no look at all
+    kind = "image" if rule.code == "replaced" else "seen"
+    now = {"browser": browser, "covered": shot.covered}
+    new = Verdict(None, now, keep_shot=True)
+    most = calm(rule.wanted)
+    share, places = 0.0, []
+    if picture is not None and known is not None:
+        try:
+            if kind == "image":
+                share = float(is_another(picture, shot.image))
+            else:
+                difference = compare(picture, shot.image)
+                share, places = difference.share, difference.places
+        except Unusable:
+            picture = None
+    if picture is None or known is None:
+        if shot.covered and earlier and not earlier.covered:
+            return Verdict(None, known or {}, trouble="part_covered")
+        if earlier and earlier.covered == shot.covered and not alike(kind, earlier, shot, most):
+            return Verdict(None, known or {}, trouble="part_moves")
+        return replace(new, look_again=earlier is None)
+    if shot.covered and not known["covered"]:
+        return Verdict(None, known, look_again=True, trouble="part_covered")
+    if known["covered"] and not shot.covered:
+        return new
+    if known["browser"] != browser and share < UPDATED:
+        return new if share else replace(same, known=now)
+    if share < (1 if kind == "image" else LEVELS[rule.wanted]):
+        return replace(same, known=now)
+    if earlier and earlier.covered == shot.covered and not alike(kind, earlier, shot, most):
+        return Verdict(None, known, trouble="part_moves")
+    how = "is different" if kind == "image" else f"looks different ({max(1, round(share * 100))}%)"
+    outcome = Outcome("yes", "", "", f"{name} {how}", places=tuple(places))
+    return Verdict(outcome, now, look_again=True, keep_shot=True)
 
 
 # Words for people

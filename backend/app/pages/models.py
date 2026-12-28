@@ -41,6 +41,8 @@ class Preview(Base):
     step_problem: Mapped[str | None]  # what couldn't be tapped
     covered: Mapped[bool] = mapped_column(default=False, server_default="false")  # by a popup or the like
     tappable: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    # Where something was different a few seconds later: x, y, width and height
+    moving: Mapped[list[Any]] = mapped_column(JSONB, default=list, server_default="[]")
 
     # While the user gets it ready, the page stays open, see ready.py.
     live: Mapped[str | None]  # opening or open

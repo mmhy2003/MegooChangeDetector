@@ -8,12 +8,12 @@ import sqlalchemy
 from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.changes.models import Change
+from app.changes.models import Change, ChangedText
 from app.config import get_settings
 from app.pages.models import Preview
 from app.pages.reading import Box
 from app.pictures.models import Picture
-from app.watches.models import Watch
+from app.watches.models import Area, Watch
 
 
 def folder() -> Path:
@@ -43,10 +43,16 @@ async def delete(db: AsyncSession, ids: Collection[UUID]) -> None:
 
 def unused() -> ColumnElement[bool]:
     """That nothing refers to a picture."""
-    changes = or_(Change.before_picture_id == Picture.id, Change.after_picture_id == Picture.id)
+
+    def in_changes(table: type[Change] | type[ChangedText]) -> ColumnElement[bool]:
+        ours = or_(table.before_picture_id == Picture.id, table.after_picture_id == Picture.id)
+        return select(table.id).where(ours).exists()
+
     return and_(
-        ~select(Change.id).where(changes).exists(),
+        ~in_changes(Change),
+        ~in_changes(ChangedText),
         ~select(Watch.id).where(Watch.picture_id == Picture.id).exists(),
+        ~select(Area.id).where(Area.picture_id == Picture.id).exists(),
         ~select(Preview.id).where(Preview.picture_id == Picture.id).exists(),
     )
 
