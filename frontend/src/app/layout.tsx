@@ -11,10 +11,10 @@ import "./globals.css";
 const schibsted = Schibsted_Grotesk({ variable: "--font-schibsted", subsets: ["latin", "latin-ext"] });
 
 export const metadata: Metadata = {
-  title: { default: "MegooChangeDetector", template: "%s · Megoo" },
+  title: { default: "Change Detector", template: "%s · Change Detector" },
   description: "Watches web pages and tells you when something you care about changes.",
   icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-180.png" },
-  appleWebApp: { capable: true, title: "Megoo" },
+  appleWebApp: { capable: true, title: "Detector" },
 };
 
 export const viewport: Viewport = {

@@ -20,11 +20,11 @@ const WHY_NOT: Record<Exclude<PushSupport, "ready">, ReactNode> = {
   unsupported: "This browser can't show alerts while the app is closed. Telegram works everywhere.",
   "install-first": (
     <>
-      On an iPhone, first add Megoo to the Home Screen:
+      On an iPhone, first add Change Detector to the Home Screen:
       <ol className="mt-2 list-decimal space-y-1 pl-5">
         <li>Tap Share.</li>
         <li>Tap “Add to Home Screen”.</li>
-        <li>Open Megoo from there, and come back to Alerts in Settings.</li>
+        <li>Open Change Detector from there, and come back to Alerts in Settings.</li>
       </ol>
     </>
   ),

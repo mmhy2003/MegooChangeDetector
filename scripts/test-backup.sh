@@ -69,7 +69,7 @@ unchanged() { is "the data" "$(query 'SELECT name FROM watch')" mine; is "runnin
 mkdir "$work/x"; tar -C "$work/x" -xf "$backup"
 refused() { restore "$1" && fail "it accepts $1"; says "$2"; unchanged; }
 head -c 100000 "$backup" > "$work/cut.tar"; refused "$work/cut.tar" "damaged"
-echo hello > "$work/text.tar"; refused "$work/text.tar" "This isn't a backup of Megoo"
+echo hello > "$work/text.tar"; refused "$work/text.tar" "This isn't a backup of Change Detector"
 refused "$work/nothing.tar" "There's no file"
 refused "" "Which one?"
 tar -C "$work/x" --transform 's,^about,../about,' -P -cf "$work/dots.tar" about.json database.dump; refused "$work/dots.tar" "This isn't a backup"

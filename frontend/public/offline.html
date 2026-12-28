@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>MegooChangeDetector</title>
+<title>Change Detector</title>
 <!-- Shown by sw.js when the app can't be reached, so it can't use any other file. -->
 <style>
   :root { color-scheme: light; --background: #F4F7F7; --text: #102A30; --quiet: #54696E; --button: #0B4550; --on-button: #FFFFFF; }
@@ -33,12 +33,12 @@
   </g>
 </svg>
 <h1 id="title">You're offline</h1>
-<p id="text">Megoo needs a connection to show your changes.</p>
+<p id="text">Change Detector needs a connection to show your changes.</p>
 <button onclick="location.reload()">Try again</button>
 <script>
   if (navigator.onLine) {
     // The device has a connection, so the server is the problem.
-    document.getElementById("title").textContent = "Can't reach Megoo";
+    document.getElementById("title").textContent = "Can't reach Change Detector";
     document.getElementById("text").textContent =
       "Its server may be switched off, or only reachable from your home network.";
   }

@@ -60,13 +60,13 @@ for (const [file, paths] of Object.entries(SCREENS)) {
 test("titles say what's open", async ({ page }) => {
   const { long, arabic, change, login } = shown();
   const titles: [string, RegExp][] = [
-    ["/", /^Changes · Megoo$/],
-    [`/watches/${long}`, /^Donaudampf.* · Megoo$/],
-    [`/watches/${arabic}/edit`, /^Edit موعد.* · Megoo$/],
-    [`/changes/${change}`, /فبراير.* · Megoo$/],
-    [`/logins/${login}`, /^Donaudampf.* · Megoo$/],
-    ["/settings/alerts", /^Alerts · Megoo$/],
-    ["/nothing/here", /^This page doesn't exist · Megoo$/],
+    ["/", /^Changes · Change Detector$/],
+    [`/watches/${long}`, /^Donaudampf.* · Change Detector$/],
+    [`/watches/${arabic}/edit`, /^Edit موعد.* · Change Detector$/],
+    [`/changes/${change}`, /فبراير.* · Change Detector$/],
+    [`/logins/${login}`, /^Donaudampf.* · Change Detector$/],
+    ["/settings/alerts", /^Alerts · Change Detector$/],
+    ["/nothing/here", /^This page doesn't exist · Change Detector$/],
   ];
   for (const [path, title] of titles) {
     await page.goto(path);

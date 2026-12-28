@@ -136,7 +136,8 @@ class Telegram:
                 await change(without_addresses(keyboard(watch, about)))
 
     async def send_test(self) -> None:
-        test = Alert(id=uuid4(), kind="test", title="Megoo", body="This is a test. Alerts arrive here.")
+        body = "This is a test. Alerts arrive here."
+        test = Alert(id=uuid4(), kind="test", title="Change Detector", body=body)
         try:
             await self.send(test)
         except GaveUp as error:
@@ -153,7 +154,8 @@ class Telegram:
         if bot is None or bot.chat is None:
             return
         try:
-            await self._write(read_token(bot), bot.chat, "Connected. Alerts from Megoo will arrive here.")
+            hello = "Connected. Alerts from Change Detector will arrive here."
+            await self._write(read_token(bot), bot.chat, hello)
         except (Refused, GaveUp, TryLater):
             pass  # it's connected all the same, and Settings can send a test
 

@@ -1,4 +1,4 @@
-# MegooChangeDetector: product requirements
+# Change Detector: product requirements
 
 | | |
 |---|---|
@@ -11,11 +11,11 @@ Items marked **(proposed)** are the author's calls, made to fill gaps. Everythin
 
 ## 1. What this is and why
 
-MegooChangeDetector watches web pages for one person and tells them when something they care about changes. It takes its idea from [changedetection.io](https://github.com/dgtlmoon/changedetection.io) and is a fresh build, not a fork.
+Change Detector watches web pages for one person and tells them when something they care about changes. It takes its idea from [changedetection.io](https://github.com/dgtlmoon/changedetection.io) and is a fresh build, not a fork.
 
 **The main reason it exists is pages behind a login.** changedetection.io doesn't keep a login session between checks. People paste in a cookie that later expires, or replay the login steps on every check. Requests for a fix ([#1836](https://github.com/dgtlmoon/changedetection.io/issues/1836), [#3690](https://github.com/dgtlmoon/changedetection.io/issues/3690)) are still open.
 
-MegooChangeDetector improves on it in four ways:
+Change Detector improves on it in four ways:
 
 1. **Saved logins.** You sign in once in a real browser inside the app. Every check reuses that session.
 2. **Cloudflare handling.** When Cloudflare blocks a check, the app tries to get past it with FlareSolverr.
@@ -281,7 +281,7 @@ There are two channels: **app push** and a **Telegram bot**. Each can be switche
 
 ### 4.10 Installable app (PWA)
 
-- A manifest with the full name "MegooChangeDetector" and the short name "Megoo" **(proposed)**, opening in its own window.
+- A manifest with the full name "Change Detector" and the short name "Detector" **(proposed)**, opening in its own window.
 - Icons made from the logo: standard, maskable for Android, Apple touch, and single-colour for the notification badge.
 - Screen rotation is never locked, so the app adapts as the phone folds.
 - Offline, the app opens and says it's offline. It doesn't keep page content on the device **(proposed)**.

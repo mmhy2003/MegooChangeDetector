@@ -181,7 +181,7 @@ async def test_connecting_from_start_to_end(app_client, service, bot, sessions, 
     async with sessions() as db:
         assert await channel.is_ready(db)
     last = service.calls("sendMessage")[-1]
-    assert (last["chat_id"], last["text"]) == (ME, "Connected. Alerts from Megoo will arrive here.")
+    assert (last["chat_id"], last["text"]) == (ME, "Connected. Alerts from Change Detector will arrive here.")
 
 
 async def test_that_is_not_me(app_client, service, bot, sessions):
@@ -342,7 +342,8 @@ async def test_waits_as_long_as_telegram_asks(link, channel, service, alert):
 async def test_sending_a_test(link, app_client, service):
     await link()
     assert (await app_client.post("/api/telegram/test")).status_code == 204
-    assert service.calls("sendMessage")[-1]["text"] == "<b>Megoo</b>\nThis is a test. Alerts arrive here."
+    text = "<b>Change Detector</b>\nThis is a test. Alerts arrive here."
+    assert service.calls("sendMessage")[-1]["text"] == text
     service.answers["sendMessage"] = [(403, "Forbidden: bot was blocked by the user")]
     r = await app_client.post("/api/telegram/test")
     assert r.json()["detail"] == {
@@ -530,7 +531,7 @@ async def test_a_bot_that_is_used_elsewhere(link, service, sessions, app_client)
         async with sessions() as db:
             return await db.scalar(select(ChannelProblem.problem).where(ChannelProblem.channel == "telegram"))
 
-    problem = "This bot is used by another program. Make a new one for Megoo."
+    problem = "This bot is used by another program. Make a new one for Change Detector."
     assert await until(shown) == problem
 
 

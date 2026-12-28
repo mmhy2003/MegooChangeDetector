@@ -62,6 +62,7 @@ test("signing out and in again", async ({ page }) => {
   await page.goto("/settings/account");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL("/sign-in");
+  await expect(page.getByRole("heading", { name: "Sign in to Change Detector" })).toBeVisible();
   await page.goto("/logins");
   await expect(page).toHaveURL("/sign-in?next=%2Flogins");
   await signIn(page, "not the password");

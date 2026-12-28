@@ -14,7 +14,7 @@ export async function Alerts() {
   if (!account || !channels || !devices || !telegram) return null; // signed out just now
   return (
     <>
-      <p className="text-sm text-muted-foreground">Hear about changes when Megoo is closed.</p>
+      <p className="text-sm text-muted-foreground">Hear about changes when Change Detector is closed.</p>
       <AppAlerts channel={channels.push} devices={devices} timezone={account.timezone} />
       <TelegramAlerts channel={channels.telegram} telegram={telegram} />
       <AppAddress key={account.app_address} current={account.app_address} />

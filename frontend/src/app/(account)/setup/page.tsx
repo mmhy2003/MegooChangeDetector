@@ -11,7 +11,7 @@ export default async function SetupPage() {
   return (
     <>
       <div className="grid gap-1.5">
-        <h1 className="text-2xl font-bold tracking-tight">Welcome to Megoo</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Welcome to Change Detector</h1>
         <p className="text-muted-foreground">Create the account for this installation.</p>
       </div>
       <SetupForm />

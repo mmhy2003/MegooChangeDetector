@@ -26,7 +26,7 @@ WAIT_FOR_NEWS = 50  # seconds that Telegram keeps a question open
 AFTER_A_PROBLEM = 5 * 60
 AFTER_A_HICCUP = 10
 
-USED_ELSEWHERE = "This bot is used by another program. Make a new one for Megoo."
+USED_ELSEWHERE = "This bot is used by another program. Make a new one for Change Detector."
 
 
 class Bot:

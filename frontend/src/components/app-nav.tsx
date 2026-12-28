@@ -22,7 +22,7 @@ export function AppNav() {
     >
       <div className="hidden items-center gap-2.5 p-4 sm:flex sm:[@media(max-height:21rem)]:hidden sm:justify-center lg:justify-start">
         <Logo />
-        <span className="hidden font-bold lg:inline">Megoo</span>
+        <span className="hidden font-bold lg:inline">Change Detector</span>
       </div>
       <ul className="flex max-sm:@max-[14rem]:grid max-sm:@max-[14rem]:grid-cols-2 sm:flex-col sm:gap-1 sm:px-2 sm:[@media(max-height:21rem)]:pt-2">
         {NAVIGATION.map(({ href, label, icon: Icon }) => (

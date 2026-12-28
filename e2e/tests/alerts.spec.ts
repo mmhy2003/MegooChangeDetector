@@ -92,7 +92,7 @@ test("the same alert twice shows once, and one that can't be read still shows", 
   await deliver(page, JSON.stringify(alert));
   await expect.poll(() => notifications(page)).toHaveLength(1);
   await deliver(page, "not what we send"); // Apple withdraws the permission if nothing is shown
-  await expect.poll(async () => (await notifications(page)).map((n) => n.title)).toContain("Megoo");
+  await expect.poll(async () => (await notifications(page)).map((n) => n.title)).toContain("Change Detector");
 });
 
 test("send a test, remove the device, sign out", async ({ page }) => {
@@ -100,7 +100,7 @@ test("send a test, remove the device, sign out", async ({ page }) => {
   await turnOn(page);
   await page.getByRole("button", { name: "Send test to Chrome on Linux" }).click();
   await expect(alerts(page).getByText("Sent.")).toBeVisible();
-  expect(await phone.receives(page)).toMatchObject({ title: "Megoo", body: "This is a test. Alerts arrive here." });
+  expect(await phone.receives(page)).toMatchObject({ title: "Change Detector", body: "This is a test. Alerts arrive here." });
 
   await page.getByRole("button", { name: "Remove Chrome on Linux" }).click();
   await expect(alerts(page).getByRole("button", { name: "Turn on for this device" })).toBeVisible();
@@ -186,7 +186,7 @@ test("an iPhone is told to install the app first", async ({ browser, page }) => 
   const iphone = await browser.newContext({ userAgent, viewport, isMobile, hasTouch, storageState: await page.context().storageState() });
   const app = await iphone.newPage();
   await app.goto("http://localhost/settings/alerts");
-  await expect(alerts(app).getByText("On an iPhone, first add Megoo to the Home Screen:")).toBeVisible();
+  await expect(alerts(app).getByText("On an iPhone, first add Change Detector to the Home Screen:")).toBeVisible();
   await expect(alerts(app).getByRole("listitem").filter({ hasText: "Add to Home Screen" })).toBeVisible();
   await checkScreen(app);
   await iphone.close();
@@ -209,7 +209,7 @@ test("connect Telegram from start to end, and get a change there", async ({ page
   await expect(alerts(page).getByText("Sam (@samlee)")).toBeVisible();
   await alerts(page).getByRole("button", { name: "Yes, that's me" }).click();
   await expect(alerts(page).getByText("Connected to @megoo_test_bot")).toBeVisible();
-  await expect.poll(async () => (await calls("sendMessage")).at(-1)?.text).toBe("Connected. Alerts from Megoo will arrive here.");
+  await expect.poll(async () => (await calls("sendMessage")).at(-1)?.text).toBe("Connected. Alerts from Change Detector will arrive here.");
 
   const { site, id } = await change(page);
   await expect.poll(async () => (await calls("sendMessage")).length, { timeout: 40_000 }).toBe(2);
