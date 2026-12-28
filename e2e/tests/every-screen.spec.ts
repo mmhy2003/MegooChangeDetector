@@ -106,6 +106,10 @@ test("in forced colours, what changed can be told apart", async ({ page }) => {
       expect(outline, String(control)).toBe(true);
     }
   }
+  await page.goto("/settings");
+  const dot = page.getByText("Needs you").first().locator("..");
+  expect(await dot.evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe("solid"); // a background would be gone
+  await page.goto("/settings/general");
   const [on, off] = [page.locator("label:has(input:checked)").first(), page.locator("label:has(input[type=radio]:not(:checked))").first()];
   expect(await looks(on)).not.toBe(await looks(off));
 });

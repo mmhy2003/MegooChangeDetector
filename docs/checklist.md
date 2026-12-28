@@ -34,7 +34,7 @@ For each device: under **Settings**, **Alerts**, turn alerts on, and choose **Se
 - [ ] Switch a phone off for 10 minutes, and send a test in the meantime. It arrives when the phone is on again.
 - [ ] A real change of a page arrives, and a tap opens that change.
 
-If nothing arrives, look at what Settings says about app alerts, and check that the "Address of this app" there is right.
+If nothing arrives, look at what **Settings**, **Alerts** says about app alerts, and check that the "Address of this app" there is right.
 
 ## 4. Telegram
 

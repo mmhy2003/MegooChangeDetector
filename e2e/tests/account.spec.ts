@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { endSignIns, reset, setupCode } from "./database.ts";
+import { endSignIns, reset, setCloudflare, setupCode } from "./database.ts";
 
 const PASSWORD = "correct horse battery";
 
@@ -169,4 +169,32 @@ test("folding keeps what was typed", async ({ page }) => {
   await expect(page.getByLabel("Current password")).toBeFocused();
   await expect(page).toHaveURL("/settings/account");
   await expect(page.getByRole("button", { name: "Change password" })).toBeVisible();
+});
+
+test("a setting that was just changed is still right after going back", async ({ page }) => {
+  await createAccount(page);
+  await page.setViewportSize({ width: 720, height: 800 });
+  await page.goto("/settings/general");
+  await page.getByLabel("Time zone").selectOption("Asia/Riyadh");
+  await expect(page.getByText("Saved")).toBeVisible();
+  await page.getByRole("link", { name: /^Alerts/ }).click();
+  await expect(page.getByRole("heading", { name: "Alerts", level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "General", level: 1 })).toBeVisible();
+  await expect(page.getByLabel("Time zone")).toHaveValue("Asia/Riyadh");
+});
+
+test("the dot at Cloudflare goes away in the list that stays beside the sections", async ({ page }) => {
+  await createAccount(page);
+  await page.setViewportSize({ width: 720, height: 800 });
+  const entry = page.getByRole("link", { name: /^Cloudflare/ });
+  await expect(async () => {
+    await setCloudflare("not_answering"); // again if the checker has just written its own
+    await page.goto("/settings/cloudflare");
+    await expect(entry).toContainText("Needs you", { timeout: 1000 });
+  }).toPass();
+  await setCloudflare("ready");
+  await page.getByRole("link", { name: /^General/ }).click();
+  await expect(page.getByRole("heading", { name: "General", level: 1 })).toBeVisible();
+  await expect(entry).not.toContainText("Needs you");
 });

@@ -51,7 +51,8 @@ export function SettingsPane({ needs, children }: { needs: SectionName[]; childr
                     <span className="block text-sm text-muted-foreground sm:text-xs">{about}</span>
                   </span>{" "}
                   {needs.includes(name) && (
-                    <span className="size-2.5 shrink-0 rounded-full bg-attention">
+                    // All border, because forced colours leave out backgrounds.
+                    <span className="size-2.5 shrink-0 rounded-full border-[5px] border-attention">
                       <span className="sr-only">Needs you</span>
                     </span>
                   )}

@@ -59,7 +59,7 @@ Your session is stored encrypted, and renewed with every check. When the site en
 
 Some sites let nobody in until a check by Cloudflare has passed. The app can ask [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) for help. It's off by default, because it downloads 1 GB and needs up to 600 MB more memory while it's working.
 
-To turn it on, set `COMPOSE_PROFILES=cloudflare` in `.env` and run `make up`. Empty it to turn it off again. **Settings** shows whether it's running.
+To turn it on, set `COMPOSE_PROFILES=cloudflare` in `.env` and run `make up`. Empty it to turn it off again. **Settings**, **Cloudflare** shows whether it's running.
 
 > **Not tried with real sites yet.** It works on our own test site, which only pretends to be Cloudflare.
 
@@ -72,7 +72,7 @@ To turn it on, set `COMPOSE_PROFILES=cloudflare` in `.env` and run `make up`. Em
 
 With an AI model, you write "the price falls below 500", and the app finds the right part of the page. A change that isn't what you asked for doesn't alert you, and each alert says in one sentence what changed. Without a model, everything else works as before.
 
-Add a model under **Settings**, at **AI**. The app tries it at once and says whether it works.
+Add a model under **Settings**, **AI**. The app tries it at once and says whether it works.
 
 | | Hosted: OpenAI, Anthropic, Google, Mistral, OpenRouter | On a computer of yours: Ollama |
 |---|---|---|
@@ -90,9 +90,9 @@ Add a model under **Settings**, at **AI**. The app tries it at once and says whe
 
 ## Get alerts
 
-Both are under **Settings**, and each watch can differ under its **More options**.
+Both are under **Settings**, **Alerts**, and each watch can differ under its **More options**.
 
-- **App alerts:** choose **Turn on for this device** on each phone or computer. This needs an `https://` address. On an iPhone, first add the app to the Home Screen; Settings shows how.
+- **App alerts:** choose **Turn on for this device** on each phone or computer. This needs an `https://` address. On an iPhone, first add the app to the Home Screen; the same place shows how.
 - **Telegram:** make a bot with @BotFather and paste its token. This works on any address, also at home.
 
 An alert that can't be delivered is tried again for an hour. After that, the change says "Not delivered". You're also alerted when a watch fails three times in a row.
@@ -135,7 +135,7 @@ To do it every night, add a line like this with `crontab -e`:
 15 3 * * * cd /home/you/MegooChangeDetector && make backup > /dev/null
 ```
 
-**To move to another server:** install the app there as above, up to `make setup`. Copy `ENCRYPTION_KEY` from the old `.env` into the new one, copy the backup, and run `make restore file=…` and then `make up`. Stop the old one with `make down`, or both check your pages. If the address has changed, enter the new one under **Settings**, at **Alerts**, and turn app alerts on again on each device.
+**To move to another server:** install the app there as above, up to `make setup`. Copy `ENCRYPTION_KEY` from the old `.env` into the new one, copy the backup, and run `make restore file=…` and then `make up`. Stop the old one with `make down`, or both check your pages. If the address has changed, enter the new one under **Settings**, **Alerts**, and turn app alerts on again on each device.
 
 ## Work on it
 

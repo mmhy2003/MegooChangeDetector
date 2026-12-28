@@ -239,9 +239,16 @@ test("a channel's problem and an undelivered change show up on the home screen",
   await page.getByRole("link", { name: "See the settings" }).click();
   await expect(page).toHaveURL("/settings/alerts");
   await expect(alerts(page).getByText(/The push service refuses alerts/)).toBeVisible();
+  await page.getByRole("link", { name: "Back" }).click();
+  const entry = page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: /^Alerts/ });
+  await expect(entry).toContainText("Needs you");
+  await entry.click();
   await phone.answers(201);
   await page.getByRole("button", { name: "Send test to Chrome on Linux" }).click();
   await expect(alerts(page).getByText(/The push service refuses alerts/)).toHaveCount(0);
+  await page.getByRole("link", { name: "Back" }).click();
+  await expect(entry).toBeVisible();
+  await expect(entry).not.toContainText("Needs you");
   await page.goto("/");
   await page.getByRole("region", { name: "All changes" }).getByRole("link", { name: /14 January/ }).click();
   await expect(page.getByRole("article").getByText("Not delivered")).toBeVisible();

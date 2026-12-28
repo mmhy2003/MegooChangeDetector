@@ -79,7 +79,8 @@ The choice between these was left to the builder.
 ## Calls made by the builder
 - They're links in a menu called "Settings", not tabs in the technical sense, as each one opens a page.
 - `/settings` shows General on the right from 600 px, and only the list below that. It doesn't redirect, as the server can't
-  know the width.
+  know the width. So folding a phone at `/settings` itself shows the list, and not General. Nothing typed is lost, as General
+  saves each choice at once.
 - The list is about a third of the width, between 192 and 288 px. The settings keep their greatest width of today (448 px).
 - The old addresses with `#alerts` and `#ai` were only used inside the app. They aren't kept, and open Settings itself.
 - The test alert on a phone opens Alerts, instead of the top of Settings.
