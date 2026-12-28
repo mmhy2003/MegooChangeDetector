@@ -50,6 +50,16 @@ for (const [file, paths] of Object.entries(SCREENS)) {
             await checkScreen(page, { largeText: viewport.width <= 390, strict: true });
           });
         }
+        if (file.startsWith("(app)")) {
+          await test.step(`${path}, collapsed`, async () => {
+            await context.addCookies([{ name: "narrow-menu", value: "1", url: "http://localhost" }]);
+            await page.setViewportSize(ALL_SIZES["1280"]);
+            await page.reload();
+            await expect(page.locator('[data-menu="narrow"]')).toHaveCount(1);
+            await checkScreen(page, { strict: true });
+            await context.clearCookies({ name: "narrow-menu" });
+          });
+        }
       }
       // The browser itself notes an address that doesn't exist.
       expect(errors.filter((error) => !error.includes("404"))).toEqual([]);

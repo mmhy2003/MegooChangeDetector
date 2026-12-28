@@ -28,7 +28,7 @@ test("the menu is where it belongs", async ({ page, viewport }) => {
   const { width, height } = viewport!;
   if (width < 600) expect(menu).toMatchObject({ x: 0, width, y: height - menu.height });
   else if (width < 1024) expect(menu).toMatchObject({ x: 0, y: 0, width: 80, height });
-  else expect(menu).toMatchObject({ x: 0, y: 0, width: 224, height });
+  else expect(menu).toMatchObject({ x: 0, y: 0, width: 240, height });
 });
 
 test("skip to content works", async ({ page }) => {
@@ -55,4 +55,27 @@ test("settings: the list, and the section beside it or in its place", async ({ p
   else await page.getByRole("link", { name: "Back" }).click();
   await expect(page).toHaveURL("/settings");
   await expect(list).toBeVisible();
+});
+
+test("the full menu collapses, and stays that way", async ({ page, viewport }) => {
+  const menu = page.getByRole("navigation", { name: "Main" });
+  const width = async () => (await menu.boundingBox())!.width;
+  await page.goto("/");
+  if (viewport!.width < 1024) {
+    await expect(page.getByRole("button", { name: /(Collapse|Expand) menu/ })).toHaveCount(0);
+    return;
+  }
+  await page.getByRole("button", { name: "Collapse menu" }).press("Enter");
+  await expect.poll(width).toBe(80);
+  await expect(page.getByRole("button", { name: "Expand menu" })).toBeFocused();
+  await expect(menu.getByText("Change Detector")).toBeHidden();
+  const html = await (await page.request.get("/")).text();
+  expect(html).toContain('data-menu="narrow"'); // from the first picture on
+  await page.reload();
+  expect(await width()).toBe(80);
+  await page.setViewportSize({ width: 720, height: 800 });
+  await expect(page.getByRole("button", { name: "Expand menu" })).toHaveCount(0);
+  await page.setViewportSize(viewport!);
+  await page.getByRole("button", { name: "Expand menu" }).click();
+  await expect.poll(width).toBe(240);
 });

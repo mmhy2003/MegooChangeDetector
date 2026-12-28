@@ -16,6 +16,15 @@
   }
 }
 
+/* The full menu, from 1024 px, unless it's collapsed. */
+@custom-variant full {
+  @media (width >= 64rem) {
+    &:is([data-menu="full"], [data-menu="full"] *) {
+      @slot;
+    }
+  }
+}
+
 /* 600 px is an unfolded Galaxy Fold. From 1024 px (lg) there's room for the full menu. */
 @theme {
   --breakpoint-sm: 37.5rem;
