@@ -225,11 +225,24 @@ async def test_what_moves(take):
     assert slow.trouble == "moves"
 
 
-async def test_what_does_not_move(take, site):
-    frames = [Image.new("RGB", (200, 150), f"hsl({n * 77 % 360}, 90%, 50%)") for n in range(20)]
+def animated(*colours, every):
+    """A GIF."""
+    first, *others = [Image.new("RGB", (200, 150), colour) for colour in colours]
     file = io.BytesIO()
-    frames[0].save(file, "GIF", save_all=True, append_images=frames[1:], duration=170, loop=0)
-    gif = await site.has_picture(file.getvalue())
+    first.save(file, "GIF", save_all=True, append_images=others, duration=every, loop=0)
+    return file.getvalue()
+
+
+@pytest.mark.parametrize("every", [150, 350, 700, 1100])
+async def test_what_flickers_between_two_looks(take, site, every):
+    """Two looks that are seconds apart can be the same by chance."""
+    gif = await site.has_picture(animated("red", "blue", "lime", "black", "yellow", every=every))
+    shots = await take(f'<img id="a" src="{gif}">', SEEN, replace(SEEN, first=True), same=never)
+    assert [shot.trouble for shot in shots] == ["moves"] * 2
+
+
+async def test_what_does_not_move(take, site):
+    gif = await site.has_picture(animated("red", "lime", "blue", every=350))
     turning = """<style>@keyframes turn { to { transform: rotate(1turn) } }</style>
       <div id="a" style="width:200px;height:50px"><div style="width:50px;height:50px;background:red;animation:turn 1s linear infinite"></div></div>"""
     settles = (
@@ -239,8 +252,6 @@ async def test_what_does_not_move(take, site):
     for html, target in ((turning, SEEN), (f'<img id="a" src="{gif}">', IMAGE), (settles, SEEN)):
         (shot,) = await take(html, target, same=never)
         assert shot.trouble is None, html
-    (shot,) = await take(f'<img id="a" src="{gif}">', SEEN, same=never)
-    assert shot.trouble == "moves"
 
 
 async def test_only_what_is_new_is_looked_at_again(take):
@@ -327,7 +338,7 @@ async def test_many_parts_wait_together(take):
         html, *(Target(f"#p{i}", True, shot="seen", first=True) for i in range(20)), same=never
     )
     assert all(shot.image for shot in found)
-    assert asyncio.get_running_loop().time() - start < 20
+    assert asyncio.get_running_loop().time() - start < 40
 
 
 async def test_products_are_told_apart(take, site):

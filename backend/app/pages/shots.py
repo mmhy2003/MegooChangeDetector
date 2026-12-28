@@ -3,7 +3,7 @@
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from playwright.async_api import Page
@@ -22,6 +22,9 @@ LONGEST_SCROLLING = 10
 A_LITTLE = 1.5  # seconds, for images that are only a small part of it
 # Seconds between looks. Uneven, so that something that comes back regularly is noticed.
 WAITS = (4, 5, 4, 5)
+# Then a few more in a row, because what flickers can look the same twice by chance. In a simulation of
+# flickering every 0.1 to 1.5 seconds, these missed the least.
+QUICK_WAITS = (0.3, 0.1, 0.1, 0.45, 0.45)
 Kind = Literal["seen", "image"]
 
 
@@ -49,7 +52,8 @@ class _Part:
     place: int  # in the list of targets
     target: "Target"
     shot: Shot | None = None
-    times: int = field(default=0)  # that it has looked the same in a row
+    times: int = 1  # that it has looked the same in a row
+    is_known: bool = False  # it looks as it did the last time
 
 
 async def take(
@@ -64,26 +68,30 @@ async def take(
     that have come meanwhile.
     """
     parts = [_Part(i, target) for i, target in enumerate(targets) if target.shot]
+
+    async def look(part: _Part, *, is_first: bool = False) -> None:
+        before, part.shot = part.shot, await _look(page, part.target, is_first)
+        if before and part.shot:
+            how = (part.target.shot, before, part.shot, part.target.calm)
+            part.times = part.times + 1 if await asyncio.to_thread(alike, *how) else 1
+
     waiting = parts
     for wait in (0, *WAITS):
         if wait:
             await page.wait_for_timeout(wait * 1000)
         await tidy()
         for part in waiting:
-            before, part.shot = part.shot, await _look(page, part.target, is_first=not wait)
-            if part.shot is None:
-                continue
-            if (
-                wait
-                and before
-                and await asyncio.to_thread(alike, part.target.shot, before, part.shot, part.target.calm)
-            ):
-                part.times += 1
-            else:
-                part.times = 1
-            if not part.target.first and await asyncio.to_thread(same, part.place, part.shot):
-                part.times = 99
-        waiting = [p for p in waiting if p.shot and p.times < (3 if p.target.first else 2)]
+            await look(part, is_first=not wait)
+            if part.shot and not part.target.first:
+                part.is_known = await asyncio.to_thread(same, part.place, part.shot)
+        waiting = [part for part in waiting if part.shot and not part.is_known]
+        calm = [part for part in waiting if part.times >= (3 if part.target.first else 2)]
+        for quick in QUICK_WAITS if calm else ():
+            await page.wait_for_timeout(quick * 1000)
+            for part in calm:
+                await look(part)
+            calm = [part for part in calm if part.shot and part.times > 1]
+        waiting = [part for part in waiting if part.shot and part not in calm]
         if not waiting:
             break
     for part in waiting:
