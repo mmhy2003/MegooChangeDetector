@@ -20,7 +20,8 @@ part() { python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)[sys.
 step() { echo "- $1"; }
 
 key mine
-docker compose --progress quiet up -d --build --wait api > "$work/out" 2>&1 || fail "it doesn't start"
+# The helper runs in the checker, whose image could be one of an earlier run.
+{ docker compose --progress quiet build checker && docker compose --progress quiet up -d --build --wait api; } > "$work/out" 2>&1 || fail "it doesn't start"
 in_app fill 20000
 
 step "a backup, while the app runs"
