@@ -199,10 +199,47 @@ async def test_images_that_come_late(take, site, target):
         assert (shot.trouble, shot.image) == ("not_loaded", None)
 
 
-async def test_a_small_image_that_fails_is_part_of_the_look(take):
-    html = '<div id="a" style="width:600px;height:300px;background:#def"><img src="/nowhere" width="50" height="50">Sale</div>'
-    (shot,) = await take(html, SEEN)
-    assert shot.trouble is None
+async def test_images_in_a_part_that_fail(take):
+    def banner(size):
+        return f'<div id="a" style="width:600px;height:300px;background:#def"><img src="/nowhere?1" width="{size}" height="{size}">Sale</div>'
+
+    small, larger = [(await take(banner(size), replace(SEEN, level="clearly")))[0] for size in (50, 200)]
+    assert (small.trouble, small.missing) == (None, ())  # can't make a difference
+    assert (larger.trouble, larger.missing) == (None, ("/nowhere",))
+
+
+async def test_images_that_never_answer_are_waited_for_together(take, site):
+    address = await site.has_picture(jpeg(photo(1)), delay=60)
+    html = "".join(f'<img id="i{n}" src="{address}?{n}" width="200" height="100">' for n in range(8))
+    targets = [Target(f"#i{n}", True, shot=kind) for n in range(4) for kind in ("image", "seen")]
+    start = asyncio.get_running_loop().time()
+    found = await take(html, *targets, same=never)
+    assert [shot.trouble for shot in found] == ["not_loaded"] * 8
+    assert asyncio.get_running_loop().time() - start < 30  # 10 of them until the page counts as quiet
+
+
+async def test_a_thin_image_and_a_part_without_one(take, site):
+    thin = await site.has_picture(jpeg(photo(1, 4, 300)))
+    html = f'<img id="a" src="{thin}" width="600" height="300">'
+    assert [shot.trouble for shot in await take(html, IMAGE, SEEN)] == [None, None]
+    assert await take('<div id="a" style="width:300px;height:200px">Sold out</div>', IMAGE) == [None]
+
+
+async def test_with_patience_it_waits_for_something_late(take):
+    """The page was loaded once more, because it had looked different."""
+    late = """<div id="a" style="width:300px;height:100px;background:#def"></div>
+      <script>setTimeout(() => a.style.background = "red", 6500)</script>"""
+    red = jpeg(Image.new("RGB", (300, 100), "red"))
+
+    def same(i, shot):
+        return compare(shot.image, red).share < 0.05
+
+    quick, patient = [
+        (await take(late, target, same=same))[0] for target in (SEEN, replace(SEEN, patient=True))
+    ]
+    assert (same(0, quick), same(0, patient)) == (False, True)
+    (moving,) = await take(MOVING.format(every=430), replace(SEEN, patient=True), same=never)
+    assert moving.trouble == "moves"
 
 
 # Whether it holds still
@@ -353,7 +390,9 @@ async def test_what_is_in_the_way_has_a_name(take):
     chat = '<div id="chat-4711" class="chat-button flex" style="position:fixed;left:0;top:300px;width:400px;height:300px">Chat</div>'
     (alone,) = await take(TEXT + header + NEAR, SEEN)
     (both,) = await take(TEXT + header + NEAR + chat, SEEN)
-    assert (alone.covered, both.covered) == (("header.site-head",), ("div.chat-button", "header.site-head"))
+    assert [name for name, _ in alone.covered] == ["header.site-head"]
+    assert [name for name, _ in both.covered] == ["div.chat-button", "header.site-head"]
+    assert all(5 <= places <= 15 for _, places in both.covered)
 
 
 async def test_a_box_is_where_the_user_has_drawn_it(take, site):

@@ -44,8 +44,7 @@ class Difference:
 
 def check(jpeg: bytes, size: tuple[int, int]) -> None:
     """Whether it can be used, and has the size that was asked for."""
-    if _open(jpeg).size != size:
-        raise Unusable
+    _open(jpeg, size)
 
 
 def compare(before: bytes, after: bytes) -> Difference:
@@ -79,10 +78,11 @@ def is_blank(jpeg: bytes) -> bool:
     return all(most - least < OTHER_COLOUR for least, most in _open(jpeg).getextrema())
 
 
-def _open(jpeg: bytes) -> Image.Image:
+def _open(jpeg: bytes, size: tuple[int, int] | None = None) -> Image.Image:
     try:
         image = Image.open(io.BytesIO(jpeg), formats=["JPEG"])
-        if image.width * image.height > MOST_PIXELS:  # known before anything is unpacked
+        # Both are known before anything is unpacked.
+        if image.width * image.height > MOST_PIXELS or (size and image.size != size):
             raise Unusable
         return image.convert("RGB")
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):

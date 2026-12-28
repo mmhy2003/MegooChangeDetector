@@ -13,7 +13,7 @@ from app.pages.loading import HEIGHT, WIDTH
 from app.pages.script import call
 from app.pages.shots import Shot, page_height, scroll_through, take
 from app.pages.step import Hide
-from app.pictures.compare import ALIKE
+from app.pictures.compare import Level
 
 LONGEST_TEXT = 200_000  # characters
 READY_WITHIN = 15  # seconds
@@ -57,7 +57,8 @@ class Target:
     # Only how it looks matters: what can be seen there, or its image by itself.
     shot: Literal["seen", "image"] | None = None
     first: bool = False  # there's nothing to compare that with yet
-    calm: float = ALIKE  # how much of it can differ from one look to the next
+    level: Level | None = None  # how different it has to look to be news
+    patient: bool = False  # it did look different a moment ago, so wait for whatever may still come
 
 
 @dataclass(frozen=True)

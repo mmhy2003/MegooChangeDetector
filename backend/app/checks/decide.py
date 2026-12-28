@@ -7,7 +7,7 @@ from uuid import UUID
 
 from app.checks.rules import LOOKS, SEES, Outcome, Rule, Verdict, judge, look, lost_of
 from app.pages.reading import Reading, Target
-from app.pages.shots import Shot
+from app.pages.shots import Shot, alike
 from app.pictures.compare import calm
 
 ANY_CHANGE = Rule()
@@ -29,9 +29,8 @@ class AreaBefore:
         if self.rule.code in SEES:
             kind = "image" if self.rule.code == "replaced" else "seen"
             box = tuple(box) if box else None
-            return Target(
-                selector, exact, box=box, shot=kind, first=self.picture is None, calm=calm(self.rule.wanted)
-            )
+            first = self.picture is None
+            return Target(selector, exact, box=box, shot=kind, first=first, level=self.rule.wanted)
         tracked = self.rule.code == "gone"
         lost = lost_of(self.known) if tracked else None
         return Target(selector, exact, look=self.rule.code in LOOKS, track=tracked, lost=lost)
@@ -46,12 +45,15 @@ class AreaBefore:
             return self.known["seen"] == reading.seen
         return self.rule.code not in LOOKS or self.known["pictures"] == list(reading.pictures)
 
-    def looks_same(self, shot: Shot) -> bool:
-        """Whether there's nothing new about it, so that one look is enough."""
-        if self.picture is None or shot.image is None or list(shot.covered) != self.known["covered"]:
-            return False
-        verdict = look(self.rule, self.name, self.picture, self.known, shot, browser=self.known["browser"])
-        return not verdict.outcome and not verdict.keep_shot
+    def looks_same(self, shot: Shot, earlier: Shot | None = None) -> bool:
+        """Whether there's nothing new about it, so that one look is enough. `earlier`: before the page was
+        loaded once more."""
+        if self.picture is None or not self.known:
+            kind = "image" if self.rule.code == "replaced" else "seen"
+            return bool(earlier and earlier.image) and alike(kind, earlier, shot, calm(self.rule.wanted))
+        browser = self.known.get("browser", "")
+        verdict = look(self.rule, self.name, self.picture, self.known, shot, browser=browser)
+        return not (verdict.outcome or verdict.keep_shot or verdict.trouble)
 
 
 @dataclass(frozen=True)
@@ -122,10 +124,11 @@ def decide(
 
 def _take_over(decision: Decision, area: AreaBefore, verdict: Verdict) -> None:
     decision.look_again |= verdict.look_again
+    if verdict.known or not verdict.trouble:
+        decision.known[area.id] = verdict.known
     if verdict.trouble:
         decision.troubles[area.id] = verdict.trouble
         return
-    decision.known[area.id] = verdict.known
     if verdict.outcome:
         decision.changed.append(ChangedArea(area.id, area.name, verdict.outcome))
 

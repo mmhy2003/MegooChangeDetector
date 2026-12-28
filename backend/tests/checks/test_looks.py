@@ -145,37 +145,45 @@ def test_a_new_browser_draws_a_little_differently():
 def test_something_in_the_way():
     part = Part()
     part.check(0)
-    assert part.check(looks(80, covered=("popup",))) == "part_covered"
+    assert part.check(looks(80, covered=(("popup", 20),))) == "part_covered"
     assert part.loads == 2
-    assert part.check(looks(80, covered=("popup",)), looks(0)) is None  # only the first time
+    assert part.check(looks(80, covered=(("popup", 20),)), looks(0)) is None  # only the first time
     assert part.check(0) is None
 
 
 def test_something_that_was_in_the_way_when_it_was_chosen():
     part = Part()
-    assert part.check(looks(80, covered=("popup",))) is None
-    assert part.check(looks(81, covered=("popup",))) is None
+    assert part.check(looks(80, covered=(("popup", 20),))) is None
+    assert part.check(looks(81, covered=(("popup", 20),))) is None
     assert part.loads == 1
     assert part.check(0) is None  # that's how it looks without it
     assert part.picture == surface(0)
-    assert part.check(looks(80, covered=("popup",))) == "part_covered"
+    assert part.check(looks(80, covered=(("popup", 20),))) == "part_covered"
 
 
 def test_a_popup_over_a_part_that_something_else_covers_anyway():
     """Such as a header that stays in its place."""
-    part, header = Part(), ("header",)
+    part, header = Part(), (("header", 5),)
     part.check(looks(0, covered=header))
     assert part.check(looks(0, covered=header)) is None
-    assert part.check(looks(80, covered=("div.popup", "header"))) == "part_covered"
+    assert part.check(looks(80, covered=(("div.popup", 20), ("header", 5)))) == "part_covered"
     assert part.check(looks(50, covered=header)) == "Banner looks different (50%)"
+
+
+def test_a_popup_without_a_name_over_something_else_without_one():
+    part, chat = Part(), (("div", 6),)
+    part.check(looks(5, covered=chat))
+    assert part.check(looks(6, covered=(("div", 9),))) is None  # a little more or less is the same one
+    assert part.check(looks(80, covered=(("div", 25),))) == "part_covered"
+    assert part.check(looks(5, covered=chat)) is None
 
 
 def test_a_popup_that_comes_only_sometimes_while_choosing():
     part = Part()
-    assert part.check(looks(80, covered=("popup",)), 0) is None
+    assert part.check(looks(80, covered=(("popup", 20),)), 0) is None
     assert part.picture == surface(0)
     part = Part()
-    assert part.check(0, looks(80, covered=("popup",))) == "part_covered"
+    assert part.check(0, looks(80, covered=(("popup", 20),))) == "part_covered"
 
 
 @pytest.mark.parametrize("code", ["looks", "replaced"])
@@ -189,6 +197,56 @@ def test_not_loaded(code):
     assert part.check(missing, 0) is None
     assert part.check(missing) == "not_loaded"
     assert part.check(0) is None
+
+
+def test_an_image_in_it_that_is_missing():
+    part, missing = Part(), ("/photo",)
+    part.check(0)
+    assert part.check(looks(40, missing=missing)) == "not_loaded"
+    assert part.loads == 2
+    assert part.check(looks(40, missing=missing), 0) is None
+    assert part.check(0) is None
+    # One that wasn't there from the start is none of our business. Until it's there.
+    part = Part()
+    part.check(looks(0, missing=missing))
+    assert part.picture == surface(0)
+    assert part.check(looks(30, missing=missing)) == "Banner looks different (30%)"
+    assert part.check(looks(80, missing=(*missing, "/other"))) == "not_loaded"
+    assert part.check(60) is None
+    assert part.picture == surface(60)
+
+
+@pytest.mark.parametrize(
+    ("first", "code"),
+    [
+        (Reading("", (0, 0, *SIZE), shot=Shot(None, SIZE, "not_loaded")), "not_loaded"),
+        (Reading("", (0, 0, *SIZE), shot=Shot(None, SIZE, "moves")), "part_moves"),
+        (looks(90, covered=(("div.popup", 20),)), "part_covered"),
+        (looks(90, missing=("/photo",)), "not_loaded"),
+    ],
+    ids=["not loaded", "moving", "covered", "without an image"],
+)
+def test_a_difference_after_trouble_is_not_confirmed(first, code):
+    part = Part()
+    part.check(0)
+    before = part.before
+    decision = decide([before], [looks(50)], [first], browser="1")
+    assert (decision.troubles, decision.changed) == ({part.id: code}, [])
+
+
+def test_a_part_that_is_another_one_at_random():
+    """Such as a banner of which there are two. Both loads can show the same one."""
+    part = Part()
+    part.check(0)
+    assert part.check(50, 0) is None  # so it varies
+    assert [part.check(50), part.check(50), part.check(0), part.check(50)] == [None] * 4
+    assert [part.check(50), part.check(50)] == [None, "Banner looks different (50%)"]  # it stays
+    # After a while without that, a difference is believed at once again.
+    part = Part()
+    part.check(0)
+    part.check(50, 0)
+    assert [part.check(0) for _ in range(20)] == [None] * 20
+    assert part.check(50) == "Banner looks different (50%)"
 
 
 def test_moving_is_known_without_loading_the_page_again():
@@ -224,7 +282,7 @@ def test_only_what_is_the_same_is_not_looked_at_again():
     assert not part.before.looks_same(shot)
     part.check(0)
     assert part.before.looks_same(shot) and part.before.looks_same(looks(4).shot)
-    for other in (looks(6), looks(0, covered=("popup",)), looks(None, trouble="moves")):
+    for other in (looks(6), looks(0, covered=(("popup", 20),)), looks(None, trouble="moves")):
         assert not part.before.looks_same(other.shot)
 
 
@@ -236,7 +294,7 @@ def test_several_parts_and_which_problem_is_shown():
     trouble = [
         looks(None, trouble="moves"),
         Reading("", (0, 0, *SIZE), shot=Shot(None, SIZE, "not_loaded")),
-        looks(50, covered=("popup",)),
+        looks(50, covered=(("popup", 20),)),
         MISSING,
     ]
     readings = [Reading("9", (0, 0, 1, 1)), *trouble]
@@ -257,7 +315,7 @@ def test_several_parts_and_which_problem_is_shown():
 def test_what_the_browser_is_asked():
     part = Part()
     assert part.before.target(None, True, [1, 2, 30, 40]) == Target(
-        None, True, box=(1, 2, 30, 40), shot="seen", first=True, calm=0.025
+        None, True, box=(1, 2, 30, 40), shot="seen", first=True, level="clearly"
     )
     part.check(0)
     assert not part.before.target("#a", True, None).first

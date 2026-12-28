@@ -48,11 +48,12 @@ def unused() -> ColumnElement[bool]:
         ours = or_(table.before_picture_id == Picture.id, table.after_picture_id == Picture.id)
         return select(table.id).where(ours).exists()
 
+    in_area = or_(Area.picture_id == Picture.id, Area.doubted_picture_id == Picture.id)
     return and_(
         ~in_changes(Change),
         ~in_changes(ChangedText),
         ~select(Watch.id).where(Watch.picture_id == Picture.id).exists(),
-        ~select(Area.id).where(Area.picture_id == Picture.id).exists(),
+        ~select(Area.id).where(in_area).exists(),
         ~select(Preview.id).where(Preview.picture_id == Picture.id).exists(),
     )
 

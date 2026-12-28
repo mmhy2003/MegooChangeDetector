@@ -27,10 +27,11 @@ from app.logins.visits import Access, SignedOut, access, keep, visit
 from app.pages.browser import Chrome
 from app.pages.loading import PageError, go
 from app.pages.reading import Reading, Snapshot, Target, read
+from app.pages.shots import Shot
 from app.pages.step import Step, Tap
 from app.pages.steps import AlreadyDone, Prepared, finish, hide, needs_browser, prepare, steps_from
 from app.pictures import store
-from app.watches.models import Watch
+from app.watches.models import Area, Watch
 from app.watches.schedule import Schedule, next_check
 
 LIMIT = 90  # seconds for one check
@@ -55,6 +56,7 @@ class _Watch:
     login: Access | None
     steps: list[Step]
     doubtful: bool
+    doubted: list[Reading] | None  # how the parts looked in the last check, if that couldn't look twice
     prepared: Prepared = field(default_factory=Prepared)  # of this check, however often it loads the page
 
     @property
@@ -84,7 +86,7 @@ class _Outcome:
     result: _Result | None = None
     problem: PageError | None = None
     signed_out: bool = False
-    doubt: bool = False  # it would have to look again, and may not. The next check does
+    doubt: "Doubt | None" = None  # it would have to look again, and may not. The next check does
     session: Session | None = None  # to keep, because the site has renewed it
 
 
@@ -96,36 +98,56 @@ def _picture(id: UUID | None) -> bytes | None:
         return None
 
 
+NOT_SEEN = Shot(None, (0, 0), "not_loaded")
+
+
+def _doubted(area: Area) -> Reading:
+    """As it was in the last check, if that couldn't look twice."""
+    if area.doubted is None:
+        return Reading(area.text, None)
+    image = _picture(area.doubted_picture_id)
+    trouble = area.doubted["trouble"] or (None if image else "not_loaded")
+    covered = tuple((name, places) for name, places in area.doubted["covered"])
+    return Reading("", None, shot=Shot(image, (0, 0), trouble, covered, tuple(area.doubted["missing"])))
+
+
 def _shown(reading: Reading) -> tuple:
     return reading.text, reading.seen, reading.pictures
 
 
-# Of a PageError that isn't a problem: the page would have to be loaded once more to make sure, and may not.
-DOUBT = "doubt"
+class Doubt(PageError):
+    """It isn't a problem: the page would have to be loaded once more to make sure, and may not."""
+
+    def __init__(self, readings: Sequence[Reading] = ()):
+        super().__init__("doubt")
+        self.readings = readings
 
 
-def _may_look_again(watch: _Watch) -> bool:
+def _may_look_again(watch: _Watch, found: Snapshot) -> bool:
     """Not after a careful tap, which would be done again. If the next check finds the same, it's believed."""
     if not watch.prepared.done:
         return True
     if watch.doubtful:
         return False
-    raise PageError(DOUBT)
+    raise Doubt(found.readings)
 
 
-async def _read(page: Page, watch: _Watch, quickly: bool = False) -> Snapshot:
-    """The page as the user has got it ready."""
+async def _read(
+    page: Page, watch: _Watch, quickly: bool = False, earlier: Sequence[Reading] | None = None
+) -> Snapshot:
+    """The page as the user has got it ready. `earlier` is what was there before it was loaded once more."""
     steps, prepared = watch.steps, watch.prepared
     how = {"picture": not quickly, "wait": not quickly, "same": watch.is_same}
-    how["same_shot"] = lambda i, shot: watch.areas[i].looks_same(shot)
+    how["same_shot"] = lambda i, shot: watch.areas[i].looks_same(shot, earlier[i].shot if earlier else None)
+    targets = [replace(target, patient=earlier is not None) for target in watch.targets]
     if steps:
         keep_shown = [target.selector for target in watch.targets]
         try:
             await prepare(page, steps, prepared, keep_shown)
         except AlreadyDone:
-            raise PageError(DOUBT) from None
+            raise Doubt from None
         how |= {"hide": hide(steps), "late": lambda: finish(page, steps, prepared, keep_shown)}
-    return await read(page, watch.targets, **how)
+    return await read(page, targets, **how)
 
 
 class Checks:
@@ -178,8 +200,8 @@ class Checks:
                     await queue.retry(db, job, self.clock())
                 return
             outcome = _Outcome(problem=error)
-        if outcome.problem and outcome.problem.code == DOUBT:
-            outcome = replace(outcome, problem=None, doubt=True)
+        if isinstance(outcome.problem, Doubt):
+            outcome = replace(outcome, problem=None, doubt=outcome.problem)
         await self._save(job, watch, outcome)
 
     async def _load(self, job: Job) -> _Watch | None:
@@ -216,13 +238,15 @@ class Checks:
                 login=login,
                 steps=steps,
                 doubtful=watch.doubtful,
+                doubted=[_doubted(area) for area in watch.areas] if watch.doubtful else None,
             )
 
-    async def _decide(self, watch: _Watch, snapshot: Snapshot, earlier: Snapshot | None = None) -> Decision:
-        """In a thread, because comparing pictures takes a while. `earlier`: of the same check."""
+    async def _decide(
+        self, watch: _Watch, snapshot: Snapshot, earlier: Sequence[Reading] | None = None
+    ) -> Decision:
+        """In a thread, because comparing pictures takes a while."""
         browser = (await self.chrome.browser()).version
-        readings = snapshot.readings, earlier and earlier.readings
-        return await asyncio.to_thread(decide, watch.areas, *readings, browser=browser)
+        return await asyncio.to_thread(decide, watch.areas, snapshot.readings, earlier, browser=browser)
 
     # Looking at the page
 
@@ -232,9 +256,10 @@ class Checks:
         else:
             result = await self._look_the_usual_way(watch, more_time)
 
-        if result.decision.look_again and _may_look_again(watch):
-            snapshot = await self._visit(watch, False if watch.automatic else bool(result.quickly), more_time)
-            decision = await self._decide(watch, snapshot, result.snapshot)
+        if result.decision.look_again and _may_look_again(watch, result.snapshot):
+            quickly, earlier = False if watch.automatic else bool(result.quickly), result.snapshot.readings
+            snapshot = await self._visit(watch, quickly, more_time, earlier)
+            decision = await self._decide(watch, snapshot, earlier)
             quickly = result.quickly
             if watch.automatic:
                 # If the browser finds what the quick way didn't, stay with the browser.
@@ -250,15 +275,15 @@ class Checks:
     async def _look_the_usual_way(self, watch: _Watch, more_time: MoreTime) -> _Result:
         quickly = bool(watch.quickly)
         try:
-            snapshot = await self._visit(watch, quickly, more_time)
+            snapshot = await self._visit(watch, quickly, more_time, watch.doubted)
         except PageError as error:
             # Only a browser gets through Cloudflare's check, whatever the user has chosen.
             helps = error.code == "cloudflare" or (watch.automatic and error.code == "refused")
             if not (quickly and helps):
                 raise
             quickly = False
-            snapshot = await self._visit(watch, quickly, more_time)
-        return _Result(snapshot, await self._decide(watch, snapshot), quickly)
+            snapshot = await self._visit(watch, quickly, more_time, watch.doubted)
+        return _Result(snapshot, await self._decide(watch, snapshot, watch.doubted), quickly)
 
     async def _compare_ways(self, watch: _Watch, more_time: MoreTime) -> _Result:
         """Reads the page both ways, to find out if the quick one is good enough."""
@@ -299,16 +324,17 @@ class Checks:
 
         async def look(page: Page) -> _Result:
             try:
-                snapshot = await _read(page, watch)
+                snapshot = await _read(page, watch, earlier=watch.doubted)
             except PageError as error:
                 if error.code != "step_failed" or watch.prepared.done:
                     raise
                 await go(page, watch.url, LIMIT)
-                snapshot = await _read(page, watch)
-            decision = await self._decide(watch, snapshot)
-            if decision.look_again and _may_look_again(watch):
+                snapshot = await _read(page, watch, earlier=watch.doubted)
+            decision = await self._decide(watch, snapshot, watch.doubted)
+            if decision.look_again and _may_look_again(watch, snapshot):
                 await go(page, watch.url, LIMIT)
-                earlier, snapshot = snapshot, await _read(page, watch)
+                earlier = snapshot.readings
+                snapshot = await _read(page, watch, earlier=earlier)
                 decision = await self._decide(watch, snapshot, earlier)
             return _Result(snapshot, decision, None)
 
@@ -322,12 +348,14 @@ class Checks:
             return _Outcome(problem=visited.found, session=visited.session)
         return _Outcome(visited.found, session=visited.session)
 
-    async def _visit(self, watch: _Watch, quickly: bool, more_time: MoreTime) -> Snapshot:
+    async def _visit(
+        self, watch: _Watch, quickly: bool, more_time: MoreTime, earlier: Sequence[Reading] | None = None
+    ) -> Snapshot:
         browser = await self.chrome.browser()
         for again in (True, False):
             async with self.doors.open(browser, watch.url, quickly=quickly, more_time=more_time) as page:
                 try:
-                    return await _read(page, watch, quickly)
+                    return await _read(page, watch, quickly, earlier)
                 except PageError as error:
                     if error.code != "step_failed" or watch.prepared.done or not again:
                         raise
@@ -360,21 +388,37 @@ class Checks:
                 await transaction.rollback()  # another checker has it by now
                 return
             watch.last_checked_at = now
-            watch.doubtful = outcome.doubt
+            watch.doubtful = outcome.doubt is not None
+            unused = await self._keep_doubted(db, watch, before, outcome.doubt)
             used = {str(i): now.isoformat() for i in before.prepared.used}
             watch.steps_used = watch.steps_used | used
-            if outcome.doubt:
-                await tell(db, "watch", watch.id)
-                return
             if outcome.problem:
                 watch.missing_areas = []
                 self._set_problem(watch, outcome.problem.code, outcome.problem.detail)
-            else:
-                unused = await self._save_result(db, watch, before, outcome.result)
-            await alert_about_problem(db, watch, now, self.channels)
+            elif outcome.result:
+                unused += await self._save_result(db, watch, before, outcome.result)
+            if not outcome.doubt:
+                await alert_about_problem(db, watch, now, self.channels)
             await tell(db, "watch", watch.id)
         for picture in unused:
             store.path(picture).unlink(missing_ok=True)
+
+    async def _keep_doubted(
+        self, db: AsyncSession, watch: Watch, before: _Watch, doubt: Doubt | None
+    ) -> list[UUID]:
+        """How the parts look, for the next check. Gives back the pictures that aren't needed any more."""
+        shots = {a.id: r.shot for a, r in zip(before.areas, doubt.readings, strict=False)} if doubt else {}
+        olds = [area.doubted_picture_id for area in watch.areas if area.doubted_picture_id]
+        for area in watch.areas:
+            area.doubted = area.doubted_picture_id = None
+            if doubt and area.rule in SEES:
+                shot = shots.get(area.id) or NOT_SEEN
+                area.doubted = {"trouble": shot.trouble, "covered": shot.covered, "missing": shot.missing}
+                if shot.image:
+                    picture = await store.save(db, shot.image, shot.size, {}, self.clock())
+                    area.doubted_picture_id = picture.id
+        await db.flush()
+        return [picture for picture in olds if await store.forget_if_unused(db, picture)]
 
     async def _save_result(
         self, db: AsyncSession, watch: Watch, before: _Watch, result: _Result

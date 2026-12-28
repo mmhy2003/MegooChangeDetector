@@ -612,7 +612,8 @@
     return place[2] >= 1 && place[3] >= 1 ? place : null;
   }
 
-  const PLACEHOLDER = 8; // pixels. Something smaller stands there until the real image has been loaded
+  const PLACEHOLDER = 8; // pixels each way. Something smaller stands there until the real image has been loaded
+  const isPlaceholder = ({ complete, naturalWidth, naturalHeight }) => complete && naturalWidth < PLACEHOLDER && naturalHeight < PLACEHOLDER;
 
   /** The picture that a part is about: the largest one in it. */
   function mainPicture(element) {
@@ -629,32 +630,46 @@
   function fileOf(picture) {
     if (picture.localName === "video") return picture.poster || null;
     if (picture.localName !== "img") return backgroundOf(picture) ?? null;
-    const isSmall = picture.complete && picture.naturalWidth < PLACEHOLDER;
-    return (isSmall && backgroundOf(picture)) || picture.currentSrc || picture.src;
+    return (isPlaceholder(picture) && backgroundOf(picture)) || picture.currentSrc || picture.src;
   }
 
-  const stateOf = (image) => (!image.complete || (image.naturalWidth > 0 && image.naturalWidth < PLACEHOLDER) ? "waiting" : image.naturalWidth ? "ready" : "failed");
+  function stateOf(image) {
+    if (image.complete && !image.naturalWidth) return "failed";
+    return !image.complete || isPlaceholder(image) ? "waiting" : "ready";
+  }
 
-  /** Whether the images of a part are there. Those in a part that is about more only count if they fill half of it. */
-  function imagesOf({ selector, exact, box, shot }) {
+  /**
+   * Whether the images of a part are there. If one that fills half of it isn't, there's nothing to compare. Others
+   * are `missing` if they could make a difference: from `least` of the surface on, all of them together.
+   */
+  function imagesOf({ selector, exact, box, shot, least }) {
     const element = box ? null : partOf({ selector, exact });
     if (shot === "image") {
-      const picture = element && mainPicture(element);
-      if (!picture) return "failed";
-      return picture.localName === "img" && fileOf(picture) === (picture.currentSrc || picture.src) ? stateOf(picture) : "ready";
+      const picture = mainPicture(element);
+      if (!picture) return { state: "no picture", missing: [] };
+      const isItself = picture.localName === "img" && fileOf(picture) === (picture.currentSrc || picture.src);
+      return { state: isItself ? stateOf(picture) : "ready", missing: [] };
     }
     const [left, top, width, height] = box ?? boxOf(element);
     // An image that isn't there yet can push a box down.
-    if (box && [...document.images].some((image) => !image.complete && boxOf(image)[1] < top)) return "waiting for others";
-    const states = [...(element ?? document).querySelectorAll("img"), ...(element?.localName === "img" ? [element] : [])].map((image) => {
+    const isPushed = box && [...document.images].some((image) => !image.complete && boxOf(image)[1] < top);
+    const names = [];
+    let [surface, isWaiting] = [0, false];
+    for (const image of element?.localName === "img" ? [element] : (element ?? document).querySelectorAll("img")) {
+      const state = stateOf(image);
+      if (state === "ready" || (state === "waiting" && backgroundOf(image)) || !isVisible(image)) continue;
       const [x, y, wide, tall] = boxOf(image);
       const [shownWide, shownTall] = [Math.min(x + wide, left + width) - Math.max(x, left), Math.min(y + tall, top + height) - Math.max(y, top)];
-      if (shownWide <= 0 || shownTall <= 0 || !isVisible(image)) return "ready";
-      const state = stateOf(image);
-      if (shownWide * shownTall >= (width * height) / 2) return state === "waiting" && backgroundOf(image) ? "ready" : state;
-      return image.complete ? "ready" : "waiting a little";
-    });
-    return ["failed", "waiting", "waiting a little"].find((state) => states.includes(state)) ?? "ready";
+      if (shownWide <= 0 || shownTall <= 0) continue;
+      const share = (shownWide * shownTall) / (width * height);
+      if (share >= 0.5) return { state, missing: [] };
+      names.push(nameOf(image.currentSrc || image.src) ?? "");
+      surface += share;
+      isWaiting ||= state === "waiting";
+    }
+    const isMissed = surface >= least;
+    const state = isPushed || (isMissed && isWaiting) ? "waiting for some" : names.length ? "waiting a little" : "ready";
+    return { state, missing: isMissed ? names.sort() : [] };
   }
 
   const ALONE = "data-megoo-alone";
@@ -762,13 +777,13 @@
     return null;
   }
 
-  /** The names of what lies in front of a part, in a picture that is taken from the top of the page. */
+  /** What lies in front of a part, in a picture that is taken from the top of the page: names, and at how many of 25 places. */
   function coversOf({ selector, exact, box, tallest }) {
     const element = box ? null : partOf({ selector, exact });
     const [left, top, width, whole] = box ?? boxOf(element);
     const height = Math.min(whole, tallest);
     const half = halfOfThePage();
-    const covers = new Map(); // each with how many places it covers
+    const covers = new Map();
     for (let row = 0; row < 5; row++) {
       const y = top + (row + 0.5) * (height / 5);
       const isFar = y >= innerHeight; // what is fixed to the window isn't there in the picture
@@ -776,19 +791,20 @@
       for (let column = 0; column < 5; column++) {
         const found = deepest(left + (column + 0.5) * (width / 5) - scrollX, y - scrollY, { behind: isFar });
         const cover = found && whatIsInTheWay(found, element, width * height, half);
-        if (cover) covers.set(cover, (covers.get(cover) ?? 0) + 1);
+        if (!cover) continue;
+        const name = nameOfCover(cover);
+        covers.set(name, (covers.get(name) ?? 0) + 1);
       }
     }
     scrollTo({ left: 0, top: 0, behavior: "instant" });
-    const names = [...covers].filter(([, count]) => count >= 3).map(([cover]) => nameOfCover(cover));
-    return [...new Set(names)].sort();
+    return [...covers].filter(([, places]) => places >= 3).sort();
   }
 
   /** Everything that has to be known before a picture of a part is taken. Leaves the page at its top. */
   function examine(part) {
     scrollTo({ left: 0, top: 0, behavior: "instant" });
     const place = placeOf(part);
-    return place && { place, state: imagesOf(part), covered: part.shot === "seen" ? coversOf(part) : [] };
+    return place && { place, ...imagesOf(part), covered: part.shot === "seen" ? coversOf(part) : [] };
   }
 
   const functions = { placeOf, examine, showAlone, aloneState, darken, endAlone, read, pickable: pickableThings, cover, deepest, tapOn, pathTo, atItsPlace, lookAlikes, follow, tappables, isReachable, scrollOn, scrollBack, hide, partAt };

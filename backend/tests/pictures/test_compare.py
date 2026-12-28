@@ -138,6 +138,12 @@ def test_the_size_has_to_be_the_one_that_was_asked_for():
         check(GOOD, (800, 401))
 
 
+def test_the_size_is_known_before_it_is_unpacked(monkeypatch):
+    monkeypatch.setattr(Image.Image, "convert", None)
+    with pytest.raises(Unusable):
+        check(GOOD, (800, 401))
+
+
 def test_whether_there_is_anything_to_see():
     white = Image.new("RGB", (200, 100), "white")
     assert is_blank(jpeg(white))

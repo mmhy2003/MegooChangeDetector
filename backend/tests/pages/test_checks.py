@@ -971,7 +971,7 @@ async def test_old_pictures_go_and_a_starting_picture_is_kept(seeing, site, db, 
     await seeing.check()
     assert seeing.now.areas[0].picture_id == kept
     # What was in the way is gone, so the picture is another one, without a change.
-    await db.execute(update(Area).values(known={"browser": "0", "covered": ["div.popup"]}))
+    await db.execute(update(Area).values(known={"browser": "0", "covered": {"div.popup": 20}}))
     await db.commit()
     await seeing.check()
     assert seeing.now.areas[0].picture_id != kept
@@ -1001,3 +1001,33 @@ async def test_an_edit_during_a_check_keeps_no_picture(seeing, watch, site, sess
     await site.shows(banner("red"))
     now = await watch.check()
     assert (now.areas[0].picture_id, now.areas[0].known, await count(db, Change)) == (None, None, 0)
+
+
+async def test_a_photo_in_a_banner_that_does_not_load(seeing, site):
+    address = await site.has_picture(jpeg(product(RED)))
+    html = banner(inside=f'<img src="{address}" width="300" height="240">')
+    await site.shows(html)
+    assert await seeing.start() == []
+    await site.has_picture(jpeg(product(RED)), misses=99)
+    assert await seeing.check() == "not_loaded"
+    await site.has_picture(jpeg(product(RED)))
+    assert await seeing.check() == []
+
+
+async def test_a_careful_tap_and_an_advert_that_is_another_one_each_time(seeing, watch, site, db):
+    """What the check before has seen is what this one has to find again."""
+    advert = """<script>x.style.background = `hsl(${Math.random() * 360} 90% 50%)`</script>"""
+    await site.shows(risky(site, banner()))
+    steps = [tap("Order now", careful=True)]
+    await seeing.start(steps=steps)
+    assert await seeing.check() == []
+    assert seeing.now.areas[0].picture_id
+    await site.shows(risky(site, banner(more=advert)))
+    found = await seeing.check(4)
+    assert found == [[], "part_moves", "part_moves", "part_moves"]  # the problem stays while it's in doubt
+    assert await count(db, Change) == 0
+    await site.shows(risky(site, banner()))
+    assert await seeing.check() == []
+    assert (seeing.now.areas[0].doubted, seeing.now.areas[0].doubted_picture_id) == (None, None)
+    used = {seeing.now.picture_id, seeing.now.areas[0].picture_id}
+    assert set(await db.scalars(select(Picture.id))) == used

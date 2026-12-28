@@ -17,6 +17,14 @@ def upgrade() -> None:
     )
     op.add_column("area", sa.Column("picture_id", sa.Uuid(), nullable=True))
     op.create_foreign_key("area_picture", "area", "picture", ["picture_id"], ["id"], ondelete="SET NULL")
+    op.add_column("area", sa.Column("doubted_picture_id", sa.Uuid(), nullable=True))
+    op.add_column(
+        "area",
+        sa.Column("doubted", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=True),
+    )
+    op.create_foreign_key(
+        "area_doubted_picture", "area", "picture", ["doubted_picture_id"], ["id"], ondelete="SET NULL"
+    )
     op.add_column("changed_text", sa.Column("before_picture_id", sa.Uuid(), nullable=True))
     op.add_column("changed_text", sa.Column("after_picture_id", sa.Uuid(), nullable=True))
     op.add_column(
@@ -58,6 +66,9 @@ def downgrade() -> None:
     op.drop_column("changed_text", "places")
     op.drop_column("changed_text", "after_picture_id")
     op.drop_column("changed_text", "before_picture_id")
+    op.drop_constraint("area_doubted_picture", "area", type_="foreignkey")
+    op.drop_column("area", "doubted")
+    op.drop_column("area", "doubted_picture_id")
     op.drop_constraint("area_picture", "area", type_="foreignkey")
     op.drop_column("area", "picture_id")
     op.drop_column("area", "box")

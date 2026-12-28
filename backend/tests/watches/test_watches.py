@@ -418,7 +418,7 @@ async def test_what_starts_a_picture_over(db, signed_in, create, clock, monkeypa
     monkeypatch.setattr(store, "folder", lambda: tmp_path)
     watch = await create(areas=[BOX, LOOKS])
     picture = await store.save(db, b"x", (1, 1), {}, clock())
-    known = {"browser": "1", "covered": []}
+    known = {"browser": "1", "covered": {}}
 
     async def then(**change):
         values = {"text": "", "known": known, "picture_id": picture.id}

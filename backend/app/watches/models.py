@@ -96,10 +96,16 @@ class Area(Base):
     picture_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("picture.id", ondelete="SET NULL", name="area_picture")
     )
+    # How it looked in the last check, if that couldn't look twice, see Watch.doubtful.
+    doubted_picture_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("picture.id", ondelete="SET NULL", name="area_doubted_picture")
+    )
+    doubted: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
     def start_over(self) -> None:
         """What was there before says nothing any more. The next check is like the first one."""
         self.text = self.told = self.known = self.picture_id = None
+        self.doubted = self.doubted_picture_id = None
 
     @property
     def tells(self) -> Rule:
