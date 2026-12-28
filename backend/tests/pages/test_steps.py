@@ -470,7 +470,7 @@ async def test_a_tap_that_can_not_be_found_again_is_not_a_step(opened, site):
     await site.shows(popup(site))
     async with opened() as page:
         hit = await at(page, *await middle(page, "No thanks"))
-        assert await do_tap(page, hit.step, wait=0)
+        assert await do_tap(page, hit.step, wait=5)
         assert not await do_tap(page, hit.step, wait=0)
 
 

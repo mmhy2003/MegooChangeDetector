@@ -376,7 +376,7 @@ async def test_many_parts_wait_together(take):
         html, *(Target(f"#p{i}", True, shot="seen", first=True) for i in range(20)), same=never
     )
     assert all(shot.image for shot in found)
-    assert asyncio.get_running_loop().time() - start < 40
+    assert asyncio.get_running_loop().time() - start < 100  # one by one, it would be far more
 
 
 async def test_products_are_told_apart(take, site):

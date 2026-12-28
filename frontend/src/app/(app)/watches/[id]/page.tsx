@@ -184,7 +184,7 @@ function AreaText({ area }: { area: Area }) {
           area.picture_id ? (
             <a href={`/api/pictures/${area.picture_id}`} target="_blank" rel="noopener" className="my-1 block w-fit max-w-full overflow-hidden rounded-md border bg-white outline-offset-2 focus-visible:outline-2">
               {/* eslint-disable-next-line @next/next/no-img-element -- it's private, and has its right size already */}
-              <img src={`/api/pictures/${area.picture_id}`} alt={`${name}, as it was last`} className="h-auto max-h-40 min-h-11 w-auto max-w-full object-cover object-top" />
+              <img src={`/api/pictures/${area.picture_id}`} alt={`${name}, as it was last`} className="h-auto max-h-40 min-h-11 w-auto max-w-full min-w-11 object-cover object-top" />
             </a>
           ) : (
             "No picture yet."
