@@ -159,7 +159,7 @@ async def suggest(id: UUID, body: SuggestIn, request: Request, db: Db) -> None:
         raise AppError(409, "not_ready", "The page isn't there yet.")
     model = await model_by_choice(db, body.ai_model_id)
     if model is None:
-        raise AppError(409, "no_model", "There's no AI model that works. Add one in Settings.")
+        raise AppError(409, "no_model", "There's no AI model that works. Add one in Settings, under AI.")
     preview.suggesting, preview.suggested, preview.suggestion_message = "working", [], None
     preview.wish, preview.ai_model_id = body.wish, model.id
     preview.find = body.find.model_dump() if body.find else None

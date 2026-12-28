@@ -34,7 +34,7 @@ export default async function ChangesLayout({ children }: LayoutProps<"/">) {
               <p className="text-sm wrap-anywhere">{problem} Until then, you hear about every change.</p>
               <div className="mt-2 grid sm:justify-items-start">
                 <Button asChild variant="destructive">
-                  <Link href="/settings#ai">See the settings</Link>
+                  <Link href="/settings/ai">See the settings</Link>
                 </Button>
               </div>
             </div>

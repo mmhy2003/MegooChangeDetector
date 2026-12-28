@@ -28,7 +28,7 @@ export function Channel({ title, setting, label, channel, children }: Props) {
 
   return (
     <div className="grid gap-3 rounded-xl border bg-card p-3">
-      <h3 className="font-semibold">{title}</h3>
+      <h2 className="font-semibold">{title}</h2>
       <FormError>{channel.problem}</FormError>
       {children}
       {(channel.ready || channel.problem) && (

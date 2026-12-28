@@ -24,7 +24,7 @@ function Broken({ name, problem }: { name: string; problem: string }) {
       <p className="text-sm">{problem}</p>
       <div className="mt-2 grid sm:justify-items-start">
         <Button asChild variant="destructive">
-          <Link href="/settings#alerts">See the settings</Link>
+          <Link href="/settings/alerts">See the settings</Link>
         </Button>
       </div>
     </div>
@@ -41,7 +41,7 @@ function AlertsAreOff() {
       </p>
       <div className="flex flex-wrap gap-2">
         <Button asChild>
-          <Link href="/settings#alerts">Turn on</Link>
+          <Link href="/settings/alerts">Turn on</Link>
         </Button>
         <Button
           variant="ghost"

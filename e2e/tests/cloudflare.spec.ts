@@ -112,7 +112,7 @@ test("signing in to a site behind a challenge", async ({ page }) => {
 });
 
 test("Settings says that it's ready", async ({ page }) => {
-  await page.goto("/settings");
+  await page.goto("/settings/cloudflare");
   const line = page.getByRole("region", { name: "Cloudflare" });
   await expect(line).toContainText("FlareSolverr is on.");
   await line.scrollIntoViewIfNeeded();

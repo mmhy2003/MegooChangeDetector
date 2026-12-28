@@ -184,7 +184,7 @@ test("watched text is never run as HTML", async ({ page }) => {
 });
 
 test("choosing how long pictures are kept", async ({ page }) => {
-  await page.goto("/settings");
+  await page.goto("/settings/general");
   await expect(page.getByLabel("Keep pictures for")).toHaveValue("90");
   await page.getByLabel("Keep pictures for").selectOption("1 year");
   await expect(page.getByText("Saved")).toBeVisible();

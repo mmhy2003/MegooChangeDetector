@@ -22,7 +22,7 @@ test("without FlareSolverr, the watch and Settings say how to turn it on", async
   await expect(page.getByText("Cloudflare asks for a check")).toBeVisible();
   await expect(page.getByText(/COMPOSE_PROFILES=cloudflare/)).toBeVisible();
   await checkScreen(page);
-  await page.goto("/settings");
+  await page.goto("/settings/cloudflare");
   await expect(page.getByRole("region", { name: "Cloudflare" })).toContainText("COMPOSE_PROFILES=cloudflare");
   await checkScreen(page);
 });

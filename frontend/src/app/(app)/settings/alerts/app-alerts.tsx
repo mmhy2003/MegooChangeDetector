@@ -24,7 +24,7 @@ const WHY_NOT: Record<Exclude<PushSupport, "ready">, ReactNode> = {
       <ol className="mt-2 list-decimal space-y-1 pl-5">
         <li>Tap Share.</li>
         <li>Tap “Add to Home Screen”.</li>
-        <li>Open Megoo from there, and come back to Settings.</li>
+        <li>Open Megoo from there, and come back to Alerts in Settings.</li>
       </ol>
     </>
   ),

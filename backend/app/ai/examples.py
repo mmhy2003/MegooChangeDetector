@@ -253,7 +253,7 @@ async def main() -> None:
     async with sessions() as db:
         model = await model_by_choice(db, None)
     if model is None:
-        sys.exit("There's no AI model that works. Add one in the app, under Settings.")
+        sys.exit("There's no AI model that works. Add one in the app, under Settings, AI.")
     bad = await try_all(make_asker(sessions, clock.now), model)
     async with sessions() as db:
         if (after := await db.get(AiModel, model.id)) and after.problem:

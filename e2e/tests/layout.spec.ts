@@ -38,3 +38,21 @@ test("skip to content works", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.locator("#content")).toBeFocused();
 });
+
+test("settings: the list, and the section beside it or in its place", async ({ page, viewport }) => {
+  const wide = viewport!.width >= 600;
+  const list = page.getByRole("navigation", { name: "Settings" });
+  await page.goto("/settings");
+  await expect(list.getByRole("link")).toHaveCount(5);
+  await expect(page.getByLabel("Time zone")).toBeVisible({ visible: wide });
+  await list.getByRole("link", { name: /^Alerts/ }).click();
+  await expect(page).toHaveURL("/settings/alerts");
+  await expect(page.getByRole("heading", { name: "Alerts", level: 1 })).toBeVisible();
+  await expect(list).toBeVisible({ visible: wide });
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Alerts", level: 1 })).toBeVisible();
+  if (wide) await page.goBack();
+  else await page.getByRole("link", { name: "Back" }).click();
+  await expect(page).toHaveURL("/settings");
+  await expect(list).toBeVisible();
+});

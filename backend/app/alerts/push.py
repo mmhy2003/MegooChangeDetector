@@ -68,14 +68,14 @@ class Push:
                 "The push service refuses alerts from this installation. "
                 "Remove your devices, and turn alerts on again."
             )
-        raise GaveUp("No device receives alerts any more. Turn them on again in Settings.")
+        raise GaveUp("No device receives alerts any more. Turn them on again in Settings, under Alerts.")
 
     async def send_test(self, id: UUID) -> None:
         async with self._sessions() as db:
             device = await db.get(PushDevice, id)
         if device is None:
             raise _gone()
-        test = Alert(id=uuid4(), title="Megoo", body="This is a test. Alerts arrive here.", path="/settings")
+        test = Alert(id=uuid4(), title="Megoo", body="This is a test. Alerts arrive here.", path="/settings/alerts")
         try:
             (answer,) = await self._send_to([device], test)
         except GaveUp as error:

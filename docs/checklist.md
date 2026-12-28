@@ -26,7 +26,7 @@ It can't enter codes or solve captchas. Then it asks you, as without it.
 
 ## 3. App alerts
 
-For each device: under **Settings**, turn alerts on, and choose **Send test**.
+For each device: under **Settings**, **Alerts**, turn alerts on, and choose **Send test**.
 
 - [ ] Android: the test arrives with the app closed. A tap opens the app.
 - [ ] iPhone: the same, after adding the app to the Home Screen.
@@ -34,17 +34,17 @@ For each device: under **Settings**, turn alerts on, and choose **Send test**.
 - [ ] Switch a phone off for 10 minutes, and send a test in the meantime. It arrives when the phone is on again.
 - [ ] A real change of a page arrives, and a tap opens that change.
 
-If nothing arrives, look at what Settings says about app alerts, and check that the "Address of this app" there is right.
+If nothing arrives, look at what **Settings**, **Alerts** says about app alerts, and check that the "Address of this app" there is right.
 
 ## 4. Telegram
 
-- [ ] Connect a bot with the steps under **Settings**. The app asks whether it's you.
+- [ ] Connect a bot with the steps under **Settings**, **Alerts**. The app asks whether it's you.
 - [ ] A change arrives. **Open page**, **Pause** and **Resume** work.
 - [ ] With AI: **Not useful** answers "Thanks. AI will remember that."
 
 ## 5. A real AI model
 
-- [ ] Add a model under **Settings**, at **AI**. It says "Works."
+- [ ] Add a model under **Settings**, **AI**. It says "Works."
 - [ ] Run `make try-ai`. "Missed" and "Failed" are 0. A few too many alerts are fine. With a hosted model, this costs a few cents.
 - [ ] Add a watch for a real page with "What matters to you". It takes less than a minute, and AI finds the right part.
 - [ ] After a week: look at what AI ignored. Was anything among it that you'd have wanted to hear about?

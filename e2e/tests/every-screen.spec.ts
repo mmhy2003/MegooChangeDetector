@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 import { checkScreen, restyle, watchForErrors } from "./screens.ts";
 import { ALL_SIZES, SHOWN, SIGNED_IN, type Shown } from "../sizes.ts";
@@ -15,6 +15,11 @@ const SCREENS: Record<string, (shown: Shown) => string[]> = {
   "(app)/logins/[id]/page.tsx": ({ login }) => [`/logins/${login}`],
   "(app)/logins/new/page.tsx": () => ["/logins/new"],
   "(app)/logins/page.tsx": () => ["/logins"],
+  "(app)/settings/account/page.tsx": () => ["/settings/account"],
+  "(app)/settings/ai/page.tsx": () => ["/settings/ai"],
+  "(app)/settings/alerts/page.tsx": () => ["/settings/alerts"],
+  "(app)/settings/cloudflare/page.tsx": () => ["/settings/cloudflare"],
+  "(app)/settings/general/page.tsx": () => ["/settings/general"],
   "(app)/settings/page.tsx": () => ["/settings"],
   "(app)/watches/[id]/edit/page.tsx": ({ arabic, looks }) => [`/watches/${arabic}/edit`, `/watches/${looks}/edit`],
   "(app)/watches/[id]/page.tsx": ({ long, arabic, looks }) => [`/watches/${long}`, `/watches/${arabic}`, `/watches/${looks}`],
@@ -60,6 +65,7 @@ test("titles say what's open", async ({ page }) => {
     [`/watches/${arabic}/edit`, /^Edit موعد.* · Megoo$/],
     [`/changes/${change}`, /فبراير.* · Megoo$/],
     [`/logins/${login}`, /^Donaudampf.* · Megoo$/],
+    ["/settings/alerts", /^Alerts · Megoo$/],
     ["/nothing/here", /^This page doesn't exist · Megoo$/],
   ];
   for (const [path, title] of titles) {
@@ -86,20 +92,24 @@ test("in forced colours, what changed can be told apart", async ({ page }) => {
   const [mark, plain] = [page.locator("ins").first(), page.locator("dd").first()];
   const looks = (locator: typeof mark) => locator.evaluate((e) => { const s = getComputedStyle(e); return [s.backgroundColor, s.textDecorationLine, s.borderStyle, s.outlineStyle].join(); });
   expect(await looks(mark)).not.toBe(await looks(plain));
-  await page.goto("/settings");
-  const focusable = [
-    page.getByRole("radio", { name: "Device" }),
-    page.getByRole("button", { name: "Change password" }),
-    page.getByLabel("Current password"),
-    page.getByLabel("Time zone"),
-    page.getByRole("link", { name: "Watches" }),
+  const focusable: [string, Locator[]][] = [
+    ["/settings/account", [page.getByRole("button", { name: "Change password" }), page.getByLabel("Current password"), page.getByRole("link", { name: "Watches" })]],
+    ["/settings", [page.getByRole("link", { name: /^Alerts/ })]],
+    ["/settings/general", [page.getByRole("radio", { name: "Device" }), page.getByLabel("Time zone")]],
   ];
-  for (const control of focusable) {
-    await page.keyboard.press("Tab"); // so that the browser knows it's about the keyboard
-    await control.focus();
-    const outline = await control.evaluate((e) => [e, e.closest("label")].some((x) => x && getComputedStyle(x).outlineStyle !== "none" && getComputedStyle(x).outlineWidth !== "0px"));
-    expect(outline, String(control)).toBe(true);
+  for (const [path, controls] of focusable) {
+    await page.goto(path);
+    for (const control of controls) {
+      await page.keyboard.press("Tab"); // so that the browser knows it's about the keyboard
+      await control.focus();
+      const outline = await control.evaluate((e) => [e, e.closest("label")].some((x) => x && getComputedStyle(x).outlineStyle !== "none" && getComputedStyle(x).outlineWidth !== "0px"));
+      expect(outline, String(control)).toBe(true);
+    }
   }
+  await page.goto("/settings");
+  const dot = page.getByText("Needs you").first().locator("..");
+  expect(await dot.evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe("solid"); // a background would be gone
+  await page.goto("/settings/general");
   const [on, off] = [page.locator("label:has(input:checked)").first(), page.locator("label:has(input[type=radio]:not(:checked))").first()];
   expect(await looks(on)).not.toBe(await looks(off));
 });

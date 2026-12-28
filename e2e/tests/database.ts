@@ -48,3 +48,7 @@ export const setFoundAt = (watch: string, foundAt: string) => run(`UPDATE change
 
 /** As if their time was over. */
 export const forgetPictures = () => run("UPDATE changed_text SET before_picture_id = NULL, after_picture_id = NULL");
+
+/** What the checker writes down once a minute about FlareSolverr. */
+export const setCloudflare = (state: "off" | "ready" | "not_answering") =>
+  run(`INSERT INTO helper (id, state) VALUES (1, '${state}') ON CONFLICT (id) DO UPDATE SET state = excluded.state`);

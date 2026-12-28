@@ -292,6 +292,8 @@ The [screen designs](design/screens.html) set the direction. Build with shadcn c
 
 **Navigation:** Changes (home), Watches, Logins, Settings.
 
+**Settings** has five sections: General, Alerts, AI, Cloudflare and Account. From 600 px their list is beside the open section, below that it comes first. A red dot marks a section that needs the user.
+
 | Width | Layout |
 |---|---|
 | 280 to 599 px | One column, tabs at the bottom |
