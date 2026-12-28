@@ -68,7 +68,7 @@ class Push:
                 "The push service refuses alerts from this installation. "
                 "Remove your devices, and turn alerts on again."
             )
-        raise GaveUp("No device receives alerts any more. Turn them on again in Settings.")
+        raise GaveUp("No device receives alerts any more. Turn them on again in Settings, under Alerts.")
 
     async def send_test(self, id: UUID) -> None:
         async with self._sessions() as db:
