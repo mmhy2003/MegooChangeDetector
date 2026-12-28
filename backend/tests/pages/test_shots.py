@@ -225,10 +225,11 @@ async def test_a_thin_image_and_a_part_without_one(take, site):
     assert await take('<div id="a" style="width:300px;height:200px">Sold out</div>', IMAGE) == [None]
 
 
-async def test_with_patience_it_waits_for_something_late(take):
+async def test_with_patience_it_waits_for_something_late(take, monkeypatch):
     """The page was loaded once more, because it had looked different."""
+    monkeypatch.setattr(shots, "WAITS", (1, 2, 4, 5))
     late = """<div id="a" style="width:300px;height:100px;background:#def"></div>
-      <script>setTimeout(() => a.style.background = "red", 6500)</script>"""
+      <script>setTimeout(() => a.style.background = "red", 10_000)</script>"""
     red = jpeg(Image.new("RGB", (300, 100), "red"))
 
     def same(i, shot):

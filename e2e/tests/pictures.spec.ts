@@ -6,7 +6,7 @@ import { addWatch, check, chooser, done, openChooser, parts, readWatch, signUp, 
 import { ALL_SIZES, SIZES } from "../sizes.ts";
 
 test.beforeEach(({ page }) => signUp(page));
-test.setTimeout(150_000);
+test.setTimeout(240_000);
 
 type Shown = { picture?: string; banner?: string; price?: string; more?: string };
 const shop = ({ picture = "/picture/lamp?sig=1", banner = "#def", price = "€49.00", more = "" }: Shown = {}) => `<title>Lamps</title>

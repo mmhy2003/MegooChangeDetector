@@ -86,5 +86,6 @@ export const readWatch = async (page: Page, id: string) => (await page.request.g
 export async function check(page: Page, id: string) {
   const before = (await readWatch(page, id)).last_checked_at;
   await page.request.post(`/api/watches/${id}/check`);
-  await expect.poll(async () => (await readWatch(page, id)).last_checked_at, { timeout: 40_000 }).not.toBe(before);
+  // A part that looks different is looked at for a while, also after the page was loaded once more.
+  await expect.poll(async () => (await readWatch(page, id)).last_checked_at, { timeout: 90_000 }).not.toBe(before);
 }

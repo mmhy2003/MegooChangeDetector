@@ -10,7 +10,7 @@ const ARABIC = "موعد تسليم الطلب رقم ٤٨٢١ من المورد
 
 /** An installation in which every screen has something to show, with names that are hard to fit. */
 test("fill the app", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await reset();
   const { request } = page;
   const post = async (path: string, data: object) => {
