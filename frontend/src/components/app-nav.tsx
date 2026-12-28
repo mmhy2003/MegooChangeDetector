@@ -21,6 +21,7 @@ import { isCurrent, NAVIGATION } from "@/lib/navigation";
 export function AppNav({ narrow = false }: { narrow?: boolean }) {
   const path = usePathname();
   const [collapsed, setCollapsed] = useState(narrow);
+  const [clicks, setClicks] = useState<Record<string, number>>({});
   const what = collapsed ? "Expand menu" : "Collapse menu";
 
   function toggle() {
@@ -50,14 +51,21 @@ export function AppNav({ narrow = false }: { narrow?: boolean }) {
         </Button>
       </div>
       <ul className="flex max-sm:@max-[14rem]:grid max-sm:@max-[14rem]:grid-cols-2 sm:flex-col sm:gap-1 sm:px-2 sm:[@media(max-height:21rem)]:pt-2">
-        {NAVIGATION.map(({ href, label, icon: Icon }) => (
+        {NAVIGATION.map(({ href, label, icon: Icon, moves }) => (
           <li key={href} className="flex-1">
             <Link
               href={href}
+              onClick={() => setClicks((before) => ({ ...before, [href]: (before[href] ?? 0) + 1 }))}
               aria-current={isCurrent(href, path) ? "page" : undefined}
               className="flex min-h-14 max-sm:@max-[14rem]:min-h-[44px] flex-col items-center justify-center gap-1 rounded-lg text-xs text-muted-foreground outline-offset-[-2px] hover:text-foreground focus-visible:outline-2 aria-[current=page]:font-semibold aria-[current=page]:text-foreground sm:aria-[current=page]:bg-accent full:min-h-11 full:flex-row full:justify-start full:gap-3 full:px-3 full:text-sm"
             >
-              <Icon className="size-5 max-sm:@max-[14rem]:hidden" aria-hidden="true" />
+              {/* The key makes it a new icon with each click, so that it moves again. */}
+              <Icon
+                key={clicks[href]}
+                data-moves={clicks[href] && moves}
+                className="size-5 max-sm:@max-[14rem]:hidden"
+                aria-hidden="true"
+              />
               {label}
             </Link>
           </li>

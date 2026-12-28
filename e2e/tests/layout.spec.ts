@@ -93,3 +93,30 @@ test("the theme switcher is in the menu where there's room", async ({ page, view
   await expect(inMenu).toHaveCount(0);
   await expect(menu.getByRole("link", { name: "Settings" })).toBeInViewport({ ratio: 1 });
 });
+
+test("menu icons move once when clicked", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+    document.addEventListener("animationstart", (event) => {
+      const link = (event.target as Element).closest("nav[aria-label=Main] a");
+      if (link) seen.push(`${link.textContent}: ${event.animationName}`);
+    });
+  });
+  const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  const menu = page.getByRole("navigation", { name: "Main" });
+  expect(await seen()).toEqual([]);
+  await menu.getByRole("link", { name: "Watches" }).click();
+  await expect(page).toHaveURL("/watches");
+  await menu.getByRole("link", { name: "Logins" }).click();
+  await menu.getByRole("link", { name: "Settings" }).press("Enter");
+  await menu.getByRole("link", { name: "Changes" }).click();
+  await expect(page).toHaveURL("/");
+  await expect.poll(async () => [...new Set(await seen())].sort()).toEqual(
+    ["Changes: draw", "Logins: unlock", "Settings: slide-left", "Settings: slide-right", "Watches: blink"],
+  );
+  const draws = async () => (await seen()).filter((what) => what === "Changes: draw").length;
+  expect(await draws()).toBe(1);
+  await menu.getByRole("link", { name: "Changes" }).click(); // the open page, again
+  await expect.poll(draws).toBe(2);
+});
