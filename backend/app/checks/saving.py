@@ -86,6 +86,7 @@ class Outcome:
     session: Session | None = None  # to keep, because the site has renewed it
     # Only of an API, together with a result:
     shape: dict[str, Any] | None = None  # of the answer, see fetching/answer.py
+    addresses: dict[UUID, str | None] = field(default_factory=dict)  # of media. None: there's none now
     settled: dict[UUID, str] = field(default_factory=dict)  # by what entries of these lists are new now
 
 
@@ -140,6 +141,7 @@ class Saving:
                     watch.shape = outcome.shape
                 for area in watch.areas:
                     area.new_by = outcome.settled.get(area.id, area.new_by)
+                    area.address = outcome.addresses.get(area.id, area.address)
                 unused += await self._save_result(db, watch, before, outcome.result)
             if not outcome.doubt:
                 await alert_about_problem(db, watch, now, self.channels)

@@ -1,7 +1,6 @@
 import asyncio
 from collections.abc import Sequence
 from dataclasses import replace
-from uuid import UUID
 
 from playwright.async_api import Page
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -31,19 +30,11 @@ LIMIT_WITH_MORE, LIMIT_WITH_BOTH = 150, 240  # with steps, or parts that are com
 MOST_TRIES = 3  # before something that goes wrong on our side is shown as a problem
 
 
-def _picture(id: UUID | None) -> bytes | None:
-    """None if there's none, or if its file is gone. Then it's like the first check."""
-    try:
-        return store.path(id).read_bytes() if id else None
-    except OSError:
-        return None
-
-
 def _doubted(area: Area) -> Reading:
     """As it was in the last check, if that couldn't look twice."""
     if area.doubted is None:
         return Reading(area.text, None)
-    image = _picture(area.doubted_picture_id)
+    image = store.read(area.doubted_picture_id)
     trouble = area.doubted["trouble"] or (None if image else "not_loaded")
     covered = tuple((name, places) for name, places in area.doubted["covered"])
     return Reading("", None, shot=Shot(image, (0, 0), trouble, covered, tuple(area.doubted["missing"])))
@@ -151,7 +142,7 @@ class Checks:
             if any(area.rule in NEEDS_BROWSER for area in watch.areas) or needs_browser(steps):
                 quickly = False  # without styles and images, nobody knows what can be seen
             areas = [
-                AreaBefore(a.id, a.name, a.text, a.may_disappear, a.tells, a.known, _picture(a.picture_id))
+                AreaBefore(a.id, a.name, a.text, a.may_disappear, a.tells, a.known, store.read(a.picture_id))
                 for a in watch.areas
             ]
             return WatchBefore(

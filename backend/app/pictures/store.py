@@ -24,6 +24,14 @@ def path(id: UUID) -> Path:
     return folder() / f"{id}.jpg"
 
 
+def read(id: UUID | None) -> bytes | None:
+    """None if there's none, or if its file is gone. Then it's as if there never was one."""
+    try:
+        return path(id).read_bytes() if id else None
+    except OSError:
+        return None
+
+
 async def save(
     db: AsyncSession, jpeg: bytes, size: tuple[int, int], boxes: dict[str, Box], now: datetime
 ) -> Picture:

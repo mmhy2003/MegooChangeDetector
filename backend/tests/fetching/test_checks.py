@@ -1,17 +1,22 @@
+import asyncio
+import io
 import json
 from datetime import timedelta
 
 import pytest
+from PIL import Image
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.orm import selectinload
 
 from app.ai.jobs import Judging
-from app.changes.models import Change
+from app.changes.models import Change, ChangedText
 from app.fetching.checks import ApiChecks
 from app.fetching.client import ApiError, Raw
 from app.jobs import queue
 from app.jobs.models import Job
+from app.pages.shots import Shot
+from app.pictures import store
 from app.watches import service
 from app.watches.models import Watch
 from app.watches.schemas import WatchChange, WatchIn
@@ -387,3 +392,238 @@ async def test_ai_gets_no_request(watch, model, asker, asked, sessions, clock, s
     (question,) = asked()
     assert "shipped" in question["user"]
     assert not any(word in json.dumps(question) for word in ("SECRET-KEY", "X-Key", "api.example"))
+
+
+# Pictures, video and sound
+
+AVATAR = {"name": "Avatar", "path": [{"name": "avatar"}], "show_as": "picture", "rule": "replaced"}
+CLIP = {"name": "Clip", "path": [{"name": "clip"}], "show_as": "video", "rule": "other_file"}
+TUNE = {"name": "Tune", "path": [{"name": "tune"}], "show_as": "sound", "rule": "other_file"}
+
+
+def drawn(kind, size=(300, 200), quality=85):
+    """Two that anybody can tell apart, in any size."""
+    image = Image.new("RGB", (300, 200), "white" if kind == "a" else "navy")
+    image.paste("red" if kind == "a" else "yellow", (50, 50, 200, 150))
+    out = io.BytesIO()
+    image.resize(size).save(out, "JPEG", quality=quality)
+    return out.getvalue(), size
+
+
+@pytest.fixture
+def pictures(watch, monkeypatch, tmp_path):
+    """What's at each address. Without its "?", so that a signature doesn't matter."""
+    monkeypatch.setattr(store, "folder", lambda: tmp_path)
+    there, urls, running, most = {}, [], 0, 0
+
+    async def picture(url):
+        nonlocal running, most
+        urls.append(url)
+        running += 1
+        most = max(most, running)
+        await asyncio.sleep(0.01)
+        running -= 1
+        found = there.get(url.split("?")[0].rpartition("/")[2], ApiError("not_loaded", "not_accepted"))
+        found = found.pop(0) if isinstance(found, list) else found
+        if isinstance(found, Exception):
+            raise found
+        return Shot(*found)
+
+    watch.fetcher.picture = picture
+    there["asked"], there["most"] = urls, lambda: most
+    return there
+
+
+def signed(n, file="a.jpg"):
+    return f"https://cdn-{n}.example/v/{file}?oe={n}&sig={n * 7}"
+
+
+async def shown(watch, position=0):
+    """The kept copy."""
+    area = (await watch.now()).areas[position]
+    return area.picture_id and store.path(area.picture_id).read_bytes()
+
+
+async def test_the_first_check_keeps_a_picture(watch, pictures):
+    pictures["a.jpg"] = drawn("a")
+    await watch.start(AVATAR, AVATAR | {"rule": "gone"}, CLIP)
+    now = await watch.check({"avatar": signed(1), "clip": signed(1, "c.mp4")})
+    assert (now.problem, await watch.changes()) == (None, [])
+    assert await shown(watch, 0) == await shown(watch, 1) == drawn("a")[0]
+    assert [area.address for area in now.areas] == [signed(1), signed(1), signed(1, "c.mp4")]
+    assert [area.text for area in now.areas] == ["", "a.jpg", "c.mp4"]
+
+
+async def test_addresses_that_are_signed_each_time(watch, pictures):
+    pictures["a.jpg"] = drawn("a")
+    await watch.start(AVATAR, CLIP, TUNE)
+    for n in range(1, 6):
+        answer = {
+            "avatar": signed(n),
+            "clip": signed(n, "c.mp4"),
+            "tune": f"https://a.example/get?id=5&expires={n}",
+        }
+        now = await watch.check(answer)
+    assert (now.problem, await watch.changes()) == (None, [])
+    assert now.areas[0].address == signed(5)
+
+
+async def test_the_same_picture_in_another_quality(watch, pictures):
+    pictures["a.jpg"], pictures["b.jpg"] = drawn("a"), drawn("a", (900, 600), 40)
+    await watch.start(AVATAR)
+    await watch.check({"avatar": signed(1)})
+    await watch.check({"avatar": signed(2, "b.jpg")})
+    assert await watch.changes() == []
+
+
+@pytest.mark.parametrize("file", ["a.jpg", "b.jpg"])
+async def test_another_picture(watch, pictures, file, db):
+    pictures["a.jpg"] = drawn("a")
+    await watch.start(AVATAR)
+    await watch.check({"avatar": signed(1)})
+    pictures[file] = drawn("b")
+    pictures["asked"].clear()
+    await watch.check({"avatar": signed(2, file)})
+    assert len(pictures["asked"]) == 2  # it's believed when it's still there
+    assert await watch.changes() == [["Avatar is different"]]
+    text = await db.scalar(select(ChangedText))
+    before, after = (store.path(id).read_bytes() for id in (text.before_picture_id, text.after_picture_id))
+    assert (text.is_picture, before, after) == (True, drawn("a")[0], drawn("b")[0])
+    await watch.check({"avatar": signed(3, file)})
+    assert (len(await watch.changes()), await shown(watch)) == (1, drawn("b")[0])
+
+
+async def test_another_picture_for_a_moment(watch, pictures):
+    pictures["a.jpg"] = drawn("a")
+    await watch.start(AVATAR)
+    await watch.check({"avatar": signed(1)})
+    pictures["a.jpg"] = [drawn("b"), drawn("a")]
+    now = await watch.check({"avatar": signed(1)})
+    assert (now.problem, await watch.changes()) == (None, [])
+
+
+@pytest.mark.parametrize("why", ["not_accepted", "too_large", "not_a_picture", "too_slow", "own_address"])
+async def test_a_picture_that_does_not_load(watch, pictures, why):
+    pictures["a.jpg"] = drawn("a")
+    await watch.start(AVATAR, TOTAL)
+    before = await watch.check({"avatar": signed(1), "total": 3})
+    pictures["a.jpg"] = ApiError("not_loaded", why)
+    now = await watch.check({"avatar": signed(2), "total": 4})
+    assert (now.problem, now.problem_detail) == ("not_loaded", "Avatar")
+    assert await watch.changes() == [["3 → 4"]]
+    assert (await shown(watch), now.areas[0].known) == (drawn("a")[0], before.areas[0].known)
+    pictures["a.jpg"] = drawn("a")
+    assert (await watch.check({"avatar": signed(3), "total": 4})).problem is None
+
+
+async def test_a_picture_that_never_loaded(watch, pictures):
+    await watch.start(AVATAR, AVATAR | {"rule": "gone"})
+    now = await watch.check({"avatar": signed(1)})
+    assert (now.problem, await shown(watch)) == ("not_loaded", None)
+    pictures["a.jpg"] = drawn("a")
+    now = await watch.check({"avatar": signed(1)})
+    assert (now.problem, await watch.changes()) == (None, [])
+    assert await shown(watch, 0) == await shown(watch, 1) == drawn("a")[0]
+
+
+NOTHING = [None, "", "none", "/no/media", 5]
+
+
+@pytest.mark.parametrize("value", NOTHING)
+async def test_no_address(watch, pictures, value):
+    pictures["a.jpg"] = drawn("a")
+    good = {"avatar": signed(1), "clip": signed(1, "c.mp4")}
+    await watch.start(AVATAR, CLIP)
+    await watch.check(good)
+    now = await watch.check({"avatar": value, "clip": value})
+    assert (now.problem, now.problem_detail) == ("value_missing", "Avatar, Clip")
+    assert now.areas[0].address == signed(1)
+    now = await watch.check(good)
+    assert (now.problem, await watch.changes()) == (None, [])
+
+
+async def test_no_address_when_that_is_normal(watch, pictures):
+    pictures["a.jpg"], pictures["b.jpg"] = drawn("a"), drawn("b")
+    await watch.start(*(area | {"may_disappear": True} for area in (AVATAR, CLIP)))
+    await watch.check({"avatar": signed(1), "clip": signed(1, "c.mp4")})
+    now = await watch.check({"avatar": None, "clip": None})
+    assert (now.problem, [area.address for area in now.areas]) == (None, [None, None])
+    await watch.check({"avatar": signed(2), "clip": signed(2, "c.mp4")})
+    assert await watch.changes() == []
+    await watch.check({"avatar": None, "clip": None})
+    await watch.check({"avatar": signed(2, "b.jpg"), "clip": signed(2, "d.mp4")})
+    assert await watch.changes() == [["Avatar is different", "Clip is another file"]]
+
+
+async def test_media_that_disappears(watch, pictures):
+    pictures["a.jpg"] = drawn("a")
+    await watch.start(AVATAR | {"rule": "gone"}, CLIP | {"rule": "gone"})
+    await watch.check({"avatar": signed(1), "clip": signed(1, "c.mp4")})
+    await watch.check({"avatar": None, "clip": None})
+    await watch.check({"avatar": signed(1), "clip": signed(1, "c.mp4")})
+    assert await watch.changes() == [["Avatar is gone", "Clip is gone"], ["Avatar is back", "Clip is back"]]
+
+
+async def test_a_picture_that_is_only_watched_for_disappearing_is_renewed(watch, pictures):
+    pictures["a.jpg"], pictures["b.jpg"] = drawn("a"), drawn("b")
+    await watch.start(AVATAR | {"rule": "gone"})
+    await watch.check({"avatar": signed(1)})
+    first = (await watch.now()).areas[0].picture_id
+    await watch.check({"avatar": signed(2)})
+    assert (await watch.now()).areas[0].picture_id == first
+    await watch.check({"avatar": signed(2, "b.jpg")})
+    assert (await shown(watch), await watch.changes()) == (drawn("b")[0], [])
+    assert not store.path(first).exists()
+
+
+async def test_another_file(watch, pictures):
+    await watch.start(CLIP, wish="only if it's long")
+    await watch.check({"clip": signed(1, "c.mp4")})
+    await watch.check({"clip": signed(2, "d.mp4")})
+    async with watch.sessions() as db:
+        text = await db.scalar(select(ChangedText))
+        change = await db.scalar(select(Change))
+    assert (text.said, text.before, text.after, text.decides) == (
+        "Clip is another file",
+        "c.mp4",
+        "d.mp4",
+        "yes",
+    )
+    assert change.verdict != "waiting"
+
+
+async def test_ai_is_not_asked_about_media(watch, pictures, model):  # noqa: F811
+    pictures["a.jpg"], pictures["b.jpg"] = drawn("a"), drawn("b")
+    await watch.start(AVATAR, CLIP, wish="only cats")
+    await watch.check({"avatar": signed(1), "clip": signed(1, "c.mp4")})
+    await watch.check({"avatar": signed(1, "b.jpg"), "clip": signed(1, "d.mp4")})
+    assert await watch.db.scalar(select(Job).where(Job.kind == "judge")) is None
+    assert len(await watch.changes()) == 1
+
+
+async def test_many_pictures(watch, pictures, monkeypatch):
+    names = [f"p{i}" for i in range(20)]
+    await watch.start(
+        *({"name": n, "path": [{"name": n}], "show_as": "picture", "rule": "gone"} for n in names)
+    )
+    pictures |= {f"{n}.jpg": drawn("a") for n in names}
+    assert (await watch.check({n: signed(1, f"{n}.jpg") for n in names})).problem is None
+    assert pictures["most"]() == 4
+
+
+async def test_pictures_that_take_too_long(watch, pictures, monkeypatch):
+    monkeypatch.setattr("app.fetching.checks.PICTURES_LIMIT", 0.3)
+    pictures["a.jpg"] = drawn("a")
+    quick = watch.fetcher.picture
+
+    async def slow(url):
+        if "b.jpg" in url:
+            await asyncio.sleep(5)
+        return await quick(url)
+
+    watch.fetcher.picture = slow
+    await watch.start(
+        AVATAR, {"name": "Slow", "path": [{"name": "slow"}], "show_as": "picture", "rule": "gone"}
+    )
+    now = await watch.check({"avatar": signed(1), "slow": signed(1, "b.jpg")})
+    assert (now.problem, now.problem_detail, await shown(watch)) == ("not_loaded", "Slow", drawn("a")[0])
