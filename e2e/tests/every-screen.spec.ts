@@ -70,7 +70,7 @@ for (const [file, paths] of Object.entries(SCREENS)) {
 
 for (const colorScheme of ["light", "dark"] as const) {
   test(`asking an API and choosing in its answer, ${colorScheme}`, async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(420_000); // four screens at every size
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     const LONG = "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft";
     const deep = (level: number): object => (level ? { [`level ${level}`]: deep(level - 1) } : { [LONG]: `${LONG} ${LONG}` });
