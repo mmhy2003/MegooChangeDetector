@@ -16,6 +16,7 @@ def test_every_code_has_wording():
     for module in (browser, loading, preview, ready, steps, visits, ways, answer, client, request):
         used |= set(re.findall(r'(?:Page|Api)Error\(\s*"(\w+)"', Path(module.__file__).read_text()))
     used |= {*client.CODES.values(), *(client._code(status) for status in range(300, 600)), "api_cloudflare"}
+    used -= {"not_playable"}  # that isn't a watch's problem, see playing.py
     used |= {"api_error", "another_shape"}  # see trouble_with in fetching/answer.py
     assert used | set(TROUBLES) == set(PROBLEMS)
 

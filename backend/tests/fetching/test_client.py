@@ -1,9 +1,12 @@
+import asyncio
 import base64
+import io
 import json
 
 import aiohttp
 import pytest
 from aiohttp import web
+from PIL import Image
 
 from app.checks.problems import explain
 from app.fetching.client import ApiError, Fetcher, Raw
@@ -144,7 +147,6 @@ async def test_a_helper_that_is_not_there(monkeypatch):
 
 async def test_a_helper_that_hangs(helper, monkeypatch):
     monkeypatch.setattr("app.fetching.client.LIMIT", aiohttp.ClientTimeout(total=0.2))
-    import asyncio
 
     async def hang(reader, writer):
         await asyncio.sleep(5)
@@ -156,3 +158,111 @@ async def test_a_helper_that_hangs(helper, monkeypatch):
     server.close()
     assert error.value.code == "fetcher_down"
     assert json.dumps(str(error.value)).count("SECRET") == 0
+
+
+# Media
+
+
+@pytest.fixture
+async def media_helper():
+    """Plays the two other parts of the helper."""
+
+    class Helper:
+        picture: object = None
+        play: tuple = (200, {}, b"")
+        asked: dict | None = None
+        ended = False
+
+    helper = Helper()
+
+    async def picture(request):
+        helper.asked = await request.json()
+        return web.json_response(helper.picture)
+
+    async def play(request):
+        helper.asked = await request.json()
+        status, headers, body = helper.play
+        if status == 502:
+            return web.json_response(body, status=502)
+        response = web.StreamResponse(status=status, headers=headers)
+        await response.prepare(request)
+        try:
+            for _ in range(1000 if body is None else 1):
+                await response.write(body or bytes(65_536))
+        finally:
+            helper.ended = True
+        return response
+
+    app = web.Application()
+    app.router.add_post("/picture", picture)
+    app.router.add_post("/play", play)
+    runner = web.AppRunner(app, handler_cancellation=True)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    helper.fetcher = Fetcher(f"http://127.0.0.1:{runner.addresses[0][1]}")
+    yield helper
+    await runner.cleanup()
+
+
+def jpeg(size=(30, 20)):
+    out = io.BytesIO()
+    Image.new("RGB", size, "red").save(out, "JPEG")
+    return out.getvalue()
+
+
+async def test_a_picture(media_helper):
+    media_helper.picture = {"jpeg": base64.b64encode(jpeg()).decode(), "width": 30, "height": 20}
+    shot = await media_helper.fetcher.picture("https://a.example/a.png")
+    assert (shot.image, shot.size, shot.trouble) == (jpeg(), (30, 20), None)
+    assert media_helper.asked == {"url": "https://a.example/a.png"}
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        ({"error": "not_accepted", "detail": "403"}, "not_accepted"),
+        ({"error": "not_a_picture", "detail": ""}, "not_a_picture"),
+        ({"jpeg": base64.b64encode(jpeg()).decode(), "width": 31, "height": 20}, "not_a_picture"),
+        ({"jpeg": base64.b64encode(jpeg((1700, 20))).decode(), "width": 1700, "height": 20}, "not_a_picture"),
+        ({"jpeg": base64.b64encode(b"GIF89a").decode(), "width": 1, "height": 1}, "not_a_picture"),
+        ({}, "fetcher_down"),
+        ([], "fetcher_down"),
+    ],
+)
+async def test_a_picture_that_does_not_load(media_helper, answer, why):
+    media_helper.picture = answer
+    with pytest.raises(ApiError) as error:
+        await media_helper.fetcher.picture("https://a.example/SECRET.png")
+    assert (error.value.code, error.value.detail) == ("not_loaded", why)
+    assert "SECRET" not in repr(error.value)
+
+
+async def test_playing(media_helper):
+    media_helper.play = (206, {"Content-Type": "video/mp4", "Content-Range": "bytes 1-3/4"}, b"abc")
+    async with media_helper.fetcher.play("https://a.example/a.mp4", "bytes=1-") as playing:
+        assert playing.status == 206
+        assert playing.headers == {"Content-Type": "video/mp4", "Content-Range": "bytes 1-3/4"}
+        assert b"".join([piece async for piece in playing.pieces]) == b"abc"
+    assert media_helper.asked == {"url": "https://a.example/a.mp4", "range": "bytes=1-", "ending": "mp4"}
+
+
+async def test_leaving_ends_it(media_helper):
+    media_helper.play = (200, {"Content-Type": "video/mp4"}, None)
+    async with media_helper.fetcher.play("https://a.example/a", None) as playing:
+        assert len(await anext(playing.pieces)) > 0
+    for _ in range(50):
+        if media_helper.ended:
+            break
+        await asyncio.sleep(0.05)
+    assert media_helper.ended
+
+
+async def test_what_can_not_be_played(media_helper):
+    media_helper.play = (502, {}, {"error": "not_media", "detail": ""})
+    for fetcher in (media_helper.fetcher, Fetcher("http://127.0.0.1:1")):
+        with pytest.raises(ApiError) as error:
+            async with fetcher.play("https://a.example/SECRET.mp4", None):
+                pass
+        assert error.value.code == "not_playable"
+        assert "SECRET" not in repr(error.value)

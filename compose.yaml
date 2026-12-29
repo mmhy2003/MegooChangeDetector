@@ -52,7 +52,7 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Run make setup first}
     volumes:
       - pictures:/data/pictures:ro
-    networks: [edge, data]
+    networks: [edge, data, play]
     depends_on:
       db: {condition: service_healthy}
     healthcheck:
@@ -144,7 +144,7 @@ services:
     init: true
     read_only: true
     mem_limit: 1gb  # for a moment, while a very large picture is unpacked
-    networks: [fetch]
+    networks: [fetch, play]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8500/health')"]
       interval: 10s
@@ -178,6 +178,7 @@ networks:
   solver:
   ai:
   fetch:
+  play:  # for the app's API and the fetcher
 
 volumes:
   db-data:

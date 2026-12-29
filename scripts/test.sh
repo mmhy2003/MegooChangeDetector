@@ -101,7 +101,9 @@ run_e2e() {
       if (askers.sort().join() !== "ai,checker" || Object.keys(services.ai.networks).join() !== "ai") { console.log("FAILED: within reach of the AI container:", askers); process.exit(1); }
       if (services.ai.environment || services.ai.volumes || !services.ai.read_only) { console.log("FAILED: the AI container has something it should not have"); process.exit(1); }
       const fetchers = Object.keys(services).filter((name) => "fetch" in (services[name].networks ?? {}));
-      if (fetchers.sort().join() !== "checker,fetcher" || Object.keys(services.fetcher.networks).join() !== "fetch") { console.log("FAILED: within reach of the fetcher:", fetchers); process.exit(1); }
+      if (fetchers.sort().join() !== "checker,fetcher" || Object.keys(services.fetcher.networks).sort().join() !== "fetch,play") { console.log("FAILED: within reach of the fetcher:", fetchers); process.exit(1); }
+      const players = Object.keys(services).filter((name) => "play" in (services[name].networks ?? {}));
+      if (players.sort().join() !== "api,fetcher") { console.log("FAILED: on the network for playing:", players); process.exit(1); }
       if (services.fetcher.environment || services.fetcher.volumes || !services.fetcher.read_only) { console.log("FAILED: the fetcher has something it should not have"); process.exit(1); }
       const refused = process.argv[1].match(/[a-z]+/g).sort().join();
       if (refused !== Object.keys(services).sort().join()) { console.log("FAILED: OWN_NAMES in fetcher/server.py are not the services:", refused); process.exit(1); }
@@ -130,7 +132,7 @@ take_down() {
 
 groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages checks frontend testsite ai fetcher setup backup e2e e2e_watching e2e_ready e2e_pictures e2e_watches e2e_changes e2e_alerts e2e_ai e2e_api e2e_screens e2e_logins e2e_cloudflare)
 logs=$(mktemp -d)
-# Each e2e group needs six networks, and Docker has room for about 30 in all. So two at a time.
+# Each e2e group needs seven networks, and Docker has room for about 30 in all. So two at a time.
 mkfifo "$logs/.slots"; exec 9<> "$logs/.slots"; printf 'xx' >&9
 one_group() {
   case $1 in e2e* | backup) read -r -n 1 -u 9 ;; esac

@@ -12,8 +12,8 @@ HEADERS = {"set-cookie": "a=b", "cross-origin-resource-policy": "same-origin", "
 @pytest.fixture
 def play(server, http):
     @asynccontextmanager
-    async def play(url, range=None, sound=False, ending=""):
-        question = {"url": url, "range": range, "sound": sound, "ending": ending}
+    async def play(url, range=None, ending=""):
+        question = {"url": url, "range": range, "ending": ending}
         async with http.post(f"{server.address}/play", json=question) as response:
             yield response
 
@@ -40,7 +40,7 @@ async def test_all_of_it(play, media):
 
 async def test_a_part(play, media):
     await media.has(DATA, type="audio/wav")
-    async with play(media.url, range="bytes=1000-", sound=True) as response:
+    async with play(media.url, range="bytes=1000-") as response:
         assert (response.status, await response.read()) == (206, DATA[1000:])
         assert response.headers["Content-Range"] == f"bytes 1000-{len(DATA) - 1}/{len(DATA)}"
 
@@ -125,7 +125,7 @@ async def test_a_reader_who_stops_reading(server, media):
     await media.has(DATA, type="video/mp4", size=500_000_000)
     host, port = server.address.removeprefix("http://").split(":")
     reader, writer = await asyncio.open_connection(host, int(port), limit=1000)
-    body = json.dumps({"url": media.url, "range": None, "sound": False, "ending": ""})
+    body = json.dumps({"url": media.url, "range": None, "ending": ""})
     writer.write(f"POST /play HTTP/1.1\r\nHost: x\r\nContent-Length: {len(body)}\r\n\r\n{body}".encode())
     await reader.readexactly(100)
 
