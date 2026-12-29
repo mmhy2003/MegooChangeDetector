@@ -100,6 +100,7 @@ class PreviewOut(BaseModel):
     state: Literal["working", "ready", "failed"]
     problem: ProblemOut | None
     needs_login: bool
+    is_data: bool  # it's from an API, which can be watched without the browser
     title: str
     picture_id: UUID | None
     width: int

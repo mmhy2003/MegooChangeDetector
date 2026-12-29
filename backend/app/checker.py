@@ -25,6 +25,8 @@ from app.cloudflare.solver import make_solver
 from app.cloudflare.state import watch_helper
 from app.cloudflare.ways import make_doors
 from app.config import get_settings
+from app.fetching.client import Fetcher
+from app.fetching.looks import Looks
 from app.jobs import queue
 from app.jobs.lane import Lane, Place
 from app.jobs.models import Job
@@ -39,6 +41,7 @@ log = logging.getLogger("checker")
 # one page at a time, and questions for the AI model they're for, which has a line of its own.
 LANES = {
     queue.PAGES: (2, 2),
+    queue.FETCHES: (4, 0),
     queue.ALERTS: (4, 0),
     queue.QUESTIONS: (4, 60),
     queue.SIGN_INS: (1, 0),
@@ -170,6 +173,7 @@ async def main() -> None:
     channels = make_channels(sessions, clock)
     doors = make_doors(sessions, clock)
     asker = make_asker(sessions, clock)
+    fetcher = Fetcher(settings.fetcher_address)
     async with Chrome(settings.browser_url) as chrome:
         checker = Checker(
             sessions,
@@ -177,6 +181,7 @@ async def main() -> None:
             {
                 "check": Checks(sessions, chrome, clock, channels, doors).run,
                 "preview": Previews(sessions, chrome, clock, doors).run,
+                "look": Looks(sessions, fetcher, clock).run,
                 "ready": Ready(sessions, chrome, clock, doors).run,
                 "clean_up": CleanUp(sessions, clock).run,
                 "try_model": Trials(sessions, asker, clock).run,

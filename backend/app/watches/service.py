@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.models import AiModel
 from app.errors import AppError
 from app.events import tell
-from app.fetching.request import RequestIn, Saved, is_same, same_site, to_save
+from app.fetching.request import Pair, RequestIn, Saved, is_same, same_site, take_over, to_save
 from app.jobs import queue
 from app.jobs.models import Job
 from app.logins.models import Login
@@ -91,15 +91,20 @@ async def schedule(db: AsyncSession, watch: Watch, run_at: datetime, *, urgent: 
         await queue.put(db, kind, watch.id, run_at, urgent=urgent, group=watch.login_id)
 
 
+def check_address(url: str) -> None:
+    """Of an API. The address is shown in many places."""
+    if "@" in urlsplit(url).netloc:
+        advice = "Put the password into a header, where it's hidden."
+        raise AppError(422, "password_in_address", advice)
+
+
 def _check_kind(kind: str, url: str, areas: Sequence[AreaIn]) -> None:
     """What only fits one of the two."""
     if kind == "page":
         if any(area.rule == "becomes" or area.path is not None for area in areas):
             raise AppError(422, "rule_for_apis", "This can only be watched in the answer of an API.")
         return
-    if "@" in urlsplit(url).netloc:
-        advice = "Put the password into a header, where it's hidden."
-        raise AppError(422, "password_in_address", advice)
+    check_address(url)
     for area in areas:
         if area.rule in FOR_PAGES:
             raise AppError(422, "rule_for_pages", "This can only be watched on a web page.")
@@ -187,14 +192,12 @@ def _change_request(watch: Watch, change: WatchChange) -> bool:
     """Whether it asks for something else now."""
     before = Saved(watch.request, watch.request_values)
     wanted = change.request if "request" in change.model_fields_set else None
-    if change.url and not same_site(watch.url, change.url) and watch.request_values:
-        pairs = (*wanted.headers, *wanted.params) if wanted else (None,)
-        if any(pair is None or pair.value is None for pair in pairs):
-            advice = "Enter the values of the headers again. They belonged to another site."
-            raise AppError(422, "secret_missing", advice)
     if wanted is None:
-        return False
-    after = to_save(wanted, before)
+        pairs = {name: [Pair(name=n, value=None) for n in watch.request[name]] for name in ("headers", "params")}
+        wanted = RequestIn(method=watch.request["method"], body=watch.request["body"], **pairs)
+        if not change.url or same_site(watch.url, change.url):
+            return False
+    after = take_over(wanted, before, watch.url, change.url or watch.url)
     if is_same(before, after):
         return False
     watch.request, watch.request_values = after.request, after.values

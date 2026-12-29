@@ -123,6 +123,15 @@ def to_save(new: RequestIn, saved: Saved | None) -> Saved:
     return Saved(request, seal(json.dumps(values)) if values else None)
 
 
+def take_over(new: RequestIn, saved: Saved, old_url: str, url: str) -> Saved:
+    """As `to_save`. What was entered for one site isn't sent to another."""
+    is_kept = any(pair.value is None for pair in (*new.headers, *new.params))
+    if is_kept and not same_site(old_url, url):
+        advice = "Enter the values of the headers again. They belonged to another site."
+        raise AppError(422, "secret_missing", advice)
+    return to_save(new, saved)
+
+
 def is_same(one: Saved, other: Saved) -> bool:
     """Whether they ask for the same. Sealing gives something else each time."""
     try:

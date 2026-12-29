@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from app.fetching.client import LONGEST_EXCERPT, ApiError, Raw
 from app.fetching.values import Num, Path, Value, ids_of, text_of
-from app.pages.elements import number_in
+from app.pages.elements import LONGEST_NUMBER, number_in
 from app.pages.reading import normal
 
 DEEPEST = 100  # levels
@@ -46,8 +46,15 @@ def _tidy(value: Any, secrets: re.Pattern | None, level: int) -> Value:
     if isinstance(value, Num):
         return DOTS if secrets and secrets.search(value) else value
     if isinstance(value, str):
-        return normal(secrets.sub(DOTS, value) if secrets else value)
+        return _tidy_text(secrets.sub(DOTS, value) if secrets else value)
     return value
+
+
+def _tidy_text(text: str) -> str:
+    """Most texts are fine as they are, and there can be a hundred thousand of them."""
+    if text.isascii() and text.isprintable() and "  " not in text and text == text.strip():
+        return text
+    return normal(text)
 
 
 def hidden(text: str, secrets: Sequence[str]) -> str:
@@ -110,6 +117,6 @@ def for_screen(value: Value) -> Any:
         case Num():
             return {"n": text_of(value)}
         case str():
-            number = number_in(value)
+            number = number_in(value) if re.search(r"\d", value[:LONGEST_NUMBER]) else None
             return {"t": value, "number": number} if number else value
     return value
