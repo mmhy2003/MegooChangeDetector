@@ -368,3 +368,29 @@ def test_a_word_in_an_entry():
         entries(a="1", b="2, sale"),
         name="Orders",
     ) == [None, told_a, told_b, None, told_b, None, None]
+
+
+def media(name, file):
+    return Reading(name, None, file=file)
+
+
+def test_another_file():
+    readings = (
+        media("a.mp4", "/v/a.mp4"),
+        media("clip", "/v/a.mp4"),  # only its name is written in another way
+        media("b.mp4", "/v/b.mp4"),
+        Reading(None, None, seen=False),
+        media("b.mp4", "/v/b.mp4"),
+        media("b.mp4", "/w/b.mp4"),
+    )
+    another = ("yes", "Latest video is another file")
+    assert told("other_file", *readings, wanted="-", name="Latest video") == [
+        None,
+        None,
+        another,
+        None,
+        None,
+        another,
+    ]
+    outcome = outcomes("other_file", *readings[:3], wanted="-", name="Latest video")[2]
+    assert (outcome.before, outcome.after) == ("clip", "b.mp4")

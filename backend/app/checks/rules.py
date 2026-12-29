@@ -28,6 +28,7 @@ RuleCode = Literal[
     "replaced",  # it's a different picture
     "looks",  # it looks different. `wanted` is how much, see LEVELS
     "becomes",  # a value of an API becomes "true" or "false"
+    "other_file",  # its address leads to another file
 ]
 NEEDS_WORD = ("contains", "lacks", "word")
 NEEDS_NUMBER = ("below", "above")
@@ -94,6 +95,8 @@ def judge(rule: Rule, name: str, text: str | None, known: Known | None, reading:
             verdict = _word(rule, name, before, known, reading.text)
         case "becomes":
             verdict = _becoming(rule, name, before, known, after)
+        case "other_file":
+            verdict = _file(name, before, known, reading)
         case _:
             # Areas from before there were rules have a text, but remember nothing.
             is_new = text is not None and before != after
@@ -119,6 +122,15 @@ def _becoming(rule: Rule, name: str, before: str, known: Known | None, after: st
     if known is None or known["was"] or not is_so:
         return Verdict(None, {"was": is_so})
     return Verdict(Outcome("yes", before, after, f"{name} is {rule.wanted} now"), {"was": True})
+
+
+def _file(name: str, before: str, known: Known | None, reading: Reading) -> Verdict:
+    """It remembers the last one, also while there's none."""
+    last = known.get("file") if known else None
+    now = {"file": reading.file or last}
+    if last is None or now["file"] == last:
+        return Verdict(None, now)
+    return Verdict(Outcome("yes", before, reading.text or "", f"{name} is another file"), now)
 
 
 # Numbers

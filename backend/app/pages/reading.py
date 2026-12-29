@@ -83,6 +83,7 @@ class Reading:
     shot: Shot | None = None
     # Only from an API:
     entries: tuple[Entry, ...] | None = None  # of a list
+    file: str | None = None  # what stays the same of its address, see fetching/media.py
     missing_as: str = "area_missing"  # which problem it is if it isn't there
 
 

@@ -20,10 +20,15 @@ from app.watches.models import Area, Watch
 from app.watches.schemas import AreaIn, WatchChange, WatchIn
 
 # What an area is about. With another of these, what was read before says nothing.
-STARTS_OVER = ("selector", "exact", "box", "path", "new_by", "rule", "wanted", "point")
+STARTS_OVER = ("selector", "exact", "box", "path", "new_by", "show_as", "rule", "wanted", "point")
 CHECKS = ("check", "fetch")  # the kinds of jobs that check a watch
 PAIRS = ("headers", "params")
 FOR_PAGES = ("picture", "appears", "replaced", "looks")
+FOR_MEDIA = {
+    "picture": ("replaced", "gone"),
+    "video": ("other_file", "gone"),
+    "sound": ("other_file", "gone"),
+}
 
 
 async def get(db: AsyncSession, id: UUID, *, lock: bool = False) -> Watch:
@@ -103,12 +108,18 @@ def check_address(url: str) -> None:
 def _check_kind(kind: str, url: str, areas: Sequence[AreaIn]) -> None:
     """What only fits one of the two."""
     if kind == "page":
-        if any(area.rule == "becomes" or area.path is not None for area in areas):
+        only_apis = ("becomes", "other_file")
+        if any(a.rule in only_apis or a.path is not None or a.show_as != "text" for a in areas):
             raise AppError(422, "rule_for_apis", "This can only be watched in the answer of an API.")
         return
     check_address(url)
     for area in areas:
-        if area.rule in FOR_PAGES:
+        if area.show_as != "text" or area.rule == "other_file":
+            if area.rule not in FOR_MEDIA.get(area.show_as, ()):
+                raise AppError(
+                    422, "rule_for_media", "This can't be watched about it. Choose something else."
+                )
+        elif area.rule in FOR_PAGES:
             raise AppError(422, "rule_for_pages", "This can only be watched on a web page.")
         if area.path is None:
             raise AppError(422, "no_value", "Choose the value again.")

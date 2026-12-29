@@ -80,6 +80,9 @@ ByPlace = _exactly(TypedDict("ByPlace", {"at": Annotated[int, Field(ge=0, le=2_0
 ById = _exactly(TypedDict("ById", {"by": Key, "is": Key}))
 
 
+ShowAs = Literal["text", "picture", "video", "sound"]
+
+
 class AreaIn(BaseModel):
     id: UUID | None = None  # of an area that stays
     name: Annotated[Name, Field(min_length=1)]
@@ -93,6 +96,7 @@ class AreaIn(BaseModel):
     # Only for an API. The first is the way to the value, and [] everything
     path: Annotated[list[ByName | ByPlace | ById], Field(max_length=200)] | None = None
     new_by: Key | None = None
+    show_as: ShowAs = "text"
 
     @model_validator(mode="after")
     def _is_somewhere(self):
@@ -100,7 +104,7 @@ class AreaIn(BaseModel):
             self.selector is None and self.rule == "looks" and _fits_on_a_page(self.box)
         ):
             raise AppError(422, "unusable_box", "This box can't be watched. Draw it again.")
-        if self.rule in SEES and self.selector is None and self.box is None:
+        if self.rule in SEES and self.selector is None and self.box is None and self.path is None:
             advice = "The whole page can't be compared as a picture. Choose a part of it, or draw a box."
             raise AppError(422, "needs_a_part", advice)
         return self
@@ -244,6 +248,8 @@ class AreaOut(BaseModel):
     box: list[int] | None
     path: list[dict[str, Any]] | None
     new_by: str | None
+    show_as: ShowAs
+    address: str | None  # of a picture, a video or a sound
     picture_id: UUID | None  # what it's compared with, if it's about how it looks
     text: str | None
     now: str | None  # its state in words, such as "Not there"

@@ -100,6 +100,10 @@ class Area(Base):
     # For a list in it: the name whose value tells whether an entry is new. "": anything in it. None: that is
     # settled when there are entries
     new_by: Mapped[str | None]
+    # Of an API: text, picture, video or sound. All but a text are at an address, see fetching/media.py. It's
+    # the one from the last check that found any
+    show_as: Mapped[str] = mapped_column(default="text", server_default="text")
+    address: Mapped[str | None]
     may_disappear: Mapped[bool]
     # When to tell about it, see checks/rules.py.
     rule: Mapped[str] = mapped_column(default="changes", server_default="changes")
@@ -121,7 +125,7 @@ class Area(Base):
 
     def start_over(self) -> None:
         """What was there before says nothing any more. The next check is like the first one."""
-        self.text = self.told = self.known = self.picture_id = None
+        self.text = self.told = self.known = self.picture_id = self.address = None
         self.doubted = self.doubted_picture_id = None
 
     @property

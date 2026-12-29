@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 from app.changes.models import Change
 from app.fetching.request import Saved, open_saved
 from app.jobs.models import Job
+from app.watches import service
 from app.watches.models import Area, Watch
 
 STATE = {
@@ -241,3 +242,61 @@ async def test_a_change_has_no_address_that_can_not_be_opened(create, signed_in,
     db.add(change)
     await db.commit()
     assert (await signed_in.get(f"/api/changes/{change.id}")).json()["url"] is None
+
+
+# Media
+
+AVATAR = {"name": "Avatar", "selector": None, "path": [{"name": "avatar"}]}
+
+
+async def test_the_type_of_a_value(create):
+    shown = [("picture", "replaced"), ("video", "other_file"), ("sound", "gone"), ("text", "changes")]
+    watch = await create(areas=[AVATAR | {"show_as": show_as, "rule": rule} for show_as, rule in shown])
+    assert [(area["show_as"], area["rule"], area["address"]) for area in watch["areas"]] == [
+        (show_as, rule, None) for show_as, rule in shown
+    ]
+    assert (await create())["areas"][0]["show_as"] == "text"
+
+
+@pytest.mark.parametrize(
+    ("show_as", "rule", "code"),
+    [
+        ("picture", "changes", "rule_for_media"),
+        ("picture", "other_file", "rule_for_media"),
+        ("picture", "looks", "rule_for_media"),
+        ("video", "replaced", "rule_for_media"),
+        ("sound", "contains", "rule_for_media"),
+        ("text", "other_file", "rule_for_media"),
+        ("text", "replaced", "rule_for_pages"),
+        ("drawing", "changes", "invalid_input"),
+    ],
+)
+async def test_each_type_has_its_rules(create, show_as, rule, code):
+    assert await create(422, areas=[AVATAR | {"show_as": show_as, "rule": rule, "wanted": "clearly"}]) == code
+
+
+async def test_a_page_has_no_types(signed_in):
+    for area in ({"show_as": "picture", "rule": "replaced"}, {"rule": "other_file"}):
+        areas = [{"name": "All", "selector": "#a"} | area]
+        r = await signed_in.post("/api/watches", json={"url": "https://a.example", "areas": areas})
+        assert r.json()["detail"]["code"] == "rule_for_apis"
+
+
+async def test_another_type_starts_only_this_value_over(edit, create, db):
+    watch = await create(areas=[AVATAR, STATE])
+    await db.execute(update(Area).values(address="https://a.example/a.jpg"))
+    first, second = watch["areas"]
+    answer, row = await edit(watch=watch, areas=[{**first, "show_as": "picture", "rule": "replaced"}, second])
+    assert [(area.text, area.address) for area in row.areas] == [
+        (None, None),
+        ("shipped", "https://a.example/a.jpg"),
+    ]
+    assert (answer["areas"][0]["show_as"], sent(row)) == ("picture", SECRETS)
+    copy = await signed_copy(db, row)
+    assert [(area.show_as, area.address) for area in copy.areas] == [("picture", None), ("text", None)]
+
+
+async def signed_copy(db, row):
+    copy = await service.duplicate(db, row.id, row.created_at)
+    await db.commit()
+    return copy

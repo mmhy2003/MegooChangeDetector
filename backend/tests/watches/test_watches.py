@@ -39,7 +39,7 @@ def code_of(response):
 async def test_create_and_read(signed_in, create):
     watch = await create(tags=["Orders"], every_minutes=30)
     rule = {"rule": "changes", "wanted": None, "point": None, "box": None, "picture_id": None}
-    rule |= {"path": None, "new_by": None}
+    rule |= {"path": None, "new_by": None, "show_as": "text", "address": None}
     assert watch["areas"][0] == DATE | rule | {"id": watch["areas"][0]["id"], "text": None, "now": None}
     expected = {"name": "Order 4821", "tags": ["Orders"], "every_minutes": 30, "paused": False}
     assert expected.items() <= watch.items()
