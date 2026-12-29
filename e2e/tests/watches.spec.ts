@@ -32,6 +32,7 @@ test("the list shows text, changes and problems as they happen", async ({ page }
   await page.goto("/watches");
   await expect(item(page, "Order 4821")).toContainText("14 January");
   await expect(item(page, "Order 4821")).toContainText("No change yet");
+  await expect(item(page, "Order 4821")).toContainText(/Checked at \d\d:\d\d/);
 
   await site.shows(order("2 February"));
   await page.request.post(`/api/watches/${id}/check`);

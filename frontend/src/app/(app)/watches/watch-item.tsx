@@ -53,6 +53,9 @@ export function WatchItem({ watch, timezone, now, selection }: Props) {
       <span className={cn("line-clamp-2 text-sm wrap-anywhere", watch.problem || waits(watch) ? "font-medium text-attention" : "text-muted-foreground")}>
         {happening(watch, timezone, now)}
       </span>
+      <span className="text-sm text-muted-foreground">
+        {watch.last_checked_at ? `Checked ${when(watch.last_checked_at, timezone, now)}` : "Not checked yet"}
+      </span>
     </>
   );
   return (

@@ -246,7 +246,7 @@ Filtering and summary share one request **(proposed)**.
 
 ### 4.8 Managing watches
 
-- The Watches tab shows each watch's current value, when it last changed and any problem.
+- The Watches tab shows each watch's current value, when it last changed, when it was last checked and any problem.
 - Search by name, address or tag. Filter by tag and state. These appear once there are more than 5 watches **(proposed)**.
 - Pause, resume, edit, duplicate and delete.
 - Select several to pause, resume, tag, check now or delete. What is left out, such as a paused watch for "check now", is said **(proposed)**. A tag can be taken away the same way **(proposed)**.
