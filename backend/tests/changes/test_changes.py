@@ -206,6 +206,7 @@ async def test_the_list_of_watches_knows_the_last_change(signed_in, add, watch, 
         "read": False,
         "before": "14 January",
         "after": "2 February",
+        "picture_id": None,
     }
     assert (await signed_in.get(f"/api/watches/{watch.id}")).json()["last_change"] == last
 
