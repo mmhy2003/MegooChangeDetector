@@ -150,7 +150,7 @@ export function ValueTree({ answer, search, chosen, isFull, onToggle }: Props) {
                     {typeof place.at(-1) === "number" && "."}
                   </span>{" "}
                   <bdi className={cn(isWhole ? "text-muted-foreground" : "font-mono", isTicked && "font-semibold")}>{shortly(value)}</bdi>
-                </span>
+                </span>{" "}
                 {path && (
                   <span className="order-first truncate text-xs text-muted-foreground" dir="auto">
                     in {path}
