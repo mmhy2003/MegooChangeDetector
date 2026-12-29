@@ -109,6 +109,10 @@ PROBLEMS = {
         "The answer is too large",
         "The app reads up to 2 MB. Many APIs can be asked for less, such as for fewer entries.",
     ),
+    "not_json": Problem(
+        "The answer isn't JSON",
+        "The app can only read JSON. If this address is a web page, add it as one.",
+    ),
     "api_cloudflare": Problem(
         "Cloudflare asks for a check",
         "This API only answers browsers. If the site shows the same on a page, watch that page.",
