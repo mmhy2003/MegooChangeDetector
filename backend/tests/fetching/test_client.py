@@ -9,7 +9,9 @@ from app.checks.problems import explain
 from app.fetching.client import ApiError, Fetcher, Raw
 from app.fetching.request import ApiRequest
 
-REQUEST = ApiRequest("https://a.example/x", "POST", "text", [("X-Key", "SECRET-KEY")], [("k", "SECRET-PARAM")])
+REQUEST = ApiRequest(
+    "https://a.example/x", "POST", "text", [("X-Key", "SECRET-KEY")], [("k", "SECRET-PARAM")]
+)
 
 
 @pytest.fixture
@@ -66,7 +68,7 @@ async def test_a_good_answer(helper):
 
 @pytest.mark.parametrize("charset", [None, "utf-8", "no-such-thing", "hex", "undefined"])
 def test_any_charset(charset):
-    assert Raw(b"\xef\xbb\xbf[1, \"\xc3\xbc\"]", charset).text == "[1, \"ü\"]"
+    assert Raw(b'\xef\xbb\xbf[1, "\xc3\xbc"]', charset).text == '[1, "ü"]'
 
 
 async def test_a_get_has_no_body(helper):
@@ -126,7 +128,9 @@ async def test_cloudflare(helper):
     assert (await problem(helper, answers(403, challenge=True))).code == "api_cloudflare"
 
 
-@pytest.mark.parametrize("answer", ["nonsense", [], {}, {"status": 200}, {"status": 200, "body": "%", "type": "x"}])
+@pytest.mark.parametrize(
+    "answer", ["nonsense", [], {}, {"status": 200}, {"status": 200, "body": "%", "type": "x"}]
+)
 async def test_an_answer_that_makes_no_sense(helper, answer):
     assert (await problem(helper, answer)).code == "fetcher_down"
 

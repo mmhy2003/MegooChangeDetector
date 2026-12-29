@@ -20,7 +20,9 @@ def code_of(written):
     return error.value
 
 
-@pytest.mark.parametrize("written", ["<p>Hello</p>", '{"a": 1', "1 2", "NaN", '{"a": Infinity}', "", "  ", "{'a': 1}"])
+@pytest.mark.parametrize(
+    "written", ["<p>Hello</p>", '{"a": 1', "1 2", "NaN", '{"a": Infinity}', "", "  ", "{'a': 1}"]
+)
 def test_not_json(written):
     error = code_of(written)
     assert (error.code, error.excerpt) == ("not_json", written)
@@ -55,7 +57,10 @@ def test_encodings():
 
 
 def test_dots():
-    answer = of(f'{{"you sent": "Key {KEY}!", "{KEY}": 1, "same": "abcd\\/efgh-1234", "n": 1234567890}}', [KEY, "1234567890"])
+    answer = of(
+        f'{{"you sent": "Key {KEY}!", "{KEY}": 1, "same": "abcd\\/efgh-1234", "n": 1234567890}}',
+        [KEY, "1234567890"],
+    )
     assert answer == {"you sent": f"Key {DOTS}!", DOTS: "1", "same": DOTS, "n": DOTS}
 
 
@@ -66,7 +71,13 @@ def test_dots_for_a_key_by_itself():
 
 
 def test_an_excerpt_has_dots_too():
-    for written in (KEY, KEY.replace("/", "\\/"), KEY.replace("/", "%2F"), 'q"uo\\"te-1234', 'q\\"uo\\\\\\"te-1234'):
+    for written in (
+        KEY,
+        KEY.replace("/", "\\/"),
+        KEY.replace("/", "%2F"),
+        'q"uo\\"te-1234',
+        'q\\"uo\\\\\\"te-1234',
+    ):
         assert hidden(f"<{written}>", [KEY, 'q"uo\\"te-1234']) == f"<{DOTS}>"
 
 

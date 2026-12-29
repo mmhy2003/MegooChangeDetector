@@ -21,6 +21,7 @@ from app.watches.schemas import AreaIn, WatchChange, WatchIn
 # What an area is about. With another of these, what was read before says nothing.
 STARTS_OVER = ("selector", "exact", "box", "path", "new_by", "rule", "wanted", "point")
 CHECKS = ("check", "fetch")  # the kinds of jobs that check a watch
+PAIRS = ("headers", "params")
 FOR_PAGES = ("picture", "appears", "replaced", "looks")
 
 
@@ -114,9 +115,7 @@ def _check_kind(kind: str, url: str, areas: Sequence[AreaIn]) -> None:
         area.exact = False
 
 
-async def create(
-    db: AsyncSession, new: WatchIn, now: datetime, *, copy_of: Watch | None = None
-) -> Watch:
+async def create(db: AsyncSession, new: WatchIn, now: datetime, *, copy_of: Watch | None = None) -> Watch:
     if new.kind == "api":
         new.login_id, new.steps, new.loading = None, [], "automatic"
     _check_kind(new.kind, new.url, new.areas)
@@ -193,10 +192,10 @@ def _change_request(watch: Watch, change: WatchChange) -> bool:
     before = Saved(watch.request, watch.request_values)
     wanted = change.request if "request" in change.model_fields_set else None
     if wanted is None:
-        pairs = {name: [Pair(name=n, value=None) for n in watch.request[name]] for name in ("headers", "params")}
-        wanted = RequestIn(method=watch.request["method"], body=watch.request["body"], **pairs)
         if not change.url or same_site(watch.url, change.url):
             return False
+        names = {part: [Pair(name=name, value=None) for name in before.request[part]] for part in PAIRS}
+        wanted = RequestIn(**before.request | names)
     after = take_over(wanted, before, watch.url, change.url or watch.url)
     if is_same(before, after):
         return False

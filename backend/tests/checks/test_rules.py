@@ -321,7 +321,11 @@ def test_becomes_true():
 
 
 def test_becomes_false():
-    assert told("becomes", "true", "false", "false", wanted="false") == [None, ("yes", "Price is false now"), None]
+    assert told("becomes", "true", "false", "false", wanted="false") == [
+        None,
+        ("yes", "Price is false now"),
+        None,
+    ]
 
 
 def entries(**texts):
@@ -330,14 +334,19 @@ def entries(**texts):
     return Reading("\n".join(texts.values()), None, entries=known)
 
 
-def test_new_entries():
+def test_entries_known_by_their_mark():
     readings = (
         entries(a="Order 1, new"),
         entries(b="Order 2, new", a="Order 1, sent"),
         entries(b="Order 2, sent"),
         entries(a="Order 1, back", b="Order 2, sent"),
     )
-    assert told("added", *readings, name="Orders") == [None, ("ai", "New in Orders: “Order 2, new”"), None, None]
+    assert told("added", *readings, name="Orders") == [
+        None,
+        ("ai", "New in Orders: “Order 2, new”"),
+        None,
+        None,
+    ]
 
 
 def test_new_entries_in_a_list_that_was_empty():

@@ -243,6 +243,7 @@ async def test_open_screens_are_told(watch, site, monkeypatch):
         told.append((kind, id))
 
     monkeypatch.setattr("app.checks.run.tell", tell)
+    monkeypatch.setattr("app.checks.saving.tell", tell)
     await site.shows(order())
     await watch.start()
     await watch.check()

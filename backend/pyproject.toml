@@ -49,6 +49,7 @@ ignore = ["ASYNC110", "B008"]
 "tests/checks/test_numbers.py" = ["RUF001"]  # signs that look alike
 "tests/pages/*" = ["E501"]  # HTML on one line
 "tests/checks/*" = ["ASYNC110"]
+"tests/fetching/*" = ["E501"]
 "tests/test_events.py" = ["ASYNC110", "E501"]
 "tests/changes/*" = ["E501"]
 "tests/alerts/*" = ["ASYNC110", "E501"]

@@ -116,8 +116,12 @@ def test_ids(entries, ids):
 
 
 def test_entries():
-    before = entries_of(of('[{"id": 1, "state": "new"}, {"id": 2, "state": "new"}, {"x": 1.0}, {"id": 3}, {"id": 3}]'), "id")
-    after = entries_of(of('[{"id": 1, "state": "sent"}, {"id": 2.0, "state": "new"}, {"x": 1}, {"id": 3}]'), "id")
+    before = entries_of(
+        of('[{"id": 1, "state": "new"}, {"id": 2, "state": "new"}, {"x": 1.0}, {"id": 3}, {"id": 3}]'), "id"
+    )
+    after = entries_of(
+        of('[{"id": 1, "state": "sent"}, {"id": 2.0, "state": "new"}, {"x": 1}, {"id": 3}]'), "id"
+    )
     assert [entry.text for entry in after] == ["id: 1, state: sent", "id: 2.0, state: new", "x: 1", "id: 3"]
     assert before[0].mark == after[0].mark
     assert before[2].mark == after[2].mark  # it has no id, and looks the same

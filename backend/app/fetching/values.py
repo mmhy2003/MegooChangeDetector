@@ -17,8 +17,8 @@ class Num(str):
     __slots__ = ()
 
 
-type Value = str | Num | bool | None | list[Value] | dict[str, Value]
-# The way to a value: {"name": "orders"}, {"at": 0} or {"by": "id", "is": "4821"}. Without any it's everything.
+type Value = str | Num | bool | list[Value] | dict[str, Value] | None
+# The way to a value: {"name": "orders"}, {"at": 0} or {"by": "id", "is": "4821"}. [] is everything.
 type Path = list[dict[str, Any]]
 
 LONGEST_EXPONENT = 30  # digits that are written out

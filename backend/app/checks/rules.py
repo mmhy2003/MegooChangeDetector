@@ -195,7 +195,7 @@ def _entries(
     here = {mark.rstrip(HAS_WORD) for mark in lines}
     older = [mark for mark in before if mark.rstrip(HAS_WORD) not in here]
     room = max(0, MOST_LINES - len(lines))
-    now = {"lines": older[len(older) - room :] + [*lines] if room else [*lines]}
+    now = {"lines": [*(older[len(older) - room :] if room else []), *lines]}
     if known is None:
         return Verdict(None, now)
     seen = set(before)

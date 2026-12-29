@@ -10,7 +10,10 @@ from app.fetching.looks import Looks
 from app.fetching.models import ApiLook
 from app.jobs import queue
 
-KEY = {"headers": [{"name": "X-Key", "value": "SECRET-KEY-1"}], "params": [{"name": "k", "value": "SECRET-2"}]}
+KEY = {
+    "headers": [{"name": "X-Key", "value": "SECRET-KEY-1"}],
+    "params": [{"name": "k", "value": "SECRET-2"}],
+}
 KEPT = {"headers": [{"name": "X-Key", "value": None}], "params": [{"name": "k", "value": None}]}
 URL = "https://api.example/orders"
 

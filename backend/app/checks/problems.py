@@ -148,8 +148,10 @@ PROBLEMS = {
 }
 # Where the detail says what to do
 ADVICE = {
-    ("no_answer", "certificate"): "Its certificate isn't valid. If it's your own server, give it one that is, "
-    "or use its http address.",
+    (
+        "no_answer",
+        "certificate",
+    ): "Its certificate isn't valid. If it's your own server, give it one that is, or use its http address.",
 }
 
 

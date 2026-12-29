@@ -4,7 +4,9 @@ from app.errors import AppError
 from app.fetching.request import Pair, RequestIn, Saved, open_saved, same_site, to_save
 from app.pages.loading import PageError
 
-KEY = RequestIn(headers=[Pair(name="Authorization", value="Bearer abc")], params=[Pair(name="k", value="def")])
+KEY = RequestIn(
+    headers=[Pair(name="Authorization", value="Bearer abc")], params=[Pair(name="k", value="def")]
+)
 
 
 def test_only_names_are_readable():
