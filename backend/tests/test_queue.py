@@ -164,3 +164,13 @@ async def test_the_user_does_not_wait_for_a_check(db, take, clock, sessions):
     assert await take()
     async with sessions.begin() as other:
         assert await queue.take(other, clock(), queue.SIGN_INS)
+
+
+async def test_an_api_does_not_wait_for_pages(db, take, sessions, clock):
+    for kind, urgent in (("check", False), ("preview", True), ("fetch", False), ("look", True)):
+        await queue.put(db, kind, uuid4(), clock(), urgent=urgent)
+    await db.commit()
+    assert [(await take()).kind for _ in range(2)] == ["preview", "check"]
+    assert await take() is None
+    async with sessions.begin() as other:
+        assert [(await queue.take(other, clock(), queue.FETCHES)).kind for _ in range(2)] == ["look", "fetch"]

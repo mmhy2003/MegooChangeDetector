@@ -15,8 +15,9 @@ HOLD = timedelta(minutes=2)
 TAKING = 0x74616B65  # a lock in the database
 RETRY_AFTER = timedelta(seconds=30)
 
-# The checker takes these separately, so that an alert never waits for a page.
+# The checker takes these separately, so that an alert or an API never waits for a page.
 PAGES = ("check", "preview", "try_sign_in", "clean_up")
+FETCHES = ("fetch", "look")  # from an API: a check, and an answer to choose from
 ALERTS = ("deliver",)
 QUESTIONS = ("try_model", "suggest", "judge")  # to AI
 SIGN_INS = ("sign_in",)  # each takes as long as the user does

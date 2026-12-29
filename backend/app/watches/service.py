@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.models import AiModel
 from app.errors import AppError
 from app.events import tell
+from app.fetching.request import RequestIn, Saved, is_same, same_site, to_save
 from app.jobs import queue
 from app.jobs.models import Job
 from app.logins.models import Login
@@ -18,7 +19,9 @@ from app.watches.models import Area, Watch
 from app.watches.schemas import AreaIn, WatchChange, WatchIn
 
 # What an area is about. With another of these, what was read before says nothing.
-STARTS_OVER = ("selector", "exact", "box", "rule", "wanted", "point")
+STARTS_OVER = ("selector", "exact", "box", "path", "new_by", "rule", "wanted", "point")
+CHECKS = ("check", "fetch")  # the kinds of jobs that check a watch
+FOR_PAGES = ("picture", "appears", "replaced", "looks")
 
 
 async def get(db: AsyncSession, id: UUID, *, lock: bool = False) -> Watch:
@@ -53,7 +56,7 @@ async def tags(db: AsyncSession) -> Sequence[str]:
 
 
 async def jobs(db: AsyncSession, watches: Sequence[Watch]) -> dict[UUID | None, Job]:
-    query = select(Job).where(Job.kind == "check", Job.subject.in_([w.id for w in watches]))
+    query = select(Job).where(Job.kind.in_(CHECKS), Job.subject.in_([w.id for w in watches]))
     return {job.subject: job for job in await db.scalars(query)}
 
 
@@ -72,21 +75,54 @@ async def _check_model(db: AsyncSession, id: UUID | None) -> None:
         raise AppError(422, "unknown_model", "This AI model doesn't exist any more. Choose another one.")
 
 
+def kind_of_check(watch: Watch) -> str:
+    return "fetch" if watch.kind == "api" else "check"
+
+
 async def schedule(db: AsyncSession, watch: Watch, run_at: datetime, *, urgent: bool = False) -> None:
     """Plans the next check. A watch that is paused, or whose login isn't signed in, waits without one."""
     # Locked, so that signing in at the same moment either sees this watch, or is seen here.
     lock = {"with_for_update": {"read": True}, "populate_existing": True}
     login = await db.get(Login, watch.login_id, **lock) if watch.login_id else None
     if watch.paused or (login is not None and login.state != "ready"):
-        await queue.remove(db, "check", watch.id)
+        await queue.remove(db, kind_of_check(watch), watch.id)
     else:
-        await queue.put(db, "check", watch.id, run_at, urgent=urgent, group=watch.login_id)
+        kind = kind_of_check(watch)
+        await queue.put(db, kind, watch.id, run_at, urgent=urgent, group=watch.login_id)
 
 
-async def create(db: AsyncSession, new: WatchIn, now: datetime) -> Watch:
+def _check_kind(kind: str, url: str, areas: Sequence[AreaIn]) -> None:
+    """What only fits one of the two."""
+    if kind == "page":
+        if any(area.rule == "becomes" or area.path is not None for area in areas):
+            raise AppError(422, "rule_for_apis", "This can only be watched in the answer of an API.")
+        return
+    if "@" in urlsplit(url).netloc:
+        advice = "Put the password into a header, where it's hidden."
+        raise AppError(422, "password_in_address", advice)
+    for area in areas:
+        if area.rule in FOR_PAGES:
+            raise AppError(422, "rule_for_pages", "This can only be watched on a web page.")
+        if area.path is None:
+            raise AppError(422, "no_value", "Choose the value again.")
+        area.selector = area.box = None
+        area.exact = False
+
+
+async def create(
+    db: AsyncSession, new: WatchIn, now: datetime, *, copy_of: Watch | None = None
+) -> Watch:
+    if new.kind == "api":
+        new.login_id, new.steps, new.loading = None, [], "automatic"
+    _check_kind(new.kind, new.url, new.areas)
     await _check_login(db, new.login_id)
     await _check_model(db, new.ai_model_id)
-    settings = new.model_dump(exclude={"areas", "name", "steps"})
+    settings = new.model_dump(exclude={"areas", "name", "steps", "request"})
+    if copy_of:
+        settings |= {"request": copy_of.request, "request_values": copy_of.request_values}
+    elif new.kind == "api":
+        saved = to_save(new.request or RequestIn(), None)
+        settings |= {"request": saved.request, "request_values": saved.values}
     watch = Watch(
         **settings,
         steps=saved_steps(new.steps),
@@ -104,7 +140,14 @@ async def create(db: AsyncSession, new: WatchIn, now: datetime) -> Watch:
 
 async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime) -> Watch:
     watch = await get(db, id, lock=True)
+    if "kind" in change.model_fields_set and change.kind != watch.kind:
+        raise AppError(422, "kind_fixed", "A web page can't become an API. Add a new watch for it.")
+    if watch.kind == "api":
+        change.model_fields_set.difference_update({"login_id", "steps", "loading"})
+    _check_kind(watch.kind, change.url or watch.url, change.areas)
     new_address = "url" in change.model_fields_set and change.url != watch.url
+    if watch.kind == "api" and _change_request(watch, change):
+        new_address = True
     if "login_id" in change.model_fields_set and change.login_id != watch.login_id:
         await _check_login(db, change.login_id)
         new_address = True  # another account sees other things
@@ -117,12 +160,13 @@ async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime)
             {},
             True,
         )  # after them, the page shows something else
-    for setting in change.model_fields_set - {"areas", "steps"}:
+    for setting in change.model_fields_set - {"areas", "steps", "kind", "request"}:
         setattr(watch, setting, getattr(change, setting))
     watch.name = watch.name or urlsplit(watch.url).hostname
     if "areas" in change.model_fields_set:
         _set_areas(watch, change.areas)
     if starts_over:
+        watch.shape = None
         for area in watch.areas:
             area.start_over()
     if starts_over or "areas" in change.model_fields_set:
@@ -137,6 +181,24 @@ async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime)
         await schedule(db, watch, now, urgent=True)
     await tell(db, "watch", watch.id)
     return watch
+
+
+def _change_request(watch: Watch, change: WatchChange) -> bool:
+    """Whether it asks for something else now."""
+    before = Saved(watch.request, watch.request_values)
+    wanted = change.request if "request" in change.model_fields_set else None
+    if change.url and not same_site(watch.url, change.url) and watch.request_values:
+        pairs = (*wanted.headers, *wanted.params) if wanted else (None,)
+        if any(pair is None or pair.value is None for pair in pairs):
+            advice = "Enter the values of the headers again. They belonged to another site."
+            raise AppError(422, "secret_missing", advice)
+    if wanted is None:
+        return False
+    after = to_save(wanted, before)
+    if is_same(before, after):
+        return False
+    watch.request, watch.request_values = after.request, after.values
+    return True
 
 
 async def check_now(db: AsyncSession, id: UUID, now: datetime, *, urgent: bool = True) -> Watch:
@@ -157,7 +219,7 @@ async def pause(db: AsyncSession, id: UUID) -> Watch:
     if not watch.paused:
         watch.paused = True
         watch.version += 1
-        await queue.remove(db, "check", watch.id)
+        await queue.remove(db, kind_of_check(watch), watch.id)
         await tell(db, "watch", watch.id)
     return watch
 
@@ -174,16 +236,17 @@ async def resume(db: AsyncSession, id: UUID, now: datetime) -> Watch:
 
 async def duplicate(db: AsyncSession, id: UUID, now: datetime) -> Watch:
     watch = await get(db, id)
-    copy = WatchIn.model_validate(watch, from_attributes=True)
+    settings = {name: getattr(watch, name) for name in WatchIn.model_fields if name != "request"}
+    copy = WatchIn.model_validate(settings, from_attributes=True)
     copy.name = f"{watch.name[:93]} (copy)"
     for area in copy.areas:
         area.id = None
-    return await create(db, copy, now)
+    return await create(db, copy, now, copy_of=watch)
 
 
 async def delete(db: AsyncSession, id: UUID) -> None:
     watch = await get(db, id, lock=True)
-    await queue.remove(db, "check", watch.id)
+    await queue.remove(db, kind_of_check(watch), watch.id)
     await db.delete(watch)
     await tell(db, "watch", watch.id)
 
@@ -204,6 +267,8 @@ def _set_areas(watch: Watch, areas: list[AreaIn]) -> None:
     result = []
     for position, new in enumerate(areas):
         area = existing.pop(new.id, None) if new.id else None
+        if area is not None and new.new_by is None and area.path == new.path:
+            new.new_by = area.new_by  # a check has settled it
         if area is None:
             area = Area(text=None, told=None, known=None)
         elif any(getattr(area, name) != getattr(new, name) for name in STARTS_OVER):

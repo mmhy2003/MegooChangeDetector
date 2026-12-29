@@ -110,12 +110,25 @@ def _site(url: str) -> tuple[str, str, int]:
 
 def to_save(new: RequestIn, saved: Saved | None) -> Saved:
     """`saved` is where values come from that weren't sent again."""
-    headers, params = _open(saved) if saved else ([], [])
+    headers, params = [], []
+    if saved and any(pair.value is None for pair in (*new.headers, *new.params)):
+        try:
+            headers, params = _open(saved)
+        except PageError:
+            pass  # then they have to be entered again
     values = [_value(pair, headers, str.lower) for pair in new.headers]
     values += [_value(pair, params, str) for pair in new.params]
     names = {"headers": [pair.name for pair in new.headers], "params": [pair.name for pair in new.params]}
     request = {"method": new.method, "body": new.body, **names}
     return Saved(request, seal(json.dumps(values)) if values else None)
+
+
+def is_same(one: Saved, other: Saved) -> bool:
+    """Whether they ask for the same. Sealing gives something else each time."""
+    try:
+        return one.request == other.request and _open(one) == _open(other)
+    except PageError:
+        return False
 
 
 def _value(pair: Pair, known: Sequence[tuple[str, str]], alike) -> str:

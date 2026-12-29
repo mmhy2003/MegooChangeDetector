@@ -2,7 +2,7 @@ from datetime import datetime, time
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Uuid
+from sqlalchemy import DateTime, ForeignKey, Integer, LargeBinary, String, Uuid
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -14,6 +14,7 @@ class Watch(Base):
     __tablename__ = "watch"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    kind: Mapped[str] = mapped_column(default="page", server_default="page")  # or api
     name: Mapped[str]
     url: Mapped[str]
     tags: Mapped[list[str]] = mapped_column(ARRAY(String))
@@ -38,6 +39,11 @@ class Watch(Base):
     login_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("login.id", ondelete="SET NULL", name="watch_login"), index=True
     )
+
+    # Only for an API: how it's asked, see fetching/request.py, and what its last good answer looked like.
+    request: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    request_values: Mapped[bytes | None] = mapped_column(LargeBinary)  # sealed
+    shape: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
     loading: Mapped[str]  # automatic, quick or browser
     loads_quickly: Mapped[bool | None]  # what was found to work, when loading is automatic
@@ -69,9 +75,15 @@ class Watch(Base):
         cascade="all, delete-orphan", passive_deletes=True, order_by="Area.position", lazy="selectin"
     )
 
+    @property
+    def can_be_opened(self) -> bool:
+        """Whether the user's own browser would show the same at its address."""
+        request = self.request
+        return not request or (request["method"] == "GET" and not request["headers"] + request["params"])
+
 
 class Area(Base):
-    """A part of the page that is watched."""
+    """A part of the page that is watched, or a value in an API's answer."""
 
     __tablename__ = "area"
 
@@ -83,6 +95,11 @@ class Area(Base):
     exact: Mapped[bool] = mapped_column(default=False, server_default="false")  # picked, see reading.Target
     # x, y, width and height of a box that was drawn on the page. Then there's no selector
     box: Mapped[list[int] | None] = mapped_column(JSONB(none_as_null=True))
+    # The way to a value in an API's answer, see fetching/values.py. Then there's no selector either
+    path: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
+    # For a list in it: the name whose value tells whether an entry is new. "": anything in it. None: that is
+    # settled when there are entries
+    new_by: Mapped[str | None]
     may_disappear: Mapped[bool]
     # When to tell about it, see checks/rules.py.
     rule: Mapped[str] = mapped_column(default="changes", server_default="changes")

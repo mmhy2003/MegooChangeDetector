@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import asyncpg
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.alerts.bot import Bot
 from app.alerts.channel import GaveUp, TryLater, set_problem
@@ -254,6 +254,24 @@ async def test_an_alert_about_a_change(link, channel, service, alert, watch):
     assert message["reply_markup"]["inline_keyboard"] == [
         [{"text": "Open page", "url": "https://x.com"}, {"text": "Pause", "callback_data": f"p:{watch.id}"}]
     ]
+
+
+async def test_an_alert_about_an_api(link, channel, service, alert, watch, db):
+    await link()
+    pause = {"text": "Pause", "callback_data": f"p:{watch.id}"}
+    plain = {"method": "GET", "body": "", "headers": [], "params": []}
+    for request, buttons in (
+        (plain, [{"text": "Open address", "url": "https://x.com"}, pause]),
+        (plain | {"headers": ["Authorization"]}, [pause]),
+        (plain | {"method": "POST"}, [pause]),
+    ):
+        await db.execute(update(Watch).values(kind="api", request=request))
+        await db.commit()
+        # The second time without buttons that Telegram may not like. Then the address is in the text.
+        service.answers["sendMessage"] = [(400, "Bad Request: BUTTON_URL_INVALID")] * (len(buttons) - 1)
+        await channel.send(alert)
+        assert service.calls("sendMessage")[-len(buttons)]["reply_markup"]["inline_keyboard"] == [buttons]
+        assert ("https://x.com" in service.calls("sendMessage")[-1]["text"]) == (len(buttons) == 2)
 
 
 async def test_an_alert_about_a_problem(link, channel, service, alert, watch, app_client):
