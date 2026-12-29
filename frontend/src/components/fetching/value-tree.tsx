@@ -132,7 +132,7 @@ export function ValueTree({ answer, search, chosen, isFull, onToggle }: Props) {
             <div
               key={id}
               {...common}
-              aria-label={`${label}, ${shortly(value)}${isSearching && path ? `, in ${path}` : ""}`}
+              aria-label={`${label}, ${shortly(value)}${path && `, in ${path}`}`}
               aria-expanded={canOpen ? isOpen : undefined}
               aria-checked={isTicked}
               aria-disabled={!canTick(row) || undefined}
@@ -144,15 +144,18 @@ export function ValueTree({ answer, search, chosen, isFull, onToggle }: Props) {
             >
               <ChevronRight aria-hidden="true" className={cn("size-4 shrink-0 text-muted-foreground transition-transform", !canOpen && "invisible", isOpen && "rotate-90")} />
               <span className="grid min-w-0 flex-1 py-1.5 text-sm">
-                {path && (
-                  <span className="truncate text-xs text-muted-foreground" dir="auto">
-                    {path}
-                  </span>
-                )}
                 <span className={cn("min-w-0", isTicked ? "line-clamp-6 wrap-anywhere" : "truncate")}>
-                  <span className="text-muted-foreground">{label}</span>{" "}
+                  <span className="mr-1.5 text-muted-foreground">
+                    {label}
+                    {typeof place.at(-1) === "number" && "."}
+                  </span>{" "}
                   <bdi className={cn(isWhole ? "text-muted-foreground" : "font-mono", isTicked && "font-semibold")}>{shortly(value)}</bdi>
                 </span>
+                {path && (
+                  <span className="order-first truncate text-xs text-muted-foreground" dir="auto">
+                    in {path}
+                  </span>
+                )}
               </span>
               <span data-tick="" className="grid size-11 shrink-0 place-items-center">
                 <span className={cn("grid size-5 place-items-center rounded border border-input", isTicked && "border-primary bg-primary text-primary-foreground", !canTick(row) && "opacity-40")}>

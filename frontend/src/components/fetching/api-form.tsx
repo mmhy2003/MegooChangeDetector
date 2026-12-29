@@ -175,7 +175,7 @@ export function ApiForm({ models, watch, firstUrl = "", onUrl, fetches = false, 
                 setShowsRequest(true);
               }}
             >
-              “{name}” looks like a key. In the address, everybody can see it who sees this watch.
+              “{name}” looks like a key. In the address, everybody who sees this watch can read it.
             </Notice>
           )).slice(0, 1)}
           {isElsewhere && [...request.headers, ...request.params].some(({ isSaved }) => isSaved) && (
