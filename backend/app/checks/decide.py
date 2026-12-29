@@ -12,7 +12,8 @@ from app.pictures.compare import calm
 
 ANY_CHANGE = Rule()
 # What keeps a part from being compared. The user is shown the first of these.
-TROUBLES = ("area_missing", "part_covered", "not_loaded", "part_moves")
+MISSING = ("area_missing", "value_missing", "entry_missing")
+TROUBLES = (*MISSING, "part_covered", "not_loaded", "part_moves")
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,7 @@ class Decision:
 
     @property
     def missing(self) -> list[UUID]:
-        return [id for id, code in self.troubles.items() if code == "area_missing"]
+        return [id for id, code in self.troubles.items() if code in MISSING]
 
     @property
     def problem(self) -> tuple[str, list[UUID]] | None:
@@ -100,7 +101,7 @@ def decide(
         is_picture = area.rule.code in SEES
         is_missing = reading.text is None or (is_picture and reading.shot is None)
         if is_missing and _is_problem(area, reading):
-            decision.troubles[area.id] = "area_missing"
+            decision.troubles[area.id] = reading.missing_as
             decision.look_again = True
             continue
         if is_picture:
@@ -135,4 +136,7 @@ def _take_over(decision: Decision, area: AreaBefore, verdict: Verdict) -> None:
 
 def _is_problem(area: AreaBefore, reading: Reading) -> bool:
     """Not found. For someone who waits for it to disappear that's news, if it's certain."""
-    return reading.unsure if area.rule.code == "gone" else not area.may_disappear
+    from_api = reading.missing_as != "area_missing"
+    if area.rule.code == "gone" or (from_api and reading.unsure):
+        return reading.unsure
+    return not area.may_disappear

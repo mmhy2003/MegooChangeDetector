@@ -89,6 +89,9 @@ class AreaIn(BaseModel):
         if self.rule in NEEDS_WORD:
             if not plain(self.wanted or ""):
                 raise AppError(422, "word_missing", "Say which word.")
+        elif self.rule == "becomes":
+            if self.wanted not in ("true", "false"):
+                raise AppError(422, "word_missing", "Say whether it has to become true or false.")
         elif self.rule in NEEDS_NUMBER:
             if not re.fullmatch(r"-?[0-9]{1,15}(\.[0-9]{1,6})?", self.wanted or ""):
                 raise AppError(422, "number_missing", "Say which number.")

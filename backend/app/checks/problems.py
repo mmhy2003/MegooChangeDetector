@@ -113,6 +113,22 @@ PROBLEMS = {
         "The answer isn't JSON",
         "The app can only read JSON. If this address is a web page, add it as one.",
     ),
+    "api_error": Problem(
+        "The API answers with an error",
+        "This usually passes by itself. The next check tries again.",
+    ),
+    "another_shape": Problem(
+        "The answer looks completely different",
+        "Fetch it again, and choose the values again.",
+    ),
+    "value_missing": Problem(
+        "Can't find “{detail}”",
+        "The answer has changed. Choose the value again.",
+    ),
+    "entry_missing": Problem(
+        "“{detail}” isn't in the list any more",
+        "If that's normal, tick “May disappear” for it. Or choose another value.",
+    ),
     "api_cloudflare": Problem(
         "Cloudflare asks for a check",
         "This API only answers browsers. If the site shows the same on a page, watch that page.",

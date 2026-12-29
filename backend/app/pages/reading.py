@@ -81,6 +81,9 @@ class Reading:
     lost: Lost | None = None
     # Only with Target.shot:
     shot: Shot | None = None
+    # Only from an API:
+    entries: tuple[Entry, ...] | None = None  # of a list
+    missing_as: str = "area_missing"  # which problem it is if it isn't there
 
 
 @dataclass(frozen=True)
