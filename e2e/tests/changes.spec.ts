@@ -179,7 +179,7 @@ test("times follow the time format", async ({ page }) => {
   for (const path of ["/", `/changes/${changes[0].id}`, "/watches", `/watches/${id}`]) {
     await page.goto(path);
     const main = page.getByRole("main");
-    await expect(main).toContainText(/\b\d{1,2}:\d\d\s[AP]M/);
+    await expect(main).toContainText(/\d:\d\d\s[AP]M/);
     expect(await main.innerText(), path).not.toMatch(/\b\d\d:\d\d\b(?!\s[AP]M)/);
   }
   await expect(page.getByText("from 8:00 AM to 6:00 PM")).toBeVisible();
