@@ -81,7 +81,7 @@ def _fingerprint() -> str:
 
 
 async def _about(db: AsyncSession) -> int:
-    """Only counts, because the database can be older than this version, such as in the middle of an update."""
+    """Only counts, because the database can be older than this version, as in an update."""
     print(
         json.dumps(
             {
