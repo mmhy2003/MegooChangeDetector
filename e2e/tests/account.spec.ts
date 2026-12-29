@@ -16,6 +16,7 @@ async function createAccount(page: Page, at = "/") {
 
 /** A page refreshes itself once, when its connection for news is open. Waits for that, too. */
 async function openAndSettle(page: Page, address: string) {
+  await page.goto("about:blank"); // or a refresh of the page before could be taken for it
   const refreshed = page.waitForResponse((response) => {
     const headers = response.request().headers();
     return headers.rsc === "1" && !headers["next-router-prefetch"];

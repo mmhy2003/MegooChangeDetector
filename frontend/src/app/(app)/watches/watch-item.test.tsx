@@ -1,0 +1,43 @@
+import { render, screen } from "@testing-library/react";
+import { expect, test } from "vitest";
+
+import { WatchItem } from "@/app/(app)/watches/watch-item";
+import type { Watch } from "@/lib/types";
+
+const NOW = new Date("2026-06-10T12:00:00Z"); // 14:00 in Paris
+const GONE = { code: "page_gone", title: "The page is gone", advice: "", since: "2026-06-10T08:42:00Z", failures: 1 };
+
+const watch = (more: object) =>
+  ({
+    id: "1",
+    name: "Order 4821",
+    created_at: "2026-05-29T12:00:00Z",
+    areas: [{ now: "Shipped" }],
+    login: null,
+    paused: false,
+    checking: false,
+    problem: null,
+    last_change: null,
+    last_checked_at: "2026-06-10T08:42:00Z",
+    ...more,
+  }) as unknown as Watch;
+
+test.each([
+  ["today", {}, "No change for 12 days", "Checked at 10:42"],
+  ["yesterday", { last_checked_at: "2026-06-09T08:42:00Z" }, "No change for 12 days", "Checked yesterday at 10:42"],
+  ["being checked", { checking: true }, "Checking now…", "Checked at 10:42"],
+  ["paused", { paused: true, last_checked_at: "2026-06-03T08:42:00Z" }, "Paused", "Checked on 3 June at 10:42"],
+  ["signed out", { login: { id: "2", name: "Portal", state: "signed_out" } }, "Waits for you to sign in to Portal", "Checked at 10:42"],
+  ["with a problem", { problem: GONE }, "The page is gone", "Checked at 10:42"],
+  ["never", { last_checked_at: null }, "No change for 12 days", "Not checked yet"],
+])("a card says when the watch was last checked: %s", (_, more, happening, checked) => {
+  render(<WatchItem watch={watch(more)} timezone="Europe/Paris" now={NOW} />);
+  expect(screen.getByText(happening)).toBeVisible();
+  expect(screen.getByText(checked)).toBeVisible();
+});
+
+test("also while selecting, without becoming part of the checkbox's name", () => {
+  render(<WatchItem watch={watch({})} timezone="Europe/Paris" now={NOW} selection={{ selected: false, onChange: () => {} }} />);
+  expect(screen.getByText("Checked at 10:42")).toBeVisible();
+  expect(screen.getByRole("checkbox", { name: "Order 4821" })).toBeVisible();
+});

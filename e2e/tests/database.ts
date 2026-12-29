@@ -17,10 +17,10 @@ async function run(sql: string, tries = 5): Promise<void> {
   }
 }
 
-/** Back to a new installation. */
+/** Back to a new installation. sign_in comes before account, as in the app's own requests, or the two can block each other. */
 export const reset = () =>
   run(
-    "TRUNCATE account, sign_in, throttle, job, watch, change, picture, preview, push_keys, push_device, telegram_bot, channel_problem, login, clearance, ai_model CASCADE",
+    "TRUNCATE sign_in, account, throttle, job, watch, change, picture, preview, push_keys, push_device, telegram_bot, channel_problem, login, clearance, ai_model CASCADE",
   );
 
 /** What happens after 90 days, or when the password is changed on another device. */
