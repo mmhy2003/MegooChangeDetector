@@ -143,7 +143,7 @@ services:
     build: {context: fetcher, target: production}
     init: true
     read_only: true
-    mem_limit: 256mb
+    mem_limit: 1gb  # for a moment, while a very large picture is unpacked
     networks: [fetch]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8500/health')"]

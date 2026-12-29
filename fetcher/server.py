@@ -1,4 +1,6 @@
-"""Fetches from APIs, for the checker. It keeps nothing, and has nothing worth stealing.
+"""Fetches from APIs, for the checker, and what their answers lead to: pictures, videos and sounds.
+
+It keeps nothing, and has nothing worth stealing.
 
 It's on a network of its own, because the user chooses the address, and any site can redirect to another one.
 Its errors can contain addresses and keys, so they never leave this file.
@@ -8,10 +10,16 @@ import asyncio
 import base64
 import json
 import os
+import re
 import ssl
+import struct
+import sys
 import time
+from collections.abc import AsyncIterator, Awaitable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from ipaddress import IPv4Address, IPv6Address, ip_address
+from pathlib import Path
 from typing import Any
 
 import aiohttp
@@ -21,6 +29,11 @@ from yarl import URL
 
 LIMIT = float(os.environ.get("LIMIT", 30))  # seconds, with all redirects
 LARGEST = 2_000_000  # bytes, unpacked
+LARGEST_PICTURE = 10_000_000  # bytes, as it comes
+UNPACKED_WITHIN = 25  # seconds
+QUIET = float(os.environ.get("QUIET", 30))  # seconds in which a site may send nothing of a video
+PAUSED = float(os.environ.get("PAUSED", 600))  # seconds in which the viewer may take nothing of it
+PIECE = 65_536  # bytes
 MOST_REDIRECTS = 5
 LARGEST_QUESTION = 1_000_000  # bytes
 # The names by which the app's containers find each other. In Coolify's normal mode they're all on this network.
@@ -29,6 +42,15 @@ LOOK_AGAIN_AFTER = 30  # seconds. The containers can get other addresses
 USUAL = {"Accept": "application/json", "User-Agent": "Change Detector", "Accept-Encoding": "gzip, deflate"}
 # Where some rented servers keep their own secrets. For most of them that's link-local.
 METADATA = {IPv4Address("100.100.100.200"), IPv4Address("192.0.0.192"), IPv6Address("fd00:ec2::254")}
+FOR_MEDIA = {"Accept": "*/*", "User-Agent": "Change Detector", "Accept-Encoding": "identity"}
+# What a file is, if the site doesn't say
+TYPES = {
+    "mp4": "video/mp4", "m4v": "video/mp4", "webm": "video/webm", "mov": "video/quicktime", "ogv": "video/ogg",
+    "mp3": "audio/mpeg", "m4a": "audio/mp4", "aac": "audio/aac", "ogg": "audio/ogg", "oga": "audio/ogg",
+    "opus": "audio/ogg", "wav": "audio/wav", "flac": "audio/flac",
+}  # fmt: skip
+NO_TYPE = ("", "application/octet-stream", "binary/octet-stream")
+PASSED_ON = ("Content-Length", "Content-Range", "Accept-Ranges")
 NAT64 = IPv6Address("64:ff9b::")
 
 type Address = IPv4Address | IPv6Address
@@ -41,6 +63,7 @@ class Question:
     headers: list[list[str]] = field(repr=False)
     params: list[list[str]] = field(repr=False)
     body: str | None = field(repr=False)
+    usual: dict[str, str] = field(default_factory=lambda: USUAL)  # sent to every site, also after a redirect
 
     @property
     def secrets(self) -> set[str]:
@@ -145,7 +168,7 @@ def _with_params(url: URL, params: list[list[str]]) -> URL:
 
 
 def _headers(question: Question) -> list[tuple[str, str]]:
-    usual = USUAL | ({"Content-Type": "application/json"} if question.body is not None else {})
+    usual = question.usual | ({"Content-Type": "application/json"} if question.body is not None else {})
     given = {name.lower() for name, _ in question.headers}
     return [
         *((name, value) for name, value in usual.items() if name.lower() not in given),
@@ -157,11 +180,14 @@ class Helper:
     def __init__(self):
         self._own: frozenset[Address] = frozenset()
         self._looked = -float(LOOK_AGAIN_AFTER)
+        self._unpacking = asyncio.Semaphore(1)
 
     def app(self) -> web.Application:
         app = web.Application(client_max_size=LARGEST_QUESTION)
         app.router.add_get("/health", self.health)
         app.router.add_post("/fetch", self.answer)
+        app.router.add_post("/picture", self.picture)
+        app.router.add_post("/play", self.play)
         return app
 
     async def health(self, _: web.Request) -> web.Response:
@@ -177,22 +203,78 @@ class Helper:
         except Failed as failed:
             return web.json_response({"error": failed.code, "detail": failed.detail})
 
+    async def picture(self, request: web.Request) -> web.Response:
+        try:
+            url = _text(json.loads(await request.read()), "url")
+        except (ValueError, TypeError, KeyError):
+            return web.json_response({"error": "not a question"}, status=400)
+        try:
+            data = await _guarded(self._picture_at(Question(url, "GET", [], [], None, FOR_MEDIA)))
+            jpeg, width, height = await self._unpack(data)
+        except Failed as failed:
+            return web.json_response({"error": failed.code, "detail": failed.detail})
+        return web.json_response({"jpeg": base64.b64encode(jpeg).decode(), "width": width, "height": height})
+
+    async def _picture_at(self, question: Question) -> bytes:
+        async with self._open(question) as response:
+            if response.status != 200:
+                raise Failed("not_accepted", str(response.status))
+            return await _body(response, LARGEST_PICTURE)
+
+    async def _unpack(self, data: bytes) -> tuple[bytes, int, int]:
+        """In a process of its own, see unpack.py."""
+        async with self._unpacking:
+            pipe = asyncio.subprocess.PIPE
+            command = (sys.executable, "-I", str(Path(__file__).with_name("unpack.py")))
+            process = await asyncio.create_subprocess_exec(
+                *command, stdin=pipe, stdout=pipe, stderr=asyncio.subprocess.DEVNULL, env={}
+            )
+            try:
+                async with asyncio.timeout(UNPACKED_WITHIN):
+                    out, _ = await process.communicate(data)
+            except TimeoutError:
+                raise Failed("not_a_picture") from None
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                    await process.wait()
+        if process.returncode != 0:
+            raise Failed("too_large" if process.returncode == 3 else "not_a_picture")
+        return out[8:], *struct.unpack(">II", out[:8])
+
+    async def play(self, request: web.Request) -> web.StreamResponse:
+        """Passes a video or a sound on, piece by piece."""
+        try:
+            asked = json.loads(await request.read())
+            url, ending = _text(asked, "url"), _text(asked, "ending")
+            part = asked["range"] and _text(asked, "range")
+        except (ValueError, TypeError, KeyError):
+            return web.json_response({"error": "not a question"}, status=400)
+        usual = FOR_MEDIA | ({"Range": part} if part else {})
+        opening = self._open(Question(url, "GET", [], [], None, usual))
+        try:
+            source = await _guarded(opening.__aenter__())
+        except Failed as failed:
+            return web.json_response({"error": failed.code, "detail": failed.detail}, status=502)
+        try:
+            return await _pass_on(request, source, ending)
+        except Failed as failed:
+            return web.json_response({"error": failed.code, "detail": failed.detail}, status=502)
+        finally:
+            source.close()  # or the rest of it would still be read
+            await opening.__aexit__(None, None, None)
+
     async def fetch(self, question: Question) -> dict[str, Any]:
         """Raises only Failed."""
-        try:
-            async with asyncio.timeout(LIMIT):
-                return await self._fetch(question)
-        except Failed:
-            raise
-        except TimeoutError:
-            raise Failed("too_slow") from None
-        except (aiohttp.ClientError, OSError, ValueError) as error:
-            raise _failed(error) from None
-        except Exception as error:
-            print("A request failed:", type(error).__name__)  # not its message
-            raise Failed("no_answer") from None
+        return await _guarded(self._fetch(question))
 
     async def _fetch(self, question: Question) -> dict[str, Any]:
+        async with self._open(question) as response:
+            return await _read(response)
+
+    @asynccontextmanager
+    async def _open(self, question: Question) -> AsyncIterator[aiohttp.ClientResponse]:
+        """What's at the end of all redirects. Nothing of it has been read."""
         own = await self._own_addresses()
         url = URL(question.url, encoded=True)
         connector = aiohttp.TCPConnector(resolver=Resolver(own), use_dns_cache=False, force_close=True)
@@ -214,12 +296,12 @@ class Helper:
                     allow_redirects=False,
                 ) as response:
                     if response.status not in (301, 302, 303, 307, 308):
-                        return await _read(response)
+                        yield response
+                        return
                     if redirects == MOST_REDIRECTS:
                         raise Failed("not_accepted", str(response.status))
                     location = response.headers.get("Location")
                     question, url = _next(question, url, response.status, location)
-        raise AssertionError
 
     async def _own_addresses(self) -> frozenset[Address]:
         if time.monotonic() - self._looked >= LOOK_AGAIN_AFTER:
@@ -240,19 +322,77 @@ def _check(url: URL, own: frozenset[Address]) -> None:
         raise Failed("own_address")
 
 
-async def _read(response: aiohttp.ClientResponse) -> dict[str, Any]:
+async def _guarded[T](work: Awaitable[T]) -> T:
+    """With the time limit. Raises only Failed."""
+    try:
+        async with asyncio.timeout(LIMIT):
+            return await work
+    except Failed:
+        raise
+    except TimeoutError:
+        raise Failed("too_slow") from None
+    except (aiohttp.ClientError, OSError, ValueError) as error:
+        raise _failed(error) from None
+    except Exception as error:
+        print("A request failed:", type(error).__name__)  # not its message
+        raise Failed("no_answer") from None
+
+
+def _text(asked: dict[str, Any], name: str) -> str:
+    if not isinstance(asked[name], str):
+        raise TypeError
+    return asked[name]
+
+
+async def _body(response: aiohttp.ClientResponse, most: int) -> bytes:
     body = bytearray()
-    async for chunk in response.content.iter_chunked(65_536):
+    async for chunk in response.content.iter_chunked(PIECE):
         body += chunk
-        if len(body) > LARGEST:
+        if len(body) > most:
             raise Failed("too_large")
+    return bytes(body)
+
+
+async def _read(response: aiohttp.ClientResponse) -> dict[str, Any]:
     return {
+        "body": base64.b64encode(await _body(response, LARGEST)).decode(),
         "status": response.status,
         "type": response.content_type,
         "charset": response.charset,
         "challenge": response.headers.get("cf-mitigated") == "challenge",
-        "body": base64.b64encode(body).decode(),
     }
+
+
+def _type_of(response: aiohttp.ClientResponse, ending: str) -> str:
+    """Nothing but video and sound is passed on, because it comes from the app's own address then."""
+    said = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+    kind = TYPES.get(ending.lower(), "") if said in NO_TYPE else said
+    is_list = "mpegurl" in kind  # of other addresses
+    if not re.fullmatch(r"(video|audio)/[a-z0-9.+-]+|application/ogg", kind) or is_list:
+        raise Failed("not_media")
+    return kind
+
+
+async def _pass_on(request: web.Request, source: aiohttp.ClientResponse, ending: str) -> web.StreamResponse:
+    if source.status not in (200, 206):
+        raise Failed("not_accepted", str(source.status))
+    headers = {name: source.headers[name] for name in PASSED_ON if name in source.headers}
+    response = web.StreamResponse(status=source.status, headers=headers | {"Content-Type": _type_of(source, ending)})
+    try:
+        await response.prepare(request)
+        while True:
+            async with asyncio.timeout(QUIET):
+                piece = await source.content.read(PIECE)
+            if not piece:
+                break
+            async with asyncio.timeout(PAUSED):
+                await response.write(piece)
+        await response.write_eof()
+    except (TimeoutError, aiohttp.ClientError, OSError):
+        # It ends in the middle, so the other side mustn't take it for all of it.
+        if request.transport:
+            request.transport.abort()
+    return response
 
 
 def _failed(error: Exception) -> Failed:
@@ -267,7 +407,7 @@ def _failed(error: Exception) -> Failed:
 
 
 async def main() -> None:
-    runner = web.AppRunner(Helper().app(), access_log=None)
+    runner = web.AppRunner(Helper().app(), access_log=None, handler_cancellation=True)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", int(os.environ.get("PORT", 8500))).start()  # noqa: S104
     await asyncio.Event().wait()

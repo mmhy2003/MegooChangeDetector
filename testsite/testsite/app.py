@@ -14,6 +14,7 @@ from testsite.ai import add_ai
 from testsite.apis import add_apis
 from testsite.challenge import add_challenge
 from testsite.logins import add_logins
+from testsite.media import add_media
 from testsite.push import add_push
 from testsite.store import Order, Page, Picture, Store
 from testsite.telegram import add_telegram
@@ -59,6 +60,7 @@ def create_app() -> FastAPI:
     add_telegram(app)
     add_ai(app)
     add_apis(app)
+    add_media(app)
 
     # Signing in and seeing orders. Fixed paths come before "/{kind}/…".
 

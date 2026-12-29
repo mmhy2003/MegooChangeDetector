@@ -3,7 +3,7 @@ name = "megoo-fetcher"
 version = "0.1.0"
 description = "Fetches from APIs, away from everything else"
 requires-python = ">=3.13"
-dependencies = ["aiohttp>=3.14,<4"]
+dependencies = ["aiohttp>=3.14,<4", "pillow>=13,<14"]
 
 [dependency-groups]
 dev = ["pytest>=9,<10", "pytest-asyncio>=1.5,<2", "pytest-xdist>=3.8,<4"]

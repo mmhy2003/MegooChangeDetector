@@ -11,7 +11,7 @@ CMD ["pytest", "-q", "-n", "8"]
 
 FROM base AS production
 RUN uv sync --frozen --no-dev --compile-bytecode
-COPY server.py ./
+COPY server.py unpack.py ./
 RUN useradd --system --no-create-home megoo
 USER megoo
 CMD ["python", "server.py"]

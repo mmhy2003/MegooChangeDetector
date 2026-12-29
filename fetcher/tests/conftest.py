@@ -16,7 +16,7 @@ SITE, OTHER, OWN = "http://testsite:8000", "http://other.testsite:8000", "http:/
 class Server:
     def __init__(self, folder: Path, port: int):
         self.folder, self.address = folder, f"http://127.0.0.1:{port}"
-        environment = os.environ | {"PORT": str(port), "LIMIT": "2"}
+        environment = os.environ | {"PORT": str(port), "LIMIT": "2", "QUIET": "1", "PAUSED": "1"}
         with open(folder / "output", "a") as output:
             command = [sys.executable, "server.py"]
             self.process = subprocess.Popen(command, stdout=output, stderr=output, env=environment)
@@ -95,3 +95,30 @@ def api(http):
 @pytest.fixture
 def make_api(http):
     return lambda site=SITE: Api(http, site)
+
+
+class Media:
+    """One file of a site, with a name of its own."""
+
+    def __init__(self, http, site):
+        self.http, self.site, self.name = http, site, uuid4().hex
+        self.url = f"{site}/media/{self.name}"
+
+    async def has(self, data=b"", **how):
+        how = {name: str(value).lower() if isinstance(value, bool) else str(value) for name, value in how.items()}
+        async with self.http.put(f"{self.site}/control/media/{self.name}", params=how, data=data) as r:
+            assert r.status == 204, await r.text()
+
+    async def asked(self):
+        async with self.http.get(f"{self.site}/control/media/{self.name}") as r:
+            return await r.json()
+
+
+@pytest.fixture
+def media(http):
+    return Media(http, SITE)
+
+
+@pytest.fixture
+def make_media(http):
+    return lambda site=SITE: Media(http, site)
