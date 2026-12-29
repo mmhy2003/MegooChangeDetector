@@ -46,6 +46,11 @@ export const addChanges = (watch: string, count: number) =>
 
 export const setFoundAt = (watch: string, foundAt: string) => run(`UPDATE change SET found_at = '${foundAt}' WHERE watch_id = '${watch}'`);
 
+/** As if the alerts about this watch's changes had never arrived. */
+export const undeliver = (watch: string) =>
+  run(`INSERT INTO delivery (id, alert_id, channel, state, tries)
+    SELECT gen_random_uuid(), id, 'push', 'failed', 1 FROM alert WHERE watch_id = '${watch}' AND change_id IS NOT NULL`);
+
 /** As if their time was over. */
 export const forgetPictures = () => run("UPDATE changed_text SET before_picture_id = NULL, after_picture_id = NULL");
 

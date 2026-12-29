@@ -148,9 +148,10 @@ function Entry({ change, time, isOpen }: { change: ChangeListed; time: string; i
       prefetch={false}
       className="-mx-2 grid gap-0.5 rounded-lg px-2 py-3 outline-offset-[-2px] hover:bg-accent focus-visible:outline-2 aria-[current=true]:bg-accent"
     >
-      <span className="flex min-w-0 items-baseline justify-between gap-2 text-sm text-muted-foreground">
-        <span className="truncate">{change.watch.name}</span>
-        <span className="flex shrink-0 items-center gap-1.5">
+      {/* With large text on a narrow phone, it takes more than one line. */}
+      <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 text-sm text-muted-foreground">
+        <span className="min-w-0 flex-[1_1_4rem] truncate">{change.watch.name}</span>
+        <span className="flex min-w-0 flex-wrap items-center justify-end gap-x-1.5">
           {change.delivery === "failed" && <span className="font-medium text-attention">Not delivered</span>}
           {time}
           {!change.read && (
