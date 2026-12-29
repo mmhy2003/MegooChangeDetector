@@ -5,7 +5,7 @@ import { Described } from "@/components/described";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { when } from "@/lib/dates";
-import { getTimezone, requireSignedIn, serverApi } from "@/lib/server-api";
+import { getClock, requireSignedIn, serverApi } from "@/lib/server-api";
 import type { ChangeList } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Ignored changes" };
@@ -14,7 +14,7 @@ export default async function IgnoredPage({ searchParams }: PageProps<"/changes/
   await requireSignedIn();
   const { before } = await searchParams;
   const place = typeof before === "string" ? `&before=${encodeURIComponent(before)}` : "";
-  const [timezone, list] = await Promise.all([getTimezone(), serverApi<ChangeList>(`/api/changes?ignored=true${place}`)]);
+  const [clock, list] = await Promise.all([getClock(), serverApi<ChangeList>(`/api/changes?ignored=true${place}`)]);
   return (
     <>
       <PageHeader title="Ignored changes" back="/" backOnlyOnPhones />
@@ -32,7 +32,7 @@ export default async function IgnoredPage({ searchParams }: PageProps<"/changes/
                   className="grid min-h-11 gap-0.5 px-3 py-2.5 outline-offset-[-2px] hover:bg-accent focus-visible:outline-2"
                 >
                   <span className="text-sm wrap-anywhere text-muted-foreground">
-                    {change.watch.name}, {when(change.found_at, timezone)}
+                    {change.watch.name}, {when(change.found_at, clock)}
                   </span>
                   <span className="line-clamp-3 wrap-anywhere" dir="auto">
                     <Described {...change} />

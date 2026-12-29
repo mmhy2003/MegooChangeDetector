@@ -7,14 +7,14 @@ import { SignInLink } from "@/components/login-state";
 import { ProblemPanel } from "@/components/problem-panel";
 import { Button } from "@/components/ui/button";
 import { NO_ALERTS } from "@/lib/no-alerts";
-import { getTimezone, requireSignedIn, serverApi } from "@/lib/server-api";
+import { getClock, requireSignedIn, serverApi } from "@/lib/server-api";
 import type { AlertChannels, Attention, ChangeList } from "@/lib/types";
 
 /** The list, with the open change next to it, or in place of it on a phone. */
 export default async function ChangesLayout({ children }: LayoutProps<"/">) {
   await requireSignedIn();
-  const [timezone, list, attention, channels, aiProblems] = await Promise.all([
-    getTimezone(),
+  const [clock, list, attention, channels, aiProblems] = await Promise.all([
+    getClock(),
     serverApi<ChangeList>("/api/changes"),
     serverApi<Attention[]>("/api/attention"),
     serverApi<AlertChannels>("/api/alerts/channels"),
@@ -23,7 +23,7 @@ export default async function ChangesLayout({ children }: LayoutProps<"/">) {
   return (
     <ChangesPane
       list={list ?? { changes: [], older: null, unread: 0, ignored: 0 }}
-      timezone={timezone}
+      clock={clock}
       now={new Date().toISOString()}
       attention={
         <>
@@ -41,11 +41,11 @@ export default async function ChangesLayout({ children }: LayoutProps<"/">) {
           ))}
           {attention?.map(({ login, watch, problem }) =>
             login ? (
-              <ProblemPanel key={login.id} problem={problem} about={login.name} timezone={timezone}>
+              <ProblemPanel key={login.id} problem={problem} about={login.name} clock={clock}>
                 <SignInLink login={login.id} back="/" />
               </ProblemPanel>
             ) : (
-              <ProblemPanel key={watch!.id} problem={problem} about={watch!.name} timezone={timezone}>
+              <ProblemPanel key={watch!.id} problem={problem} about={watch!.name} clock={clock}>
                 <Button asChild variant="destructive">
                   <Link href={`/watches/${watch!.id}`}>See the watch</Link>
                 </Button>

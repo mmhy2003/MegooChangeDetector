@@ -10,9 +10,9 @@ import { ProblemPanel } from "@/components/problem-panel";
 import { Steps } from "@/components/steps";
 import { Button } from "@/components/ui/button";
 import { everyText, when } from "@/lib/dates";
-import { getTimezone, requireSignedIn, serverApi, serverApiOnce, titleOf } from "@/lib/server-api";
+import { getClock, requireSignedIn, serverApi, serverApiOnce, titleOf } from "@/lib/server-api";
 import { isPicture, sentence } from "@/lib/rules";
-import type { AiModel, Area, ChangeList, Watch } from "@/lib/types";
+import type { AiModel, Area, ChangeList, Clock, Watch } from "@/lib/types";
 
 export async function generateMetadata({ params }: PageProps<"/watches/[id]">): Promise<Metadata> {
   return titleOf<Watch>(`/api/watches/${encodeURIComponent((await params).id)}`, ({ name }) => name, "Watch");
@@ -23,8 +23,8 @@ const LONG = 600; // characters
 export default async function WatchPage({ params }: PageProps<"/watches/[id]">) {
   await requireSignedIn();
   const id = encodeURIComponent((await params).id);
-  const [timezone, watch, history, models] = await Promise.all([
-    getTimezone(),
+  const [clock, watch, history, models] = await Promise.all([
+    getClock(),
     serverApiOnce<Watch>(`/api/watches/${id}`),
     serverApi<ChangeList>(`/api/changes?watch=${id}`),
     serverApi<AiModel[]>("/api/ai/models"),
@@ -38,7 +38,7 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
       <PageHeader title={watch.name} back="/watches" />
       <div className="grid max-w-3xl gap-6 px-4 pb-8 sm:px-6">
         {watch.problem && (
-          <ProblemPanel problem={watch.problem} timezone={timezone}>
+          <ProblemPanel problem={watch.problem} clock={clock}>
             {watch.kind === "api"
               ? missing.map((area) => (
                   <Button key={area.id} asChild variant="destructive" className="mt-2 mr-2 h-auto min-w-0 whitespace-normal">
@@ -102,7 +102,7 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
         {watch.steps.length > 0 && (
           <section className="grid gap-2">
             <h2 className="font-semibold">Before every check</h2>
-            <Steps steps={watch.steps} used={watch.steps.map((_, i) => (watch.steps_used[i] ? when(watch.steps_used[i], timezone) : null))} />
+            <Steps steps={watch.steps} used={watch.steps.map((_, i) => (watch.steps_used[i] ? when(watch.steps_used[i], clock) : null))} />
           </section>
         )}
 
@@ -114,8 +114,8 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
             </p>
           )}
           {watch.shortened && <p>Only the first 200,000 characters are compared.</p>}
-          <p>{checkedText(watch, timezone)}</p>
-          <p>Checks {everyText(watch)}.</p>
+          <p>{checkedText(watch, clock)}</p>
+          <p>Checks {everyText(watch, clock)}.</p>
           {watch.kind === "api" && <p>Fetched directly, without the browser.{watch.request?.method === "POST" && " Asks with POST."}</p>}
           {watch.by_flaresolverr && <p>Read with FlareSolverr.</p>}
           {watch.login && (
@@ -162,7 +162,7 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
                       {change.description}
                     </span>
                     <span className="text-sm text-muted-foreground">
-                      Found {when(change.found_at, timezone)}
+                      Found {when(change.found_at, clock)}
                       {change.verdict === "ignored" && ", ignored"}
                     </span>
                   </Link>
@@ -178,13 +178,13 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
   );
 }
 
-function checkedText(watch: Watch, timezone: string): string {
+function checkedText(watch: Watch, clock: Clock): string {
   if (watch.paused) return "This watch is paused.";
   if (watch.checking) return "Checking now…";
   if (watch.login && watch.login.state !== "ready") return "It goes on when you've signed in.";
   if (!watch.last_checked_at) return "It will be checked in a moment.";
-  const checked = `Checked ${when(watch.last_checked_at, timezone)}.`;
-  return watch.next_check_at ? `${checked} Next check ${when(watch.next_check_at, timezone)}.` : checked;
+  const checked = `Checked ${when(watch.last_checked_at, clock)}.`;
+  return watch.next_check_at ? `${checked} Next check ${when(watch.next_check_at, clock)}.` : checked;
 }
 
 function AreaText({ area, isValue }: { area: Area; isValue: boolean }) {

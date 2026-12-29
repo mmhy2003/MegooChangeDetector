@@ -7,7 +7,7 @@ import { AddWatchLink } from "@/components/add-watch";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { getTimezone, requireSignedIn, serverApi } from "@/lib/server-api";
+import { getClock, requireSignedIn, serverApi } from "@/lib/server-api";
 import type { Watch } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Watches" };
@@ -22,8 +22,8 @@ export default async function WatchesPage({ searchParams }: PageProps<"/watches"
     if (typeof asked[name] === "string" && asked[name]) filter.set(name, asked[name]);
   }
   const filtered = filter.size > 0;
-  const [timezone, all, tags] = await Promise.all([
-    getTimezone(),
+  const [clock, all, tags] = await Promise.all([
+    getClock(),
     serverApi<Watch[]>("/api/watches"),
     serverApi<string[]>("/api/tags"),
   ]);
@@ -50,6 +50,6 @@ export default async function WatchesPage({ searchParams }: PageProps<"/watches"
     );
   }
   return (
-    <WatchList watches={watches ?? []} tags={tags ?? []} timezone={timezone} now={new Date().toISOString()} filters={filtered || all.length > FEW} />
+    <WatchList watches={watches ?? []} tags={tags ?? []} clock={clock} now={new Date().toISOString()} filters={filtered || all.length > FEW} />
   );
 }

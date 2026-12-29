@@ -164,6 +164,27 @@ test("times and days follow the account's time zone", async ({ page }) => {
   await expect(entry(page, /07:30/)).toBeVisible();
 });
 
+test("times follow the time format", async ({ page }) => {
+  const { id } = await changed(page);
+  await page.request.patch(`/api/watches/${id}`, { data: { active_from: "08:00", active_to: "18:00" } });
+  await page.goto("/settings/general");
+  const format = page.getByLabel("Time format");
+  await expect(format).toHaveValue("24h");
+  await expect(format.locator("option")).toHaveText(["24 hours (16:30)", "AM/PM (4:30 PM)"]);
+  await format.selectOption("AM/PM (4:30 PM)");
+  await expect(page.getByText("Saved")).toBeVisible();
+  await page.reload();
+  await expect(format).toHaveValue("12h");
+  const { changes } = await (await page.request.get("/api/changes")).json();
+  for (const path of ["/", `/changes/${changes[0].id}`, "/watches", `/watches/${id}`]) {
+    await page.goto(path);
+    const main = page.getByRole("main");
+    await expect(main).toContainText(/\b\d{1,2}:\d\d\s[AP]M/);
+    expect(await main.innerText(), path).not.toMatch(/\b\d\d:\d\d\b(?!\s[AP]M)/);
+  }
+  await expect(page.getByText("from 8:00 AM to 6:00 PM")).toBeVisible();
+});
+
 test("Arabic text reads right to left inside its own part", async ({ page }) => {
   await changed(page, "موعد التسليم ١٤ يناير", "موعد التسليم ٢ فبراير");
   await page.goto("/");

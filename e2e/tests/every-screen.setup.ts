@@ -20,6 +20,7 @@ test("fill the app", async ({ page }) => {
   };
   await post("/api/account/setup", { code: setupCode(), password: "correct horse battery", timezone: "Europe/Paris" });
   await request.storageState({ path: SIGNED_IN });
+  await request.patch("/api/account", { data: { time_format: "12h" } }); // the longer one
 
   const login = await post("/api/logins", { name: LONG, sign_in_url: "http://testsite:8000/cookie/login" });
   const site = new WatchedPage();

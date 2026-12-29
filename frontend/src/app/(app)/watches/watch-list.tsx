@@ -10,11 +10,11 @@ import { WatchItem } from "@/app/(app)/watches/watch-item";
 import { AddWatchLink } from "@/components/add-watch";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import type { Watch } from "@/lib/types";
+import type { Clock, Watch } from "@/lib/types";
 
-type Props = { watches: Watch[]; tags: string[]; timezone: string; now: string; filters: boolean };
+type Props = { watches: Watch[]; tags: string[]; clock: Clock; now: string; filters: boolean };
 
-export function WatchList({ watches, tags, timezone, now, filters }: Props) {
+export function WatchList({ watches, tags, clock, now, filters }: Props) {
   const select = useRef<HTMLButtonElement>(null);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -54,7 +54,7 @@ export function WatchList({ watches, tags, timezone, now, filters }: Props) {
                 <WatchItem
                   key={watch.id}
                   watch={watch}
-                  timezone={timezone}
+                  clock={clock}
                   now={new Date(now)}
                   selection={
                     selecting

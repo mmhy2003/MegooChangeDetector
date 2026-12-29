@@ -10,7 +10,7 @@ import { useAction } from "@/components/use-action";
 import { api } from "@/lib/api";
 import { when } from "@/lib/dates";
 import { pushSupport, turnOff, turnOn, type PushSupport } from "@/lib/push";
-import type { Account, AlertChannel, AlertDevice } from "@/lib/types";
+import type { Account, AlertChannel, AlertDevice, Clock } from "@/lib/types";
 
 const never = () => () => {};
 
@@ -30,7 +30,7 @@ const WHY_NOT: Record<Exclude<PushSupport, "ready">, ReactNode> = {
   ),
 };
 
-export function AppAlerts({ channel, devices, timezone }: { channel: AlertChannel; devices: AlertDevice[]; timezone: string }) {
+export function AppAlerts({ channel, devices, clock }: { channel: AlertChannel; devices: AlertDevice[]; clock: Clock }) {
   // Only the browser knows, so the server leaves it open.
   const support = useSyncExternalStore(never, pushSupport, () => undefined);
   const { busy, error, act } = useAction();
@@ -80,7 +80,7 @@ export function AppAlerts({ channel, devices, timezone }: { channel: AlertChanne
                   {device.this_one && " (this device)"}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  {device.last_sent_at ? `Last alert ${when(device.last_sent_at, timezone)}` : "No alerts yet"}
+                  {device.last_sent_at ? `Last alert ${when(device.last_sent_at, clock)}` : "No alerts yet"}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 
 import { NOT_ANSWERING } from "@/lib/not-answering";
+import type { Clock } from "@/lib/types";
 
 export type AccountState = "setup" | "signed_out" | "signed_in";
 
@@ -38,8 +39,11 @@ export async function titleOf<T>(path: string, name: (found: T) => string, other
   return { title: found ? name(found) : otherwise };
 }
 
-export async function getTimezone(): Promise<string> {
-  return (await serverApi<{ timezone: string }>("/api/account"))?.timezone ?? "UTC";
+/** How to write times. */
+export async function getClock(): Promise<Clock> {
+  const account = await serverApi<Clock>("/api/account");
+  // Only these two, because it's passed on to the browser.
+  return { timezone: account?.timezone ?? "UTC", time_format: account?.time_format ?? "24h" };
 }
 
 /**

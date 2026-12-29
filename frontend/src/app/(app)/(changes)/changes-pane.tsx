@@ -13,12 +13,12 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import { dayOf, timeOf } from "@/lib/dates";
-import type { ChangeList, ChangeListed } from "@/lib/types";
+import type { ChangeList, ChangeListed, Clock } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Props = { list: ChangeList; timezone: string; now: string; attention: ReactNode; children: ReactNode };
+type Props = { list: ChangeList; clock: Clock; now: string; attention: ReactNode; children: ReactNode };
 
-export function ChangesPane({ list, timezone, now, attention, children }: Props) {
+export function ChangesPane({ list, clock, now, attention, children }: Props) {
   const router = useRouter();
   const open = usePathname().match(/^\/changes\/(.+)$/)?.[1];
   // What "Show older" brought. The start of the list comes from the server and stays up to date.
@@ -46,7 +46,7 @@ export function ChangesPane({ list, timezone, now, attention, children }: Props)
   const next = older ? older.next : list.older;
   const days = new Map<string, ChangeListed[]>();
   for (const change of changes) {
-    const day = dayOf(change.found_at, timezone, new Date(now));
+    const day = dayOf(change.found_at, clock.timezone, new Date(now));
     days.set(day, [...(days.get(day) ?? []), change]);
   }
 
@@ -120,7 +120,7 @@ export function ChangesPane({ list, timezone, now, attention, children }: Props)
               <ul className="divide-y">
                 {changes.map((change) => (
                   <li key={change.id}>
-                    <Entry change={{ ...change, read: change.read || opened.has(change.id) }} time={timeOf(change.found_at, timezone)} isOpen={change.id === open} />
+                    <Entry change={{ ...change, read: change.read || opened.has(change.id) }} time={timeOf(change.found_at, clock)} isOpen={change.id === open} />
                   </li>
                 ))}
               </ul>

@@ -3,7 +3,7 @@ import { useId } from "react";
 
 import { MARK } from "@/components/mark";
 import { forHowLong, when } from "@/lib/dates";
-import type { Watch } from "@/lib/types";
+import type { Clock, Watch } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const RECENT = 24 * 60 * 60 * 1000;
@@ -14,13 +14,13 @@ const recentChange = ({ last_change: change }: Watch, now: Date) =>
 const waits = ({ login, paused }: Watch) => login !== null && login.state !== "ready" && !paused;
 
 /** What's going on with a watch, in one line. */
-function happening(watch: Watch, timezone: string, now: Date): string {
+function happening(watch: Watch, clock: Clock, now: Date): string {
   if (watch.problem) return `${watch.paused ? "Paused. " : ""}${watch.problem.title}`;
   if (watch.paused) return "Paused";
   if (waits(watch)) return `Waits for you to sign in to ${watch.login!.name}`;
   if (watch.checking) return watch.last_checked_at ? "Checking now…" : "Reading it for the first time…";
   const recent = recentChange(watch, now);
-  if (recent) return `Changed ${when(recent.found_at, timezone, now)}${recent.before === null ? "" : `, was ${recent.before || "empty"}`}`;
+  if (recent) return `Changed ${when(recent.found_at, clock, now)}${recent.before === null ? "" : `, was ${recent.before || "empty"}`}`;
   const { last_change: change } = watch;
   if (!change && now.getTime() - Date.parse(watch.created_at) < RECENT) return "No change yet";
   return `No change for ${forHowLong(change?.found_at ?? watch.created_at, now)}`;
@@ -28,7 +28,7 @@ function happening(watch: Watch, timezone: string, now: Date): string {
 
 type Props = {
   watch: Watch;
-  timezone: string;
+  clock: Clock;
   now: Date; // the server's, so that the browser draws the same
   /** While watches are being selected, each is a checkbox instead of a link. */
   selection?: { selected: boolean; onChange: (selected: boolean) => void };
@@ -36,7 +36,7 @@ type Props = {
 
 const CARD = "h-full min-w-0 rounded-xl border bg-card px-3 py-2.5 outline-offset-2 hover:bg-accent";
 
-export function WatchItem({ watch, timezone, now, selection }: Props) {
+export function WatchItem({ watch, clock, now, selection }: Props) {
   const nameId = useId();
   // The area that changed says more than the first one.
   const change = recentChange(watch, now);
@@ -51,10 +51,10 @@ export function WatchItem({ watch, timezone, now, selection }: Props) {
         {text === null ? "…" : text === "" ? <span className="text-muted-foreground">Empty now</span> : isNew ? <Mark>{text}</Mark> : text}
       </span>
       <span className={cn("line-clamp-2 text-sm wrap-anywhere", watch.problem || waits(watch) ? "font-medium text-attention" : "text-muted-foreground")}>
-        {happening(watch, timezone, now)}
+        {happening(watch, clock, now)}
       </span>
       <span className="text-sm text-muted-foreground">
-        {watch.last_checked_at ? `Checked ${when(watch.last_checked_at, timezone, now)}` : "Not checked yet"}
+        {watch.last_checked_at ? `Checked ${when(watch.last_checked_at, clock, now)}` : "Not checked yet"}
       </span>
     </>
   );

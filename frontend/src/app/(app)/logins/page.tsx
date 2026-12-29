@@ -6,14 +6,14 @@ import { EmptyState } from "@/components/empty-state";
 import { loginState, SignInLink } from "@/components/login-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { getTimezone, requireSignedIn, serverApi } from "@/lib/server-api";
+import { getClock, requireSignedIn, serverApi } from "@/lib/server-api";
 import type { Login } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Logins" };
 
 export default async function LoginsPage() {
   await requireSignedIn();
-  const [timezone, found] = await Promise.all([getTimezone(), serverApi<Login[]>("/api/logins")]);
+  const [clock, found] = await Promise.all([getClock(), serverApi<Login[]>("/api/logins")]);
   const logins = (found ?? []).toSorted((a, b) => Number(b.state === "signed_out") - Number(a.state === "signed_out"));
   if (logins.length === 0) {
     return (
@@ -53,7 +53,7 @@ export default async function LoginsPage() {
               <span className="line-clamp-2 font-semibold wrap-anywhere">{login.name}</span>
               <span className="truncate text-sm text-muted-foreground">{URL.parse(login.sign_in_url)?.host}</span>
               <span className={login.state === "signed_out" ? "text-sm font-medium text-attention" : "text-sm text-muted-foreground"}>
-                {loginState(login, timezone)}
+                {loginState(login, clock)}
               </span>
             </Link>
             {login.state === "signed_out" && (
