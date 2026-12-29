@@ -28,17 +28,17 @@ export type LivePage = {
 /** What AI is asked to find. `find` is an area that isn't on the page any more. */
 export type Wanted = { wish: string; find?: { name: string; text: string }; ai_model_id: string | null };
 
-const messageOf = (problem: unknown) => (problem instanceof ApiError ? problem.message : "Something went wrong. Try again.");
+export const messageOf = (problem: unknown) => (problem instanceof ApiError ? problem.message : "Something went wrong. Try again.");
 
-/** Asks for the preview until `isDone`, whenever there may be something new about it. */
-function useAsking(id: string | undefined, isDone: (preview: Preview) => boolean, onDone: (preview: Preview) => void) {
+/** Asks for it until `isDone`, whenever there may be something new about it. */
+export function useAsking<T>(what: "previews" | "fetches", id: string | undefined, isDone: (answer: T) => boolean, onDone: (answer: T) => void) {
   const latest = useRef({ isDone, onDone });
   useEffect(() => void (latest.current = { isDone, onDone }));
   useEffect(() => {
     if (!id) return;
     let over = false;
     const ask = async () => {
-      const answer = await api<Preview>(`/api/previews/${id}`).catch(() => undefined);
+      const answer = await api<T>(`/api/${what}/${id}`).catch(() => undefined);
       if (over || !answer || !latest.current.isDone(answer)) return;
       over = true;
       latest.current.onDone(answer);
@@ -50,7 +50,7 @@ function useAsking(id: string | undefined, isDone: (preview: Preview) => boolean
       stop();
       clearInterval(timer);
     };
-  }, [id]);
+  }, [what, id]);
 }
 
 /** Has a page opened by the checker, so that parts of it can be picked, by hand or by AI. */
@@ -88,7 +88,8 @@ export function usePreview(onSuggestion: (suggestion: Suggestion) => void, onRea
     }
   }, []);
 
-  useAsking(
+  useAsking<Preview>(
+    "previews",
     id,
     (answer) => answer.state !== "working",
     (answer) => {
@@ -103,7 +104,8 @@ export function usePreview(onSuggestion: (suggestion: Suggestion) => void, onRea
       onReady(answer);
     },
   );
-  useAsking(
+  useAsking<Preview>(
+    "previews",
     searching,
     (answer) => answer.suggestion !== null && answer.suggestion.state !== "working",
     (answer) => {

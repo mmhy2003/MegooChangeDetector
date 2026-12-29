@@ -111,11 +111,11 @@ async def find(page: Page, hide: Sequence[Hide] = ()) -> Found:
     for e in found["elements"]:
         text = normal(e["text"])[:LONGEST]
         how = {name: e[name] for name in ("selector", "parent", "tag", "kind", "label", "front")}
-        elements.append(Element(**how, box=tuple(e["box"]), text=text, number=_number(text)))
+        elements.append(Element(**how, box=tuple(e["box"]), text=text, number=number_in(text)))
     return Found(elements, [EmptyPlace(**place) for place in found["empty"]], kept)
 
 
-def _number(text: str) -> dict[str, str | None] | None:
+def number_in(text: str) -> dict[str, str | None] | None:
     if len(text) > LONGEST_NUMBER or len(numbers := numbers_in(text)) != 1:
         return None
     (number,) = numbers

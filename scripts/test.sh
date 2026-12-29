@@ -27,6 +27,7 @@ run_solver() {
 }
 run_frontend() { group frontend -f compose.test.yaml run --rm --build -T frontend-tests; }
 run_ai() { group ai -f compose.test.yaml run --rm --build -T ai-tests; }
+run_fetcher() { group fetcher -f compose.test.yaml run --rm --build -T fetcher-tests; }
 run_testsite() { group testsite -f compose.test.yaml run --rm --build -T testsite-tests; }
 run_setup() { scripts/test-setup.sh; }
 run_backup() { scripts/test-backup.sh; }
@@ -56,6 +57,13 @@ run_e2e_pictures() { e2e_tests e2e_pictures pictures; }
 run_e2e_watches() { e2e_tests e2e_watches watches; }
 run_e2e_changes() { e2e_tests e2e_changes changes; }
 run_e2e_alerts() { e2e_tests e2e_alerts alerts; }
+# An API is watched without the browser. So also when that has stopped.
+run_e2e_api() {
+  group e2e_api "${E2E[@]}" up -d --build --wait fetcher && e2e_tests e2e_api api &&
+    group e2e_api "${E2E[@]}" stop browser &&
+    group e2e_api "${E2E[@]}" run --rm -T --no-deps -e GROUP=api-no-browser e2e &&
+    logs_have_no_secrets e2e_api
+}
 run_e2e_cloudflare() {
   export COMPOSE_PROFILES=cloudflare  # as in .env
   group e2e_cloudflare "${E2E[@]}" up -d --wait flaresolverr && e2e_tests e2e_cloudflare cloudflare
@@ -65,13 +73,13 @@ run_e2e_ai() { group e2e_ai "${E2E[@]}" up -d --wait ai && e2e_tests e2e_ai ai &
 run_e2e_screens() {
   diff <(cd frontend/src/app && find . -name page.tsx | sed 's,^\./,,' | sort) <(sed -n 's/^  "\(.*page\.tsx\)": .*/\1/p' e2e/tests/every-screen.spec.ts | sort) ||
     { echo "FAILED: the screens in every-screen.spec.ts aren't those of the frontend"; return 1; }
-  e2e_tests e2e_screens screens
+  group e2e_screens "${E2E[@]}" up -d --build --wait fetcher && e2e_tests e2e_screens screens
 }
 run_e2e_logins() { e2e_tests e2e_logins logins && logs_have_no_secrets e2e_logins; }
 
 # "correct horse" is also the password of the test site, and "demo-…" are its users and cookies.
 logs_have_no_secrets() {
-  group "$1" "${E2E[@]}" logs api checker browser frontend caddy db ai |
+  group "$1" "${E2E[@]}" logs api checker browser frontend caddy db ai fetcher |
     grep -F -e only-for-tests -e sk-SECRET -e "correct horse" -e "correct%20horse" -e demo- > /dev/null || return 0
   echo "FAILED: a password, session or key is in the logs"; return 1
 }
@@ -92,8 +100,13 @@ run_e2e() {
       const askers = Object.keys(services).filter((name) => "ai" in (services[name].networks ?? {}));
       if (askers.sort().join() !== "ai,checker" || Object.keys(services.ai.networks).join() !== "ai") { console.log("FAILED: within reach of the AI container:", askers); process.exit(1); }
       if (services.ai.environment || services.ai.volumes || !services.ai.read_only) { console.log("FAILED: the AI container has something it should not have"); process.exit(1); }
+      const fetchers = Object.keys(services).filter((name) => "fetch" in (services[name].networks ?? {}));
+      if (fetchers.sort().join() !== "checker,fetcher" || Object.keys(services.fetcher.networks).join() !== "fetch") { console.log("FAILED: within reach of the fetcher:", fetchers); process.exit(1); }
+      if (services.fetcher.environment || services.fetcher.volumes || !services.fetcher.read_only) { console.log("FAILED: the fetcher has something it should not have"); process.exit(1); }
+      const refused = process.argv[1].match(/[a-z]+/g).sort().join();
+      if (refused !== Object.keys(services).sort().join()) { console.log("FAILED: OWN_NAMES in fetcher/server.py are not the services:", refused); process.exit(1); }
       if (near.length || Object.keys(services.browser.networks).join() !== "pages") { console.log("FAILED: within reach of the browser:", near); process.exit(1); }
-      if (mounted.length) { console.log("FAILED: updates would not reach files mounted into:", mounted); process.exit(1); }' || return 1
+      if (mounted.length) { console.log("FAILED: updates would not reach files mounted into:", mounted); process.exit(1); }' "$(sed -n 's/^OWN_NAMES = //p' fetcher/server.py)" || return 1
   e2e_tests e2e account &&
     setup_code_is_easy_to_find "${E2E[@]}" &&
     logs_have_no_secrets e2e &&
@@ -115,9 +128,9 @@ take_down() {
   esac
 }
 
-groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages checks frontend testsite ai setup backup e2e e2e_watching e2e_ready e2e_pictures e2e_watches e2e_changes e2e_alerts e2e_ai e2e_screens e2e_logins e2e_cloudflare)
+groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages checks frontend testsite ai fetcher setup backup e2e e2e_watching e2e_ready e2e_pictures e2e_watches e2e_changes e2e_alerts e2e_ai e2e_api e2e_screens e2e_logins e2e_cloudflare)
 logs=$(mktemp -d)
-# Each e2e group needs five networks, and Docker has room for about 30 in all. So two at a time.
+# Each e2e group needs six networks, and Docker has room for about 30 in all. So two at a time.
 mkfifo "$logs/.slots"; exec 9<> "$logs/.slots"; printf 'xx' >&9
 one_group() {
   case $1 in e2e* | backup) read -r -n 1 -u 9 ;; esac

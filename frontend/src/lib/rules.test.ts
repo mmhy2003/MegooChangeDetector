@@ -89,3 +89,9 @@ test("what was typed stays if it fits the new choice", () => {
   expect(withRule(rule("looks", "very"), "replaced")).toEqual(rule("replaced"));
   expect([needsBrowser(rule("gone")), needsBrowser(rule("looks")), needsBrowser(rule("replaced")), needsBrowser(rule("below", "4"))]).toEqual([true, true, true, false]);
 });
+
+test("the sentence for a value of an API", () => {
+  expect(sentence(rule("becomes", "true"), "value")).toBe("it becomes true");
+  expect(sentence(rule("changes"), "value")).toBe("it changes");
+  expect(sentence(rule("below", "5"), "value")).toBe("it falls below 5");
+});

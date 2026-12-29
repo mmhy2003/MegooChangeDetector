@@ -54,12 +54,14 @@ export default async function ChangePage({ params }: PageProps<"/changes/[id]">)
         )}
         <Decision key={change.id} change={change} />
         <ChangePictures before={change.before_picture} after={change.after_picture} areas={areas} />
-        <Button asChild>
-          <a href={change.url} target="_blank" rel="noopener noreferrer">
-            <ExternalLink aria-hidden="true" />
-            Open page
-          </a>
-        </Button>
+        {change.url && (
+          <Button asChild>
+            <a href={change.url} target="_blank" rel="noopener noreferrer">
+              <ExternalLink aria-hidden="true" />
+              Open page
+            </a>
+          </Button>
+        )}
       </div>
     </article>
   );

@@ -200,9 +200,9 @@ def _is_about_a_button(error: Refused) -> bool:
 def keyboard(watch: Watch, change: Change | None = None) -> Keyboard:
     """Under an alert about a change. AI can be corrected if it has decided about this one."""
     action, label = ("r", "Resume") if watch.paused else ("p", "Pause")
-    rows = [
-        [{"text": "Open page", "url": watch.url}, {"text": label, "callback_data": f"{action}:{watch.id}"}]
-    ]
+    open_text = "Open page" if watch.kind == "page" else "Open address"
+    can_be_opened = [{"text": open_text, "url": watch.url}] if watch.can_be_opened else []
+    rows = [[*can_be_opened, {"text": label, "callback_data": f"{action}:{watch.id}"}]]
     if change and not change.feedback and correction_for(change) == "not_useful":
         rows.append([{"text": "Not useful", "callback_data": f"n:{change.id}"}])
     return rows
@@ -220,7 +220,7 @@ def _open(address: str | None, kind: str) -> Keyboard | None:
 
 def _address(alert: Alert, watch: Watch | None, app_address: str | None) -> str | None:
     if alert.kind == "change":
-        return watch and watch.url
+        return watch.url if watch and watch.can_be_opened else None
     return f"{app_address}{alert.path}" if alert.kind in ("problem", "sign_in") and app_address else None
 
 

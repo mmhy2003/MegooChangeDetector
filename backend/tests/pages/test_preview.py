@@ -48,6 +48,16 @@ async def test_preview(signed_in, site, finish):
     assert preview["width"] == 1280
 
 
+async def test_a_page_that_is_data(signed_in, site, finish):
+    await site.shows("<p>Hello")
+    page = await ask(signed_in, site.url)
+    await finish()
+    assert (await signed_in.get(page)).json()["is_data"] is False
+    data = await ask(signed_in, "http://testsite:8000/control/state")
+    await finish()
+    assert (await signed_in.get(data)).json()["is_data"] is True
+
+
 async def test_preview_says_what_is_left_out(signed_in, site, finish):
     await site.shows("<p>" + "word " * 50_000)  # long text, and tall
     address = await ask(signed_in, site.url)

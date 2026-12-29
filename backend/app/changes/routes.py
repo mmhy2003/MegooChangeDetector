@@ -99,7 +99,7 @@ async def read(id: UUID, db: Db) -> ChangeOut:
 
     return ChangeOut(
         **_listed(change, watch, states.get(change.id, "none")).model_dump(),
-        url=watch.url,
+        url=watch.url if watch.can_be_opened else None,
         wish=change.wish,
         feedback=change.feedback,
         can_correct=service.correction_for(change) is not None,

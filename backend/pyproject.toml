@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "MegooChangeDetector API"
 requires-python = ">=3.13"
 dependencies = [
+  "aiohttp>=3.14,<4",
   "alembic>=1.20,<2",
   "argon2-cffi>=25.1,<26",
   "cryptography>=51,<52",
@@ -48,6 +49,7 @@ ignore = ["ASYNC110", "B008"]
 "tests/checks/test_numbers.py" = ["RUF001"]  # signs that look alike
 "tests/pages/*" = ["E501"]  # HTML on one line
 "tests/checks/*" = ["ASYNC110"]
+"tests/fetching/*" = ["E501"]
 "tests/test_events.py" = ["ASYNC110", "E501"]
 "tests/changes/*" = ["E501"]
 "tests/alerts/*" = ["ASYNC110", "E501"]

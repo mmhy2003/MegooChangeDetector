@@ -21,6 +21,7 @@ from app.cloudflare import state as cloudflare
 from app.config import Settings, get_settings
 from app.db import Db
 from app.errors import AppError, add_error_handlers
+from app.fetching import routes as fetches
 from app.logins import bridge
 from app.logins import routes as logins
 from app.pages import routes as previews
@@ -91,6 +92,7 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
     api.include_router(watches.router)
     api.include_router(pictures.router)
     api.include_router(previews.router)
+    api.include_router(fetches.router)
     api.include_router(changes.router)
     api.include_router(events.router)
     api.include_router(alerts.router)

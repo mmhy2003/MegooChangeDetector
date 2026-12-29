@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.account.models import Account
 from app.changes.models import Change, ChangedText
 from app.checks.clean_up import CleanUp
+from app.fetching.models import ApiLook
 from app.jobs import queue
 from app.jobs.models import Job
 from app.jobs.queue import PAGES
@@ -121,3 +122,13 @@ async def test_starting_pictures_stay(db, clock, clean_up, signed_in, tmp_path):
     clock.advance(days=1)
     await clean_up()
     assert list(tmp_path.iterdir()) == []
+
+
+async def test_answers_to_choose_from_are_kept_for_a_day(db, clock, clean_up, signed_in):
+    request = {"method": "GET", "body": "", "headers": [], "params": []}
+    for hours in (23, 25):
+        at = clock() - timedelta(hours=hours)
+        db.add(ApiLook(url=f"https://x.com/{hours}", request=request, state="ready", created_at=at))
+    await db.commit()
+    await clean_up()
+    assert [look.url for look in await db.scalars(select(ApiLook))] == ["https://x.com/23"]

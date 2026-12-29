@@ -163,3 +163,36 @@ def test_what_to_look_at():
 )
 def test_whether_it_is_the_same_as_last_time(code, reading, same):
     assert with_rule(code).is_same(reading) == same
+
+
+def api_value(before, reading, rule="changes", may_disappear=False, known=None):
+    area = AreaBefore(uuid4(), "State", before, may_disappear, Rule(rule), known)
+    return area.id, decide([area], [reading])
+
+
+GONE = Reading(None, None, seen=False, missing_as="entry_missing")
+NOT_CERTAIN = Reading(None, None, seen=False, missing_as="value_missing", unsure=True)
+
+
+def test_a_value_that_is_missing_says_how():
+    for reading, code in ((GONE, "entry_missing"), (NOT_CERTAIN, "value_missing")):
+        id, decision = api_value("shipped", reading)
+        assert (decision.problem, decision.missing) == ((code, [id]), [id])
+        assert decision.look_again
+        assert not decision.changed
+
+
+def test_a_value_that_may_disappear():
+    id, decision = api_value("shipped", GONE, may_disappear=True)
+    assert (decision.changed[0].outcome.before, decision.changed[0].outcome.after) == ("shipped", "")
+    assert decision.look_again
+    id, decision = api_value("shipped", NOT_CERTAIN, may_disappear=True)
+    assert (decision.changed, decision.missing) == ([], [id])
+
+
+def test_a_value_that_disappears():
+    known = {"seen": True, "ever": True}
+    _, decision = api_value("shipped", GONE, "gone", known=known)
+    assert decision.changed[0].outcome.said == "State is gone"
+    id, decision = api_value("shipped", NOT_CERTAIN, "gone", known=known)
+    assert (decision.changed, decision.missing) == ([], [id])

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
@@ -9,30 +8,22 @@ import { RuleSelect } from "@/components/chooser/rule-choice";
 import { usePreview, type Wanted } from "@/components/chooser/use-preview";
 import { Field, Form, FormError, ProblemMessage, useSend } from "@/components/form";
 import { LoginChoice } from "@/components/login-choice";
+import { Check, Choice, MoreOptions, optionsFrom } from "@/components/more-options";
 import { Steps } from "@/components/steps";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SELECT } from "@/components/ui/select";
+import { WishField } from "@/components/wish-field";
 import { api } from "@/lib/api";
 import { areSame, needsScripts } from "@/lib/steps";
 import { choicesFor, EVERY_CHANGE, isSame, needsBrowser, type Kind } from "@/lib/rules";
 import { isLocal, type AiModel, type Area, type Box, type Loading, type Login, type Rule, type Suggestion, type Watch } from "@/lib/types";
-
-const UNITS = { minutes: 1, hours: 60, days: 60 * 24 };
-type Unit = keyof typeof UNITS;
-
-const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 const LOADING: Record<Loading, string> = {
   automatic: "Automatic",
   quick: "Quickly, without scripts",
   browser: "Always in the browser",
 };
-
-const AS_IN_SETTINGS = { "": "As in Settings", on: "On", off: "Off" };
-const fromChoice = (value: string) => (value ? value === "on" : null);
-const toChoice = (on?: boolean | null) => (on == null ? "" : on ? "on" : "off");
 
 type EditedArea = Rule & {
   key: string;
@@ -49,11 +40,6 @@ type EditedArea = Rule & {
 
 const newKey = () => crypto.getRandomValues(new Uint32Array(2)).join("-");
 
-function interval(minutes: number): [number, Unit] {
-  const unit = (["days", "hours", "minutes"] as const).find((u) => minutes % UNITS[u] === 0)!;
-  return [minutes / UNITS[unit], unit];
-}
-
 type Props = {
   logins: Login[];
   models: AiModel[];
@@ -61,15 +47,18 @@ type Props = {
   pickAgain?: Area; // can't be found any more
   askAi?: boolean; // to find it
   getReady?: boolean; // a step doesn't work any more
+  firstUrl?: string;
+  onUrl?: (url: string) => void;
+  loads?: boolean; // the page, at once
+  onSwitch?: () => void; // to an API
 };
 
 /** Creates a watch, or edits the one it's given. */
-export function WatchForm({ logins, models, watch, pickAgain, askAi = false, getReady = false }: Props) {
+export function WatchForm({ logins, models, watch, pickAgain, askAi = false, getReady = false, firstUrl = "", onUrl, loads = false, onSwitch }: Props) {
   const router = useRouter();
   const urlId = useId();
-  const wishId = useId();
   const formId = useId();
-  const [url, setUrl] = useState(watch?.url ?? "");
+  const [url, setUrl] = useState(watch?.url ?? firstUrl);
   const [name, setName] = useState(watch?.name ?? "");
   const [login, setLogin] = useState(watch?.login?.id ?? null);
   const [areas, setAreas] = useState<EditedArea[]>(() => (watch?.areas ?? []).map((area) => ({ ...area, key: area.id, kind: area.box ? "box" : area.selector === null ? "page" : null })));
@@ -106,12 +95,11 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
       return [...kept, ...fresh.map((area) => ({ ...EVERY_CHANGE, ...area, box: null, kind: null, key: newKey(), suggested: true }))];
     });
   }, [replace]);
-  const page = usePreview(onSuggestion, ({ needs_login }) => {
-    // First the user has to see that a login may be missing.
-    if (opensNext.current && !needs_login) setChoosing(true);
+  const page = usePreview(onSuggestion, ({ needs_login, is_data }) => {
+    // First the user has to see that a login may be missing, or that it isn't a page.
+    if (opensNext.current && !needs_login && !(is_data && onSwitch)) setChoosing(true);
     opensNext.current = false;
   });
-  const [every, unit] = interval(watch?.every_minutes ?? 60);
 
   // The steps belong to an address, as it was typed when the page was loaded.
   const [loaded, setLoaded] = useState(watch?.url ?? "");
@@ -131,25 +119,18 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
   }
 
   const { problem, sending, onSubmit } = useSend(async (values, form) => {
-    const days = new FormData(form).getAll("day").map(Number);
     const body = {
       url,
       name,
       areas: areas.map(({ id, name, selector, box, exact, may_disappear, rule, wanted, point }) => ({ id, name, selector, box, exact, may_disappear, rule, wanted, point })),
       steps,
-      tags: values.tags.split(","),
-      every_minutes: Math.round(Number(values.every) * UNITS[values.unit as Unit]),
-      active_from: values.from || null,
-      active_to: values.until || null,
-      active_days: days.length === 7 ? [] : days,
+      ...optionsFrom(values, form),
       login_id: login,
       wish,
       ai_off: ai === "off",
       ai_model_id: ai === "off" ? null : ai || null,
       // The field isn't there with a login or a rule that always needs the browser.
       ...(values.loading && { loading: values.loading }),
-      push: fromChoice(values.push),
-      telegram: fromChoice(values.telegram),
     };
     const saved = await api<Watch>(watch ? `/api/watches/${watch.id}` : "/api/watches", {
       method: watch ? "PATCH" : "POST",
@@ -169,6 +150,13 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
     opensNext.current = !askAi;
     void load(watch.url, watch.login?.id, watch.steps, askAi && find ? { wish: watch.wish, ai_model_id: watch.ai_model_id, find } : undefined);
   }, [pickAgain, askAi, getReady, watch, load]);
+
+  const hasStarted = useRef(false);
+  useEffect(() => {
+    if (!loads || !url || hasStarted.current) return;
+    hasStarted.current = true;
+    loadPage(null, true);
+  });
 
   function add({ selector, box, text, name, kind, rule, wanted, point }: Chosen, exact = selector !== null) {
     setUnsaved(true);
@@ -231,7 +219,10 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
             <Input
               id={urlId}
               value={url}
-              onChange={(event) => setUrl(event.target.value)}
+              onChange={(event) => {
+                setUrl(event.target.value);
+                onUrl?.(event.target.value);
+              }}
               placeholder="example.com/orders"
               inputMode="url"
               autoCapitalize="none"
@@ -248,6 +239,14 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
             {page.loading && "Opening the page…"}
           </p>
           <FormError>{page.error}</FormError>
+          {page.preview?.is_data && !page.loading && onSwitch && (
+            <div role="status" className="mt-1 grid gap-2 rounded-lg border bg-card p-3 text-sm sm:justify-items-start">
+              <p>This address gives data, not a page. As an API, you can watch single values in it.</p>
+              <Button type="button" variant="outline" onClick={onSwitch}>
+                Switch to API
+              </Button>
+            </div>
+          )}
         </form>
         <LoginChoice
           logins={logins}
@@ -262,51 +261,21 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
           }}
         />
 
-        {models.length > 0 && ai !== "off" ? (
-          <div className="grid gap-1.5">
-            <Label htmlFor={wishId}>What matters to you, in your own words</Label>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-              <textarea
-                id={wishId}
-                value={wish}
-                onChange={(event) => setWish(event.target.value)}
-                placeholder="the price falls below 500"
-                aria-describedby={`${wishId}-hint`}
-                maxLength={500}
-                rows={2}
-                dir="auto"
-                className="min-h-11 w-full min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-              />
-              {page.preview && canAsk && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!wish.trim() || page.searching || page.loading}
-                  onClick={() => {
-                    setAiMessage(undefined);
-                    void page.suggest(page.preview!.id, wanted);
-                  }}
-                >
-                  Find it
-                </Button>
-              )}
-            </div>
-            <p id={`${wishId}-hint`} className="text-sm text-muted-foreground">
-              AI uses this for parts where you want to hear about changes or new entries. Leave it empty to hear about all of them.
-              {!canAsk && " AI isn't working at the moment, so you hear about every change anyway."}
-            </p>
-          </div>
-        ) : (
-          models.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              Want to describe in words what matters? Add an AI model in{" "}
-              <Link href="/settings/ai" className="font-medium text-foreground underline underline-offset-4">
-                Settings
-              </Link>
-              .
-            </p>
-          )
-        )}
+        <WishField models={models} isOff={ai === "off"} canAsk={canAsk} value={wish} onChange={setWish}>
+          {page.preview && canAsk && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!wish.trim() || page.searching || page.loading}
+              onClick={() => {
+                setAiMessage(undefined);
+                void page.suggest(page.preview!.id, wanted);
+              }}
+            >
+              Find it
+            </Button>
+          )}
+        </WishField>
 
         <p role="status" className="text-sm empty:hidden">
           {page.searching && `Looking for it on the page… ${model && isLocal(model) ? "This can take a few minutes." : ""}`}
@@ -353,51 +322,13 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
           </Button>
         )}
         <Form id={formId} problem={problem} onSubmit={onSubmit} className="grid gap-6">
-          <details className="group rounded-lg border bg-card">
-            <summary className="flex min-h-11 cursor-pointer items-center rounded-lg px-3 font-medium outline-offset-2 focus-visible:outline-2">
-              More options
-            </summary>
-            <div className="grid gap-5 border-t p-3">
-              <Field label="Name of the watch" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} hint="The title of the page if you leave it empty." />
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="Check every" name="every" type="number" inputMode="numeric" min={1} required defaultValue={every} problems={["too_often"]} />
-                <Choice label="Unit" name="unit" defaultValue={unit} options={{ minutes: "minutes", hours: "hours", days: "days" }} />
-              </div>
-              <fieldset className="grid gap-2">
-                <legend className="mb-1.5 text-sm font-medium">Only between these hours</legend>
-                <div className="grid grid-cols-2 gap-2">
-                  <Field label="From" name="from" type="time" defaultValue={watch?.active_from ?? ""} />
-                  <Field label="Until" name="until" type="time" defaultValue={watch?.active_to ?? ""} />
-                </div>
-              </fieldset>
-              <fieldset>
-                <legend className="mb-1.5 text-sm font-medium">Only on these days</legend>
-                <div className="grid grid-cols-2 gap-x-3 sm:grid-cols-4">
-                  {DAYS.map((day, i) => (
-                    <Check key={day} label={day} name="day" value={i} defaultChecked={watch?.active_days.includes(i)} />
-                  ))}
-                </div>
-              </fieldset>
-              <div className="grid grid-cols-2 gap-2">
-                <Choice label="App alerts" name="push" defaultValue={toChoice(watch?.push)} options={AS_IN_SETTINGS} />
-                <Choice label="Telegram" name="telegram" defaultValue={toChoice(watch?.telegram)} options={AS_IN_SETTINGS} />
-              </div>
-              <Field label="Tags" name="tags" defaultValue={watch?.tags.join(", ")} hint="Separated by commas." autoComplete="off" />
-              {models.length > 0 && (
-                <Choice
-                  label="AI"
-                  value={ai}
-                  onChange={(event) => setAi(event.target.value)}
-                  options={{ "": "As in Settings", ...Object.fromEntries(models.map(({ id, name }) => [id, name])), off: "Off, tell me about every change" }}
-                />
-              )}
-              {!login && alwaysBrowser && (
-                <p className="text-sm text-muted-foreground">The page is always loaded in the browser, because of {needsScripts(steps) ? "what's done before every check" : "what you're watching"}.</p>
-              )}
-              {!login && !alwaysBrowser && <Choice label="How to load the page" name="loading" defaultValue={watch?.loading ?? "automatic"} options={LOADING} />}
-              <SelectorField onAdd={(selector) => add({ selector, box: null, text: "", name: null, kind: null, ...EVERY_CHANGE }, false)} />
-            </div>
-          </details>
+          <MoreOptions watch={watch} models={models} ai={ai} onAi={setAi} name={name} onName={setName} hint="The title of the page if you leave it empty.">
+            {!login && alwaysBrowser && (
+              <p className="text-sm text-muted-foreground">The page is always loaded in the browser, because of {needsScripts(steps) ? "what's done before every check" : "what you're watching"}.</p>
+            )}
+            {!login && !alwaysBrowser && <Choice label="How to load the page" name="loading" defaultValue={watch?.loading ?? "automatic"} options={LOADING} />}
+            <SelectorField onAdd={(selector) => add({ selector, box: null, text: "", name: null, kind: null, ...EVERY_CHANGE }, false)} />
+          </MoreOptions>
 
           <ProblemMessage />
           <Button type="submit" disabled={sending}>
@@ -463,31 +394,6 @@ function AreaItem({ form, area, onChange, onRemove }: { form: string; area: Edit
         </Button>
       </div>
     </li>
-  );
-}
-
-function Check({ label, ...props }: { label: string } & React.ComponentProps<"input">) {
-  return (
-    <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm">
-      <input type="checkbox" className="size-5 shrink-0 accent-primary outline-offset-2 focus-visible:outline-2" {...props} />
-      {label}
-    </label>
-  );
-}
-
-function Choice({ label, options, ...props }: { label: string; options: Record<string, string> } & React.ComponentProps<"select">) {
-  const id = useId();
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <select id={id} className={SELECT} {...props}>
-        {Object.entries(options).map(([value, text]) => (
-          <option key={value} value={value}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </div>
   );
 }
 

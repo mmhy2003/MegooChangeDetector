@@ -3,7 +3,7 @@
 import pytest
 
 from app.checks.rules import Rule, judge, now
-from app.pages.reading import Lost, Reading
+from app.pages.reading import Entry, Lost, Reading
 
 MISSING = Reading(None, None, seen=False)
 UNSURE = Reading(None, None, seen=False, unsure=True)
@@ -306,3 +306,65 @@ def test_what_the_rule_remembers_can_be_saved():
 )
 def test_what_is_shown_as_its_state(code, text, known, shown):
     assert now(Rule(code, RULES[code], None), text, known) == shown
+
+
+# Values of an API
+
+
+def test_becomes_true():
+    missing = Reading(None, None, seen=False)
+    said = ("yes", "In stock is true now")
+    readings = ("false", "true", "true", "", "true", "false", missing, "true")
+    expected = [None, said, None, None, said, None, None, said]
+    assert told("becomes", *readings, wanted="true", name="In stock") == expected
+    assert told("becomes", "true", "true", wanted="true") == [None, None]
+
+
+def test_becomes_false():
+    assert told("becomes", "true", "false", "false", wanted="false") == [
+        None,
+        ("yes", "Price is false now"),
+        None,
+    ]
+
+
+def entries(**texts):
+    """By their marks."""
+    known = tuple(Entry(mark, text) for mark, text in texts.items())
+    return Reading("\n".join(texts.values()), None, entries=known)
+
+
+def test_entries_known_by_their_mark():
+    readings = (
+        entries(a="Order 1, new"),
+        entries(b="Order 2, new", a="Order 1, sent"),
+        entries(b="Order 2, sent"),
+        entries(a="Order 1, back", b="Order 2, sent"),
+    )
+    assert told("added", *readings, name="Orders") == [
+        None,
+        ("ai", "New in Orders: “Order 2, new”"),
+        None,
+        None,
+    ]
+
+
+def test_new_entries_in_a_list_that_was_empty():
+    after = outcomes("added", entries(), entries(a="One", b="Two"), name="Orders")[1]
+    assert (after.said, after.after) == ("2 new in Orders: “One”", "One\nTwo")
+
+
+def test_a_word_in_an_entry():
+    told_a = ("yes", "New in Orders: “1, on sale”")
+    told_b = ("yes", "New in Orders: “2, sale”")
+    assert told(
+        "word",
+        entries(a="1"),
+        entries(a="1, on sale"),  # it's known, and has the word now
+        entries(a="1, on sale!", b="2, sale"),  # a new one with the word
+        entries(a="1, on sale", b="2", c="3"),
+        entries(a="1", b="2, sale"),  # once more
+        entries(b="2, sale"),
+        entries(a="1", b="2, sale"),
+        name="Orders",
+    ) == [None, told_a, told_b, None, told_b, None, None]

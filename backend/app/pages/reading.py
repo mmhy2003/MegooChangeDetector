@@ -62,6 +62,14 @@ class Target:
 
 
 @dataclass(frozen=True)
+class Entry:
+    """One of a list in an API's answer."""
+
+    mark: str  # what it's known by
+    text: str
+
+
+@dataclass(frozen=True)
 class Reading:
     text: str | None  # None: it isn't on the page. "": it is, but there's nothing to see
     box: Box | None
@@ -73,6 +81,9 @@ class Reading:
     lost: Lost | None = None
     # Only with Target.shot:
     shot: Shot | None = None
+    # Only from an API:
+    entries: tuple[Entry, ...] | None = None  # of a list
+    missing_as: str = "area_missing"  # which problem it is if it isn't there
 
 
 @dataclass(frozen=True)

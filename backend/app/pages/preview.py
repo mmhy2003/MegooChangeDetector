@@ -50,6 +50,7 @@ class Look:
     elements: list[Element]
     empty_places: list[EmptyPlace]
     needs_login: bool
+    is_data: bool
     covered: bool
     tappable: list[Thing]
     step_problem: str | None = None
@@ -57,6 +58,7 @@ class Look:
     async def save(self, db: AsyncSession, preview: Preview, now: datetime) -> None:
         picture = await store.save(db, self.picture, self.size, {}, now)
         preview.title, preview.picture_id = self.title, picture.id
+        preview.is_data = self.is_data
         preview.width, preview.height = self.size
         preview.shortened, preview.text_shortened = self.shortened, self.text_shortened
         preview.elements = [asdict(e) for e in self.elements]
@@ -247,6 +249,7 @@ async def look_at(page: Page, steps: Sequence[Step], *, scroll: bool = True, wai
         elements=await found.measured(),
         empty_places=found.empty_places,
         needs_login=needs_login,
+        is_data=(await page.evaluate("document.contentType")).endswith("json"),
         covered=in_front,
         tappable=things,
     )

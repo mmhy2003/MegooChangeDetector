@@ -1,16 +1,26 @@
 import re
 from datetime import datetime, time
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    StringConstraints,
+    model_validator,
+    with_config,
+)
 
 from app.changes.schemas import LastChange
 from app.checks.numbers import Point
 from app.checks.problems import ProblemOut
 from app.checks.rules import NEEDS_NUMBER, NEEDS_WORD, SEES, RuleCode, plain
 from app.errors import AppError
+from app.fetching.request import RequestIn
 from app.pages.loading import WIDTH
 from app.pages.shots import TALLEST, TALLEST_PAGE
 from app.pages.step import Step
@@ -62,6 +72,14 @@ Day = Annotated[int, Field(ge=0, le=6)]
 Clock = Annotated[time, PlainSerializer(lambda t: t.strftime("%H:%M"), when_used="json")]
 
 
+Key = Annotated[str, StringConstraints(max_length=2000)]
+_exactly = with_config(ConfigDict(extra="forbid"))
+# One step on the way to a value, see fetching/values.py.
+ByName = _exactly(TypedDict("ByName", {"name": Key}))
+ByPlace = _exactly(TypedDict("ByPlace", {"at": Annotated[int, Field(ge=0, le=2_000_000)]}))
+ById = _exactly(TypedDict("ById", {"by": Key, "is": Key}))
+
+
 class AreaIn(BaseModel):
     id: UUID | None = None  # of an area that stays
     name: Annotated[Name, Field(min_length=1)]
@@ -72,6 +90,9 @@ class AreaIn(BaseModel):
     wanted: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None
     point: Point | None = None  # how the page writes decimals
     box: list[int] | None = None  # x, y, width and height, if it was drawn on the page
+    # Only for an API. The first is the way to the value, and [] everything
+    path: Annotated[list[ByName | ByPlace | ById], Field(max_length=200)] | None = None
+    new_by: Key | None = None
 
     @model_validator(mode="after")
     def _is_somewhere(self):
@@ -89,6 +110,9 @@ class AreaIn(BaseModel):
         if self.rule in NEEDS_WORD:
             if not plain(self.wanted or ""):
                 raise AppError(422, "word_missing", "Say which word.")
+        elif self.rule == "becomes":
+            if self.wanted not in ("true", "false"):
+                raise AppError(422, "word_missing", "Say whether it has to become true or false.")
         elif self.rule in NEEDS_NUMBER:
             if not re.fullmatch(r"-?[0-9]{1,15}(\.[0-9]{1,6})?", self.wanted or ""):
                 raise AppError(422, "number_missing", "Say which number.")
@@ -135,6 +159,9 @@ class _Settings(BaseModel):
 
 
 class WatchIn(_Settings):
+    kind: Literal["page", "api"] = "page"
+    request: RequestIn | None = None  # only for an API
+    look_id: UUID | None = None  # the answer in which its values were chosen
     url: Annotated[str, AfterValidator(usable_address)]
     name: Name = ""
     areas: Annotated[list[AreaIn], AfterValidator(_some_areas)]
@@ -156,6 +183,9 @@ class WatchIn(_Settings):
 class WatchChange(_Settings):
     """Only what was sent is changed."""
 
+    kind: Literal["page", "api"] = "page"  # that can't be changed
+    request: RequestIn | None = None
+    look_id: UUID | None = None
     url: Annotated[str, AfterValidator(usable_address)] = ""
     name: Name = ""
     areas: Annotated[list[AreaIn], AfterValidator(_some_areas)] = []
@@ -193,6 +223,15 @@ class LoginName(BaseModel):
     state: Literal["new", "ready", "signed_out"]
 
 
+class RequestOut(BaseModel):
+    """Without any values."""
+
+    method: str
+    body: str
+    headers: list[str]
+    params: list[str]
+
+
 class AreaOut(BaseModel):
     id: UUID
     name: str
@@ -203,6 +242,8 @@ class AreaOut(BaseModel):
     wanted: str | None
     point: Point | None
     box: list[int] | None
+    path: list[dict[str, Any]] | None
+    new_by: str | None
     picture_id: UUID | None  # what it's compared with, if it's about how it looks
     text: str | None
     now: str | None  # its state in words, such as "Not there"
@@ -210,6 +251,9 @@ class AreaOut(BaseModel):
 
 class WatchOut(BaseModel):
     id: UUID
+    kind: Literal["page", "api"]
+    request: RequestOut | None
+    can_be_opened: bool  # in the user's own browser
     name: str
     url: str
     tags: list[str]

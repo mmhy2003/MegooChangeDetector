@@ -25,6 +25,7 @@ class Preview(Base):
     problem_detail: Mapped[str | None]
     # It was opened without a login, and seems to need one.
     needs_login: Mapped[bool] = mapped_column(default=False, server_default="false")
+    is_data: Mapped[bool] = mapped_column(default=False, server_default="false")  # JSON, and not a page
     title: Mapped[str] = mapped_column(default="")
     picture_id: Mapped[UUID | None] = mapped_column(ForeignKey("picture.id", ondelete="SET NULL"))
     width: Mapped[int] = mapped_column(default=0)

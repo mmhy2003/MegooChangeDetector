@@ -77,7 +77,7 @@ class ChangeOut(ChangeListed):
     wish: str
     feedback: Feedback | None
     can_correct: bool
-    url: str
+    url: str | None  # None: it can't be opened in the user's own browser
     texts: list[TextOut]
     before_picture: PictureOut | None
     after_picture: PictureOut | None

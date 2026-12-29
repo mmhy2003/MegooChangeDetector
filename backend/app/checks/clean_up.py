@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.account.service import get_account
 from app.changes.models import Change, ChangedText
 from app.clock import Clock
+from app.fetching.models import ApiLook
 from app.jobs import queue
 from app.jobs.models import Job
 from app.pages.models import Preview
@@ -38,7 +39,8 @@ class CleanUp:
             for table, which in ((Change, is_old), (ChangedText, old_texts)):
                 none = {"before_picture_id": None, "after_picture_id": None}
                 await db.execute(update(table).where(which).values(none))
-            await db.execute(delete(Preview).where(Preview.created_at < now - KEEP_PREVIEWS))
+            for table in (Preview, ApiLook):
+                await db.execute(delete(table).where(table.created_at < now - KEEP_PREVIEWS))
             unused = select(Picture.id).where(Picture.taken_at < now - FRESH, store.unused())
             await store.delete(db, (await db.scalars(unused)).all())
             await queue.put_back(db, job, now + EVERY)

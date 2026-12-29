@@ -10,7 +10,7 @@ from hashlib import sha256
 from typing import Any, Literal
 
 from app.checks.numbers import Point, numbers_in
-from app.pages.reading import LONGEST_TEXT, Box, Lost, Reading
+from app.pages.reading import LONGEST_TEXT, Box, Entry, Lost, Reading
 from app.pages.shots import Kind, Shot, alike, has_more_covers
 from app.pictures.compare import LEVELS, Difference, Unusable, calm, compare, is_another
 
@@ -27,6 +27,7 @@ RuleCode = Literal[
     "appears",  # something appears in an empty place
     "replaced",  # it's a different picture
     "looks",  # it looks different. `wanted` is how much, see LEVELS
+    "becomes",  # a value of an API becomes "true" or "false"
 ]
 NEEDS_WORD = ("contains", "lacks", "word")
 NEEDS_NUMBER = ("below", "above")
@@ -86,11 +87,13 @@ def judge(rule: Rule, name: str, text: str | None, known: Known | None, reading:
         case "gone":
             verdict = _presence(name, before, known, reading)
         case "added" | "word":
-            verdict = _entries(rule, name, known, after)
+            verdict = _entries(rule, name, known, after, reading.entries)
         case "picture" | "appears":
             verdict = _appearing(rule, name, before, known, reading)
         case "contains" | "lacks":
             verdict = _word(rule, name, before, known, reading.text)
+        case "becomes":
+            verdict = _becoming(rule, name, before, known, after)
         case _:
             # Areas from before there were rules have a text, but remember nothing.
             is_new = text is not None and before != after
@@ -108,6 +111,14 @@ def _word(rule: Rule, name: str, before: str, known: Known | None, after: str | 
         return Verdict(None, now)
     said = f"{name}: “{rule.wanted}” {'is there now' if is_there else "isn't there any more"}"
     return Verdict(Outcome("yes", before, after or "", said), now)
+
+
+def _becoming(rule: Rule, name: str, before: str, known: Known | None, after: str) -> Verdict:
+    """Something that is empty or not there is neither true nor false."""
+    is_so = after == rule.wanted
+    if known is None or known["was"] or not is_so:
+        return Verdict(None, {"was": is_so})
+    return Verdict(Outcome("yes", before, after, f"{name} is {rule.wanted} now"), {"was": True})
 
 
 # Numbers
@@ -172,28 +183,45 @@ def lost_of(known: Known | None) -> Lost | None:
 # Lists
 
 
-def _entries(rule: Rule, name: str, known: Known | None, after: str) -> Verdict:
-    """An entry that is gone for a while isn't new when it's back."""
-    if len(after) >= LONGEST_TEXT:
-        after = after[: after.rfind("\n") + 1].rstrip(
-            "\n"
-        )  # the last line was cut, each time at another place
-    lines = list(dict.fromkeys(after.split("\n"))) if after else []
-    marks = [_mark(line) for line in lines]
+HAS_WORD = "+"  # after the mark of an entry
+
+
+def _entries(
+    rule: Rule, name: str, known: Known | None, after: str, entries: Sequence[Entry] | None = None
+) -> Verdict:
+    """An entry that is gone for a while isn't new when it's back. On a page, each line is an entry."""
+    lines = _lines(after) if entries is None else _known_by_mark(rule, entries)
     before = known["lines"] if known else []
-    here = set(marks)
-    older = [mark for mark in before if mark not in here]
-    room = max(0, MOST_LINES - len(marks))
-    now = {"lines": older[len(older) - room :] + marks if room else marks}
+    here = {mark.rstrip(HAS_WORD) for mark in lines}
+    older = [mark for mark in before if mark.rstrip(HAS_WORD) not in here]
+    room = max(0, MOST_LINES - len(lines))
+    now = {"lines": [*(older[len(older) - room :] if room else []), *lines]}
     if known is None:
         return Verdict(None, now)
     seen = set(before)
-    new = [line for line, mark in zip(lines, marks, strict=True) if mark not in seen]
+    new = [line for mark, line in lines.items() if mark not in seen]
     if rule.code == "word":
         new = [line for line in new if has(line, rule.wanted)]
     if not new:
         return Verdict(None, now)
-    return Verdict(Outcome("yes" if rule.code == "word" else "ai", "", "\n".join(new), _new(name, new)), now)
+    after = "\n".join(new)[:LONGEST_TEXT]
+    return Verdict(Outcome("yes" if rule.code == "word" else "ai", "", after, _new(name, new)), now)
+
+
+def _lines(text: str) -> dict[str, str]:
+    if len(text) >= LONGEST_TEXT:
+        # The last line was cut, each time at another place.
+        text = text[: text.rfind("\n") + 1].rstrip("\n")
+    return {_mark(line): line for line in text.split("\n")} if text else {}
+
+
+def _known_by_mark(rule: Rule, entries: Sequence[Entry]) -> dict[str, str]:
+    """One that is known already is news again when it gets the word."""
+
+    def mark(entry: Entry) -> str:
+        return entry.mark + HAS_WORD * (rule.code == "word" and has(entry.text, rule.wanted))
+
+    return {mark(entry): entry.text for entry in entries}
 
 
 def _mark(line: str) -> str:

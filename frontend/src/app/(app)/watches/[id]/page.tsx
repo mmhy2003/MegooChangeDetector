@@ -39,22 +39,35 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
       <div className="grid max-w-3xl gap-6 px-4 pb-8 sm:px-6">
         {watch.problem && (
           <ProblemPanel problem={watch.problem} timezone={timezone}>
-            {missing.map((area) => (
-              <div key={area.id} className="mt-2 flex flex-wrap gap-2">
-                {hasAi && !area.box && (
-                  <Button asChild variant="destructive" className="h-auto min-w-0 whitespace-normal">
-                    <Link href={`/watches/${watch.id}/edit?pick=${area.id}&find`} className="wrap-anywhere">
-                      {missing.length === 1 ? "Find it again" : `Find “${area.name}” again`}
+            {watch.kind === "api"
+              ? missing.map((area) => (
+                  <Button key={area.id} asChild variant="destructive" className="mt-2 mr-2 h-auto min-w-0 whitespace-normal">
+                    <Link href={`/watches/${watch.id}/edit?pick=${area.id}`} className="wrap-anywhere">
+                      {missing.length === 1 ? "Choose it again" : `Choose “${area.name}” again`}
                     </Link>
                   </Button>
-                )}
-                <Button asChild variant={hasAi && !area.box ? "outline" : "destructive"} className="h-auto min-w-0 whitespace-normal">
-                  <Link href={`/watches/${watch.id}/edit?pick=${area.id}`} className="wrap-anywhere">
-                    {hasAi && !area.box ? "Pick it myself" : missing.length === 1 ? "Pick it again" : `Pick “${area.name}” again`}
-                  </Link>
-                </Button>
-              </div>
-            ))}
+                ))
+              : missing.map((area) => (
+                  <div key={area.id} className="mt-2 flex flex-wrap gap-2">
+                    {hasAi && !area.box && (
+                      <Button asChild variant="destructive" className="h-auto min-w-0 whitespace-normal">
+                        <Link href={`/watches/${watch.id}/edit?pick=${area.id}&find`} className="wrap-anywhere">
+                          {missing.length === 1 ? "Find it again" : `Find “${area.name}” again`}
+                        </Link>
+                      </Button>
+                    )}
+                    <Button asChild variant={hasAi && !area.box ? "outline" : "destructive"} className="h-auto min-w-0 whitespace-normal">
+                      <Link href={`/watches/${watch.id}/edit?pick=${area.id}`} className="wrap-anywhere">
+                        {hasAi && !area.box ? "Pick it myself" : missing.length === 1 ? "Pick it again" : `Pick “${area.name}” again`}
+                      </Link>
+                    </Button>
+                  </div>
+                ))}
+            {watch.problem.code === "another_shape" && (
+              <Button asChild variant="destructive" className="mt-2">
+                <Link href={`/watches/${watch.id}/edit?choose`}>Choose it again</Link>
+              </Button>
+            )}
             {["step_failed", "part_covered", "part_moves"].includes(watch.problem.code) && (
               <Button asChild variant="destructive" className="mt-2">
                 <Link href={`/watches/${watch.id}/edit?ready`}>Get it ready again</Link>
@@ -82,7 +95,7 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
 
         <dl className="grid gap-2">
           {watch.areas.map((area) => (
-            <AreaText key={area.id} area={area} />
+            <AreaText key={area.id} area={area} isValue={watch.kind === "api"} />
           ))}
         </dl>
 
@@ -103,6 +116,7 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
           {watch.shortened && <p>Only the first 200,000 characters are compared.</p>}
           <p>{checkedText(watch, timezone)}</p>
           <p>Checks {everyText(watch)}.</p>
+          {watch.kind === "api" && <p>Fetched directly, without the browser.{watch.request?.method === "POST" && " Asks with POST."}</p>}
           {watch.by_flaresolverr && <p>Read with FlareSolverr.</p>}
           {watch.login && (
             <p className="wrap-anywhere">
@@ -124,12 +138,14 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
               Edit
             </Link>
           </Button>
-          <Button asChild variant="outline">
-            <a href={watch.url} target="_blank" rel="noopener noreferrer">
-              <ExternalLink aria-hidden="true" />
-              Open page
-            </a>
-          </Button>
+          {watch.can_be_opened && (
+            <Button asChild variant="outline">
+              <a href={watch.url} target="_blank" rel="noopener noreferrer">
+                <ExternalLink aria-hidden="true" />
+                {watch.kind === "api" ? "Open address" : "Open page"}
+              </a>
+            </Button>
+          )}
         </div>
 
         <section className="grid gap-2">
@@ -171,7 +187,7 @@ function checkedText(watch: Watch, timezone: string): string {
   return watch.next_check_at ? `${checked} Next check ${when(watch.next_check_at, timezone)}.` : checked;
 }
 
-function AreaText({ area }: { area: Area }) {
+function AreaText({ area, isValue }: { area: Area; isValue: boolean }) {
   const { name, now: text } = area;
   const isLong = text !== null && text.length > LONG;
   return (
@@ -208,7 +224,7 @@ function AreaText({ area }: { area: Area }) {
           <span className="font-semibold">{text}</span>
         )}
       </dd>
-      <dd className="mt-1 text-sm wrap-anywhere text-muted-foreground">Tells you when {sentence(area, area.selector === null && !area.box ? "page" : null)}</dd>
+      <dd className="mt-1 text-sm wrap-anywhere text-muted-foreground">Tells you when {sentence(area, isValue ? "value" : area.selector === null && !area.box ? "page" : null)}</dd>
     </div>
   );
 }

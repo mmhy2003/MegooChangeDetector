@@ -76,6 +76,7 @@ class Store:
     users: dict[str, User] = field(default_factory=dict)
     gates: dict[str, Any] = field(default_factory=dict)  # see challenge.py
     ai: dict[str, Any] = field(default_factory=dict)  # see ai.py
+    apis: dict[str, Any] = field(default_factory=dict)  # see apis.py
 
     def user(self, name: str) -> User:
         return self.users.setdefault(name, User())

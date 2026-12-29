@@ -32,6 +32,8 @@ const GROUPS: Record<string, Project[]> = {
   watches: [flows(/(watches|cloudflare-off)\.spec\.ts/)],
   // The only group with FlareSolverr.
   cloudflare: [flows(/cloudflare\.spec\.ts/)],
+  api: [flows(/api\.spec\.ts/)],
+  "api-no-browser": [flows(/api-no-browser\.spec\.ts/)],
   changes: [flows(/changes\.spec\.ts/)],
   alerts: [flows(/alerts\.spec\.ts/)],
   ai: [flows(/\/ai\.spec\.ts/)],

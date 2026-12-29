@@ -47,6 +47,19 @@ If a popup covers the page, the screen starts with **Get it ready**. Use the pag
 - If the app isn't sure that it has found the same button, it doesn't tap.
 - Typing and choosing from lists aren't possible yet.
 
+## Watch an API
+
+Many sites and services give their data as JSON. The app can ask such an API directly, without the browser, and watch single values in the answer.
+
+1. Choose **Add a watch**, then **API**, enter the address and choose **Fetch**. If the API needs a key, open **Request options** first and add it as a header, such as `Authorization` with `Bearer my-key`, or as an address parameter.
+2. Tick what you care about: a value, a list or everything. Lists open with a tap.
+3. For a value in a list, say how its entry is found: "The one with id 4821, wherever it is", or always the first one. Then say when you want to hear about it.
+
+- **Your key is stored encrypted and never shown again.** It's only sent to the site you entered it for, also when that site redirects to another one.
+- **An error is never a change.** If the API doesn't answer, refuses, or sends something else than JSON, you get a problem. Only an API that reports errors in a way of its own, such as `"status": "error"` with everything else in place, can't be told from a change.
+- **With POST, the app sends the same text at every check.** Use it only for requests that ask for something.
+- The app reads up to 2 MB, and only the page of the answer that the address gives. Tokens that expire can't be renewed yet.
+
 ## Watch pages behind a login
 
 1. Under **Logins**, add a login with the site's sign-in address. The site opens in a browser that runs on your server.
@@ -126,7 +139,7 @@ The settings are in `.env`. Run `make up` again after changing them.
 
 `make backup` saves everything to one file in `backups/`, while the app goes on: watches, history, pictures, logins and settings. `make restore file=backups/megoo-….tar` brings it back.
 
-- **Keep a copy of `ENCRYPTION_KEY` from `.env` somewhere else.** It isn't in the backup. Without it, you'd have to sign in to your logins again, and enter the keys of AI models and the Telegram token again.
+- **Keep a copy of `ENCRYPTION_KEY` from `.env` somewhere else.** It isn't in the backup. Without it, you'd have to sign in to your logins again, and enter the keys of AI models and APIs and the Telegram token again.
 - **Copy the file to another computer.** It holds the texts and pictures of your pages, also of private ones, so only you should be able to read it.
 - **Restoring replaces everything.** It first backs up what's there, and until the last moment nothing is changed. Afterwards, every device has to sign in again, with the password from the time of the backup.
 - Old backups stay until you delete them. This removes those that are older than 30 days: `find backups -name "*.tar" -mtime +30 -delete`
@@ -149,6 +162,7 @@ To do it every night, add a line like this with `crontab -e`:
 | `frontend/` | Next.js |
 | `e2e/` | Tests of the whole app in a real browser |
 | `ai/` | Asks AI models through LiteLLM, kept away from everything else |
+| `fetcher/` | Asks APIs, kept away from everything else |
 | `browser/` | The browser that opens the pages, kept away from everything else |
 | `testsite/` | A pretend website with sign-ins, for tests |
 | `docs/` | Requirements, designs, plans and findings |

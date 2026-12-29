@@ -44,7 +44,7 @@ async def _out(request: Request, db: AsyncSession, watches: Sequence[Watch]) -> 
                 after=last.after or last.said or "",
             ),
             "login": login,
-            "by_flaresolverr": urlsplit(watch.url).netloc in solved,
+            "by_flaresolverr": watch.kind == "page" and urlsplit(watch.url).netloc in solved,
             "problem": (
                 watch.problem
                 and not waits
