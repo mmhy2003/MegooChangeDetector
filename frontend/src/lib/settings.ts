@@ -6,7 +6,7 @@ export type SectionName = "general" | "alerts" | "ai" | "cloudflare" | "account"
 
 /** The pages below /settings. */
 export const SECTIONS: { name: SectionName; label: string; about: string; icon: LucideIcon }[] = [
-  { name: "general", label: "General", about: "Appearance, time zone, pictures", icon: SlidersHorizontal },
+  { name: "general", label: "General", about: "Appearance, time, pictures", icon: SlidersHorizontal },
   { name: "alerts", label: "Alerts", about: "App alerts, Telegram", icon: Bell },
   { name: "ai", label: "AI", about: "Models", icon: Sparkles },
   { name: "cloudflare", label: "Cloudflare", about: "FlareSolverr", icon: ShieldCheck },

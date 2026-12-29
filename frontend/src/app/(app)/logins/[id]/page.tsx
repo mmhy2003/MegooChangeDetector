@@ -8,7 +8,7 @@ import { WhenItExpires } from "@/app/(app)/logins/[id]/when-it-expires";
 import { loginState, SignInLink } from "@/components/login-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { getTimezone, requireSignedIn, serverApiOnce, titleOf } from "@/lib/server-api";
+import { getClock, requireSignedIn, serverApiOnce, titleOf } from "@/lib/server-api";
 import type { Login } from "@/lib/types";
 
 export async function generateMetadata({ params }: PageProps<"/logins/[id]">): Promise<Metadata> {
@@ -18,7 +18,7 @@ export async function generateMetadata({ params }: PageProps<"/logins/[id]">): P
 export default async function LoginPage({ params }: PageProps<"/logins/[id]">) {
   await requireSignedIn();
   const id = encodeURIComponent((await params).id);
-  const [timezone, login] = await Promise.all([getTimezone(), serverApiOnce<Login>(`/api/logins/${id}`)]);
+  const [clock, login] = await Promise.all([getClock(), serverApiOnce<Login>(`/api/logins/${id}`)]);
   if (!login) notFound();
   const waiting = login.watches.length;
   return (
@@ -27,7 +27,7 @@ export default async function LoginPage({ params }: PageProps<"/logins/[id]">) {
       <div className="grid max-w-md gap-6 px-4 pb-8 sm:px-6">
         {login.state === "ready" ? (
           <div className="grid gap-3">
-            <p className="font-medium">{loginState(login, timezone)}</p>
+            <p className="font-medium">{loginState(login, clock)}</p>
             <Button asChild variant="outline">
               <Link href={`/logins/${login.id}/sign-in`} prefetch={false}>
                 Sign in again
@@ -36,7 +36,7 @@ export default async function LoginPage({ params }: PageProps<"/logins/[id]">) {
           </div>
         ) : (
           <div className="grid gap-1 rounded-xl bg-attention-surface p-3 text-attention-surface-foreground">
-            <p className="font-semibold">{loginState(login, timezone)}</p>
+            <p className="font-semibold">{loginState(login, clock)}</p>
             {login.automatic_message && <p className="text-sm">Signing in for you didn&apos;t work. {login.automatic_message}</p>}
             {waiting > 0 && <p className="text-sm">Its watches wait until you sign in.</p>}
             <div className="mt-2 grid">

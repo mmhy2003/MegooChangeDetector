@@ -15,7 +15,7 @@ export async function Alerts() {
   return (
     <>
       <p className="text-sm text-muted-foreground">Hear about changes when Change Detector is closed.</p>
-      <AppAlerts channel={channels.push} devices={devices} timezone={account.timezone} />
+      <AppAlerts channel={channels.push} devices={devices} clock={{ timezone: account.timezone, time_format: account.time_format }} />
       <TelegramAlerts channel={channels.telegram} telegram={telegram} />
       <AppAddress key={account.app_address} current={account.app_address} />
     </>

@@ -2,10 +2,12 @@ import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import { WatchItem } from "@/app/(app)/watches/watch-item";
-import type { Watch } from "@/lib/types";
+import type { Clock, Watch } from "@/lib/types";
 
 const NOW = new Date("2026-06-10T12:00:00Z"); // 14:00 in Paris
 const GONE = { code: "page_gone", title: "The page is gone", advice: "", since: "2026-06-10T08:42:00Z", failures: 1 };
+
+const CLOCK: Clock = { timezone: "Europe/Paris", time_format: "24h" };
 
 const watch = (more: object) =>
   ({
@@ -31,13 +33,18 @@ test.each([
   ["with a problem", { problem: GONE }, "The page is gone", "Checked at 10:42"],
   ["never", { last_checked_at: null }, "No change for 12 days", "Not checked yet"],
 ])("a card says when the watch was last checked: %s", (_, more, happening, checked) => {
-  render(<WatchItem watch={watch(more)} timezone="Europe/Paris" now={NOW} />);
+  render(<WatchItem watch={watch(more)} clock={CLOCK} now={NOW} />);
   expect(screen.getByText(happening)).toBeVisible();
   expect(screen.getByText(checked)).toBeVisible();
 });
 
 test("also while selecting, without becoming part of the checkbox's name", () => {
-  render(<WatchItem watch={watch({})} timezone="Europe/Paris" now={NOW} selection={{ selected: false, onChange: () => {} }} />);
+  render(<WatchItem watch={watch({})} clock={CLOCK} now={NOW} selection={{ selected: false, onChange: () => {} }} />);
   expect(screen.getByText("Checked at 10:42")).toBeVisible();
   expect(screen.getByRole("checkbox", { name: "Order 4821" })).toBeVisible();
+});
+
+test("with AM and PM", () => {
+  render(<WatchItem watch={watch({})} clock={{ ...CLOCK, time_format: "12h" }} now={NOW} />);
+  expect(screen.getByText("Checked at 10:42 AM")).toBeVisible();
 });

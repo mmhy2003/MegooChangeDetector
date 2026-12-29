@@ -1,8 +1,12 @@
 import { expect, test } from "vitest";
 
-import { dayOf, forHowLong, everyText, when } from "@/lib/dates";
+import { dayOf, forHowLong, everyText, timeOf, when } from "@/lib/dates";
+import type { Clock } from "@/lib/types";
 
 const PARIS = "Europe/Paris";
+const BY_24: Clock = { timezone: PARIS, time_format: "24h" };
+const BY_12: Clock = { timezone: PARIS, time_format: "12h" };
+const spaced = (text: string) => text.replace(/ ([AP]M)/g, "\u00a0$1"); // it stays on one line
 const NOW = new Date("2026-06-10T12:00:00Z"); // 14:00 in Paris
 
 test.each([
@@ -13,7 +17,22 @@ test.each([
   ["2026-06-01T08:42:00Z", "on 1 June at 10:42"],
   ["2025-12-31T08:42:00Z", "on 31 December 2025 at 09:42"],
 ])("%s is %s", (iso, expected) => {
-  expect(when(iso, PARIS, NOW)).toBe(expected);
+  expect(when(iso, BY_24, NOW)).toBe(expected);
+});
+
+test.each([
+  ["2026-06-10T08:42:00Z", "at 10:42 AM"],
+  ["2026-06-10T14:30:00Z", "at 4:30 PM"],
+  ["2026-06-09T22:05:00Z", "at 12:05 AM"], // today in Paris
+  ["2026-06-10T10:00:00Z", "at 12:00 PM"],
+  ["2026-06-01T08:42:00Z", "on 1 June at 10:42 AM"],
+])("%s is %s with AM and PM", (iso, expected) => {
+  expect(when(iso, BY_12, NOW)).toBe(spaced(expected));
+});
+
+test("a time by itself", () => {
+  expect(timeOf("2026-06-10T14:30:00Z", BY_24)).toBe("16:30");
+  expect(timeOf("2026-06-10T14:30:00Z", BY_12)).toBe("4:30\u00a0PM");
 });
 
 test.each([
@@ -46,5 +65,12 @@ test.each([
   [{ active_from: "08:00", active_to: "18:00" }, "every hour, from 08:00 to 18:00"],
   [{ active_days: [0, 1, 2, 3, 4] }, "every hour, on Mon, Tue, Wed, Thu, Fri"],
 ])("%j is %s", (change, expected) => {
-  expect(everyText({ ...schedule, ...change })).toBe(expected);
+  expect(everyText({ ...schedule, ...change }, BY_24)).toBe(expected);
+});
+
+test("the hours of a schedule have no time zone", () => {
+  const hours = (active_from: string, active_to: string, clock: Clock) => everyText({ ...schedule, active_from, active_to }, clock);
+  expect(hours("08:00", "18:00", BY_12)).toBe(spaced("every hour, from 8:00 AM to 6:00 PM"));
+  expect(hours("00:00", "12:00", { timezone: "Asia/Tokyo", time_format: "12h" })).toBe(spaced("every hour, from 12:00 AM to 12:00 PM"));
+  expect(hours("00:00", "23:59", { timezone: "Asia/Tokyo", time_format: "24h" })).toBe("every hour, from 00:00 to 23:59");
 });

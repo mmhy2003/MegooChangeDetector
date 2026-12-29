@@ -13,12 +13,12 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import { dayOf, timeOf } from "@/lib/dates";
-import type { ChangeList, ChangeListed } from "@/lib/types";
+import type { ChangeList, ChangeListed, Clock } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Props = { list: ChangeList; timezone: string; now: string; attention: ReactNode; children: ReactNode };
+type Props = { list: ChangeList; clock: Clock; now: string; attention: ReactNode; children: ReactNode };
 
-export function ChangesPane({ list, timezone, now, attention, children }: Props) {
+export function ChangesPane({ list, clock, now, attention, children }: Props) {
   const router = useRouter();
   const open = usePathname().match(/^\/changes\/(.+)$/)?.[1];
   // What "Show older" brought. The start of the list comes from the server and stays up to date.
@@ -46,7 +46,7 @@ export function ChangesPane({ list, timezone, now, attention, children }: Props)
   const next = older ? older.next : list.older;
   const days = new Map<string, ChangeListed[]>();
   for (const change of changes) {
-    const day = dayOf(change.found_at, timezone, new Date(now));
+    const day = dayOf(change.found_at, clock.timezone, new Date(now));
     days.set(day, [...(days.get(day) ?? []), change]);
   }
 
@@ -120,7 +120,7 @@ export function ChangesPane({ list, timezone, now, attention, children }: Props)
               <ul className="divide-y">
                 {changes.map((change) => (
                   <li key={change.id}>
-                    <Entry change={{ ...change, read: change.read || opened.has(change.id) }} time={timeOf(change.found_at, timezone)} isOpen={change.id === open} />
+                    <Entry change={{ ...change, read: change.read || opened.has(change.id) }} time={timeOf(change.found_at, clock)} isOpen={change.id === open} />
                   </li>
                 ))}
               </ul>
@@ -148,9 +148,10 @@ function Entry({ change, time, isOpen }: { change: ChangeListed; time: string; i
       prefetch={false}
       className="-mx-2 grid gap-0.5 rounded-lg px-2 py-3 outline-offset-[-2px] hover:bg-accent focus-visible:outline-2 aria-[current=true]:bg-accent"
     >
-      <span className="flex min-w-0 items-baseline justify-between gap-2 text-sm text-muted-foreground">
-        <span className="truncate">{change.watch.name}</span>
-        <span className="flex shrink-0 items-center gap-1.5">
+      {/* With large text on a narrow phone, it takes more than one line. */}
+      <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 text-sm text-muted-foreground">
+        <span className="min-w-0 flex-[1_1_4rem] truncate">{change.watch.name}</span>
+        <span className="flex min-w-0 flex-wrap items-center justify-end gap-x-1.5">
           {change.delivery === "failed" && <span className="font-medium text-attention">Not delivered</span>}
           {time}
           {!change.read && (

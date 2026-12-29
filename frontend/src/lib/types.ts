@@ -187,9 +187,13 @@ export type Change = ChangeListed & {
 
 export type Account = {
   timezone: string;
+  time_format: "24h" | "12h";
   keep_pictures_days: number;
   app_address: string | null;
 };
+
+/** How times are written. */
+export type Clock = Pick<Account, "timezone" | "time_format">;
 
 /** ready: set up. on: in Settings, but each watch can differ. used: on in one of the two. */
 export type AlertChannel = { ready: boolean; on: boolean; used: boolean; problem: string | null };

@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
-import { reset, setupCode } from "./database.ts";
+import { reset, setFoundAt, setupCode, undeliver } from "./database.ts";
 import { check, WatchedApi, WatchedPage } from "./testsite.ts";
 import { SHOWN, SIGNED_IN, type Shown } from "../sizes.ts";
 
@@ -20,6 +20,8 @@ test("fill the app", async ({ page }) => {
   };
   await post("/api/account/setup", { code: setupCode(), password: "correct horse battery", timezone: "Europe/Paris" });
   await request.storageState({ path: SIGNED_IN });
+  const longer = await request.patch("/api/account", { data: { time_format: "12h" } });
+  expect(longer.ok()).toBe(true);
 
   const login = await post("/api/logins", { name: LONG, sign_in_url: "http://testsite:8000/cookie/login" });
   const site = new WatchedPage();
@@ -57,6 +59,8 @@ test("fill the app", async ({ page }) => {
   await expect.poll(async () => (await (await request.get(`/api/watches/${api}`)).json()).last_checked_at, { timeout: 60_000 }).not.toBeNull();
   await source.answers({ json: { orders: [] } });
   await check(page, api);
+  await setFoundAt(arabic, "2025-12-31T21:42:00Z"); // 10:42 PM
+  await undeliver(arabic);
   const { changes } = await (await request.get("/api/changes")).json();
   const ai = { provider: "other", model: LONG.slice(0, 40), address: `http://testsite:8000/${"ai".repeat(20)}`, key: "x", understood: true };
   await post("/api/ai/models", ai);

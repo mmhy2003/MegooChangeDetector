@@ -21,6 +21,15 @@ export async function General({ level }: { level?: 1 | 2 }) {
         options={timezones.map((name) => ({ value: name, text: name.replaceAll("_", " ") }))}
       />
       <PreferenceChoice
+        label="Time format"
+        name="time_format"
+        current={account.time_format}
+        options={[
+          { value: "24h", text: "24 hours (16:30)" },
+          { value: "12h", text: "AM/PM (4:30 PM)" },
+        ]}
+      />
+      <PreferenceChoice
         label="Keep pictures for"
         name="keep_pictures_days"
         current={account.keep_pictures_days}

@@ -11,7 +11,7 @@ from app.main import create_app
 from tests.conftest import client_for
 
 PASSWORD = "correct horse battery"
-PREFERENCES = {"push_on": True, "telegram_on": True, "app_address": None}
+PREFERENCES = {"time_format": "24h", "push_on": True, "telegram_on": True, "app_address": None}
 CODE = setup_code(get_settings().secret_key)
 
 
@@ -271,6 +271,15 @@ async def test_choosing_how_long_pictures_are_kept(client):
     r = await client.patch("/api/account", json={"keep_pictures_days": 365})
     assert r.json() == PREFERENCES | {"timezone": "Asia/Riyadh", "keep_pictures_days": 365}
     assert code_of(await client.patch("/api/account", json={"keep_pictures_days": 7})) == "invalid_input"
+
+
+async def test_choosing_the_time_format(client):
+    await set_up(client)
+    r = await client.patch("/api/account", json={"time_format": "12h"})
+    assert r.json()["time_format"] == "12h"
+    assert (await client.get("/api/account")).json()["time_format"] == "12h"
+    for other in ("24", "AM/PM", None):
+        assert code_of(await client.patch("/api/account", json={"time_format": other})) == "invalid_input"
 
 
 # Everything else

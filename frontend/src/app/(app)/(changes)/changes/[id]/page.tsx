@@ -12,7 +12,7 @@ import { Difference } from "@/components/difference";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { when } from "@/lib/dates";
-import { getTimezone, requireSignedIn, serverApiOnce, titleOf } from "@/lib/server-api";
+import { getClock, requireSignedIn, serverApiOnce, titleOf } from "@/lib/server-api";
 import type { Change } from "@/lib/types";
 
 export async function generateMetadata({ params }: PageProps<"/changes/[id]">): Promise<Metadata> {
@@ -22,8 +22,8 @@ export async function generateMetadata({ params }: PageProps<"/changes/[id]">): 
 export default async function ChangePage({ params }: PageProps<"/changes/[id]">) {
   await requireSignedIn();
   const { id } = await params;
-  const [timezone, change] = await Promise.all([
-    getTimezone(),
+  const [clock, change] = await Promise.all([
+    getClock(),
     serverApiOnce<Change>(`/api/changes/${encodeURIComponent(id)}`),
   ]);
   if (!change) notFound();
@@ -37,7 +37,7 @@ export default async function ChangePage({ params }: PageProps<"/changes/[id]">)
           <Link href={`/watches/${change.watch.id}`} className="font-medium text-foreground underline underline-offset-4">
             {change.watch.name}
           </Link>
-          , found {when(change.found_at, timezone)}
+          , found {when(change.found_at, clock)}
           {change.delivery === "failed" && (
             <>
               {" · "}
