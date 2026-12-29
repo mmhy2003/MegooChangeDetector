@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.models import AiModel
 from app.errors import AppError
 from app.events import tell
+from app.fetching.models import ApiLook
 from app.fetching.request import Pair, RequestIn, Saved, is_same, same_site, take_over, to_save
 from app.jobs import queue
 from app.jobs.models import Job
@@ -121,12 +122,13 @@ async def create(db: AsyncSession, new: WatchIn, now: datetime, *, copy_of: Watc
     _check_kind(new.kind, new.url, new.areas)
     await _check_login(db, new.login_id)
     await _check_model(db, new.ai_model_id)
-    settings = new.model_dump(exclude={"areas", "name", "steps", "request"})
+    settings = new.model_dump(exclude={"areas", "name", "steps", "request", "look_id"})
     if copy_of:
         settings |= {"request": copy_of.request, "request_values": copy_of.request_values}
     elif new.kind == "api":
         saved = to_save(new.request or RequestIn(), None)
         settings |= {"request": saved.request, "request_values": saved.values}
+        settings["shape"] = await _shape_in(db, new.look_id, new.url)
     watch = Watch(
         **settings,
         steps=saved_steps(new.steps),
@@ -164,13 +166,16 @@ async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime)
             {},
             True,
         )  # after them, the page shows something else
-    for setting in change.model_fields_set - {"areas", "steps", "kind", "request"}:
+    for setting in change.model_fields_set - {"areas", "steps", "kind", "request", "look_id"}:
         setattr(watch, setting, getattr(change, setting))
     watch.name = watch.name or urlsplit(watch.url).hostname
+    before = [area.path for area in watch.areas]
     if "areas" in change.model_fields_set:
         _set_areas(watch, change.areas)
+    if starts_over or [area.path for area in watch.areas] != before:
+        watch.shape = None  # maybe the answer has changed for good, and the values were chosen again
+    watch.shape = await _shape_in(db, change.look_id, watch.url) or watch.shape
     if starts_over:
-        watch.shape = None
         for area in watch.areas:
             area.start_over()
     if starts_over or "areas" in change.model_fields_set:
@@ -185,6 +190,12 @@ async def change(db: AsyncSession, id: UUID, change: WatchChange, now: datetime)
         await schedule(db, watch, now, urgent=True)
     await tell(db, "watch", watch.id)
     return watch
+
+
+async def _shape_in(db: AsyncSession, look_id: UUID | None, url: str) -> dict | None:
+    """What the answer looked like when its values were chosen, so that an error is noticed at once."""
+    look = await db.get(ApiLook, look_id) if look_id else None
+    return look.shape if look and look.url == url else None
 
 
 def _change_request(watch: Watch, change: WatchChange) -> bool:
@@ -238,7 +249,9 @@ async def resume(db: AsyncSession, id: UUID, now: datetime) -> Watch:
 
 async def duplicate(db: AsyncSession, id: UUID, now: datetime) -> Watch:
     watch = await get(db, id)
-    settings = {name: getattr(watch, name) for name in WatchIn.model_fields if name != "request"}
+    settings = {
+        name: getattr(watch, name) for name in WatchIn.model_fields if name not in ("request", "look_id")
+    }
     copy = WatchIn.model_validate(settings, from_attributes=True)
     copy.name = f"{watch.name[:93]} (copy)"
     for area in copy.areas:

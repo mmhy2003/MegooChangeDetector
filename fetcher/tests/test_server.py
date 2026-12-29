@@ -119,7 +119,8 @@ async def test_connects_to_what_was_checked(api, make_api, monkeypatch):
 def test_what_may_be_reached():
     for address in ("192.168.1.5", "10.0.0.7", "172.20.0.3", "fd00::5", "8.8.8.8", "2606:4700::1"):
         assert not helper.is_forbidden(address)
-    for address in ("224.0.0.1", "255.255.255.255", "ff02::1", "::ffff:169.254.169.254", "64:ff9b::7f00:1", "fe80::1%eth0"):
+    # The last three are where some rented servers keep their secrets.
+    for address in ("224.0.0.1", "255.255.255.255", "ff02::1", "::ffff:169.254.169.254", "64:ff9b::7f00:1", "fe80::1%eth0", "100.100.100.200", "192.0.0.192", "fd00:ec2::254"):
         assert helper.is_forbidden(address)
 
 

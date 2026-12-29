@@ -6,13 +6,15 @@ from collections.abc import Sequence
 from typing import Any, NoReturn
 from urllib.parse import quote
 
-from app.fetching.client import LONGEST_EXCERPT, ApiError, Raw
+from app.fetching.client import ApiError, Raw
 from app.fetching.values import Num, Path, Value, ids_of, text_of
 from app.pages.elements import LONGEST_NUMBER, number_in
 from app.pages.reading import normal
 
 DEEPEST = 100  # levels
 MOST_NAMES = 200  # that are remembered of an answer
+LONGEST_EXCERPT = 500  # characters
+LONGEST_LOOK = 100_000  # characters. Longer than any key, in whatever way it's written
 SHORTEST_SECRET = 8  # characters. Dots for every "2" would spoil the values
 DOTS = "••••••••"
 ERRORS = ("error", "errors")
@@ -27,8 +29,7 @@ def parse(raw: Raw, secrets: Sequence[str]) -> Value:
     except RecursionError:
         raise ApiError("answer_too_large") from None
     except ValueError:
-        excerpt = hidden(text[:LONGEST_EXCERPT], secrets)
-        raise ApiError("not_json", excerpt=excerpt, is_page=raw.is_page) from None
+        raise ApiError("not_json", said=excerpt_of(text, secrets), is_page=raw.is_page) from None
 
 
 def _not_a_number(name: str) -> NoReturn:
@@ -55,6 +56,12 @@ def _tidy_text(text: str) -> str:
     if text.isascii() and text.isprintable() and "  " not in text and text == text.strip():
         return text
     return normal(text)
+
+
+def excerpt_of(text: str, secrets: Sequence[str]) -> str:
+    """The start of what the API said, for the user. It can be anything, also a picture."""
+    # First hidden and then cut, or a part of a key could be left at the end.
+    return normal(hidden(text[:LONGEST_LOOK], secrets))[:LONGEST_EXCERPT]
 
 
 def hidden(text: str, secrets: Sequence[str]) -> str:
@@ -94,7 +101,9 @@ def trouble_with(value: Value, last: dict[str, Any] | None, chosen: Sequence[Pat
     and `chosen` what the user watches."""
     if last is None:
         return None
-    if not last["error"] and any([{"name": name}] not in chosen for name in _filled_errors(value)):
+    if not last["error"] and any(
+        not any(path[:1] == [{"name": name}] for path in chosen) for name in _filled_errors(value)
+    ):
         return "api_error"
     shape = shape_of(value)
     if shape["kind"] != last["kind"]:

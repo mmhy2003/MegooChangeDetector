@@ -161,6 +161,7 @@ class _Settings(BaseModel):
 class WatchIn(_Settings):
     kind: Literal["page", "api"] = "page"
     request: RequestIn | None = None  # only for an API
+    look_id: UUID | None = None  # the answer in which its values were chosen
     url: Annotated[str, AfterValidator(usable_address)]
     name: Name = ""
     areas: Annotated[list[AreaIn], AfterValidator(_some_areas)]
@@ -184,6 +185,7 @@ class WatchChange(_Settings):
 
     kind: Literal["page", "api"] = "page"  # that can't be changed
     request: RequestIn | None = None
+    look_id: UUID | None = None
     url: Annotated[str, AfterValidator(usable_address)] = ""
     name: Name = ""
     areas: Annotated[list[AreaIn], AfterValidator(_some_areas)] = []

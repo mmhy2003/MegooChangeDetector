@@ -242,6 +242,24 @@ async def test_never_a_change(watch, answer, code):
     assert (now.problem, len(await watch.changes())) == (None, 1)
 
 
+async def test_an_error_at_the_first_check(watch):
+    await watch.start(TOTAL)
+    now = await watch.check({"error": "Too many requests"})
+    assert (now.problem, now.shape) == ("value_missing", None)
+    now = await watch.check(shop())
+    assert (now.problem, now.areas[0].text, await watch.changes()) == (None, "3", [])
+
+
+async def test_an_error_at_the_first_check_of_what_was_chosen(watch):
+    await watch.start(EVERYTHING)
+    shape = {"kind": "group", "names": ["total", "orders"], "error": False}  # as it was when it was chosen
+    await watch.db.execute(update(Watch).values(shape=shape))
+    await watch.db.commit()
+    assert (await watch.check({"error": "Too many requests"})).problem == "api_error"
+    await watch.check(shop())
+    assert await watch.changes() == []
+
+
 async def test_an_error_at_the_second_look(watch):
     await watch.start(STATE | {"rule": "gone"})
     await watch.check(shop(order()))

@@ -128,17 +128,14 @@ function PairFields({ pair, autoFocus, onChange, onRemove }: { pair: EditedPair;
         <X className="size-5" aria-hidden="true" />
       </Button>
       <div className="grid gap-1.5 max-sm:col-span-2">
-        {pair.isSaved ? (
+        {pair.isSaved && !isReplacing ? (
           <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-2 rounded-lg border bg-muted pl-3 text-sm">
             <span>Saved</span>
             <Button
               type="button"
               variant="ghost"
               aria-label={`Replace the value of ${which}`}
-              onClick={() => {
-                setIsReplacing(true);
-                onChange({ isSaved: false });
-              }}
+              onClick={() => setIsReplacing(true)}
             >
               Replace
             </Button>
@@ -155,6 +152,7 @@ function PairFields({ pair, autoFocus, onChange, onRemove }: { pair: EditedPair;
                 value={pair.value}
                 onChange={(event) => onChange({ value: event.target.value })}
                 autoFocus={isReplacing}
+                aria-describedby={isReplacing ? `${id}-hint` : undefined}
                 autoCapitalize="none"
                 autoComplete="off"
                 data-1p-ignore=""
@@ -167,6 +165,11 @@ function PairFields({ pair, autoFocus, onChange, onRemove }: { pair: EditedPair;
                 <Icon className="size-5" aria-hidden="true" />
               </Button>
             </div>
+            {isReplacing && (
+              <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+                Leave it empty to keep the saved one.
+              </p>
+            )}
           </>
         )}
       </div>

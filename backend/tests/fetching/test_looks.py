@@ -9,6 +9,7 @@ from app.fetching.client import ApiError, Raw
 from app.fetching.looks import Looks
 from app.fetching.models import ApiLook
 from app.jobs import queue
+from app.watches.models import Watch
 
 KEY = {
     "headers": [{"name": "X-Key", "value": "SECRET-KEY-1"}],
@@ -72,6 +73,36 @@ async def test_an_answer(signed_in, ask, finish, db):
     assert await db.scalar(select(queue.Job)) is None  # it's done
 
 
+async def test_a_new_watch_knows_what_the_answer_looked_like(signed_in, ask, finish, db):
+    good, other = b'{"total": 1, "orders": []}', b'{"result": {"total": 1}}'
+    address = await ask()
+    await finish(good)
+    areas = [{"name": "Total", "selector": None, "path": [{"name": "total"}]}]
+    body = {"kind": "api", "url": URL, "request": KEY, "areas": areas, "look_id": address.split("/")[-1]}
+    id = (await signed_in.post("/api/watches", json=body)).json()["id"]
+
+    async def shape():
+        db.expire_all()
+        return ((await db.scalar(select(Watch))).shape or {}).get("names")
+
+    assert await shape() == ["total", "orders"]
+    # Its answer has changed for good, and the user chooses again.
+    await signed_in.post(f"/api/watches/{id}/pause")
+    address = await ask()
+    await finish(other)
+    areas[0]["path"] = [{"name": "result"}, {"name": "total"}]
+    change = {"areas": areas, "look_id": address.split("/")[-1]}
+    assert (await signed_in.patch(f"/api/watches/{id}", json=change)).status_code == 200
+    assert await shape() == ["result"]
+    # An answer from somewhere else says nothing.
+    address = await ask(url="https://other.example/")
+    await finish(good)
+    await signed_in.patch(f"/api/watches/{id}", json={"look_id": address.split("/")[-1]})
+    assert await shape() == ["result"]
+    await signed_in.patch(f"/api/watches/{id}", json={"areas": [areas[0] | {"path": []}]})
+    assert await shape() is None
+
+
 async def test_an_answer_that_is_nothing(signed_in, ask, finish):
     address = await ask()
     await finish(b"null")
@@ -88,9 +119,20 @@ async def test_a_failure(signed_in, ask, finish):
     assert look["excerpt"] == 'Unknown key "••••••••"'
 
 
+async def test_a_failure_with_a_body_that_is_no_text(signed_in, ask, finish):
+    for body in (b"\x89PNG\r\n\x00\x00IHDR", "Straße".encode("utf-16")):
+        address = await ask()
+        await finish(body)
+        look = (await signed_in.get(address)).json()
+        assert (look["state"], look["problem"]["code"]) == ("failed", "not_json")
+    address = await ask()
+    await finish(ApiError("api_not_there", "404", "x\x00y"))
+    assert (await signed_in.get(address)).json()["excerpt"] == "xy"
+
+
 async def test_a_web_page(signed_in, ask, finish):
     address = await ask()
-    await finish(ApiError("not_json", excerpt="<p>", is_page=True))
+    await finish(ApiError("not_json", said="<p>", is_page=True))
     look = (await signed_in.get(address)).json()
     assert (look["problem"]["code"], look["is_page"]) == ("not_json", True)
 

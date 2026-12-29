@@ -44,6 +44,18 @@ test("a tap ticks a value, and opens a list", async () => {
   expect(row("status, open")).not.toBeChecked();
 });
 
+test("a long value can be read without choosing it", async () => {
+  const long = "word ".repeat(30).trim();
+  render(<Tree answer={{ g: [["short", "text"], ["long", long]] }} />);
+  expect(row("short, text")).not.toHaveAttribute("aria-expanded");
+  await userEvent.click(row(`long, ${long}`));
+  expect(row(`long, ${long}`)).toHaveAttribute("aria-expanded", "true");
+  expect(row(`long, ${long}`)).not.toBeChecked();
+  expect(screen.getAllByRole("treeitem")).toHaveLength(3);
+  await press(" ");
+  expect(row(`long, ${long}`)).toBeChecked();
+});
+
 test("the arrow keys walk, open and close", async () => {
   render(<Tree />);
   await userEvent.tab();

@@ -54,6 +54,8 @@ test("a saved value stays until it's replaced", async () => {
   await userEvent.click(headers().getByRole("button", { name: "Replace the value of Authorization" }));
   const value = headers().getByLabelText("Value of Authorization");
   expect(value).toHaveFocus();
+  expect(sent.headers).toEqual([{ name: "Authorization", value: null }]); // nothing is lost yet
+  expect(headers().getByText("Leave it empty to keep the saved one.")).toBeVisible();
   await userEvent.type(value, "new");
   expect(sent.headers).toEqual([{ name: "Authorization", value: "new" }]);
   await userEvent.click(screen.getByRole("button", { name: "Remove api_key" }));

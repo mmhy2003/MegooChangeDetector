@@ -7,6 +7,7 @@ import type { Answer, PathPart, Place, Rule } from "@/lib/types";
 const AT_ONCE = 50; // entries of a list, and as many more each time
 const MOST_FOUND = 200;
 const LONGEST_NAME = 100;
+const LONG = 40; // characters. Then there may be no room for all of it in one line
 
 type List = Extract<Answer, { l: Answer[] }>;
 type Group = Extract<Answer, { g: unknown }>;
@@ -47,6 +48,9 @@ export function at(answer: Answer, place: Place): Answer {
 
 // As rows
 
+/** Whether it has to be opened to read all of it. */
+export const isLong = (value: Answer) => wordsIn(value).length > LONG || wordsIn(value).includes("\n");
+
 export type ValueRow = { key: string; place: Place; label: string; level: number; value: Answer; canOpen: boolean; isOpen: boolean };
 /** Stands for the entries of `key` that aren't shown yet. */
 export type MoreRow = { key: string; more: number; level: number };
@@ -66,7 +70,7 @@ export function rows(answer: Answer, opened: ReadonlySet<string>, shown: Readonl
     const key = keyOf(place);
     const level = place.length;
     const children = inside(value);
-    const canOpen = children.length > 0;
+    const canOpen = children.length > 0 || isLong(value);
     const isOpen = canOpen && opened.has(key);
     result.push({ key, place, label: labelOf(place), level, value, canOpen, isOpen });
     if (!isOpen) return;

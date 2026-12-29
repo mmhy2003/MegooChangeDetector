@@ -100,7 +100,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     const row = (name: string | RegExp) => page.getByRole("treeitem", { name });
     await row(new RegExp(`^${LONG}, 12.5`)).click();
     for (let level = 6; level > 0; level--) await row(`level ${level}, 1 value`).first().click();
-    await row(new RegExp(`^${LONG}, ${LONG}`)).click();
+    await row(new RegExp(`^${LONG}, ${LONG}`)).click(); // opens it
+    await row(new RegExp(`^${LONG}, ${LONG}`)).press(" ");
     await atEverySize("choosing");
     await page.getByRole("searchbox").fill("level");
     await atEverySize("searching");

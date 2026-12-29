@@ -94,7 +94,7 @@ async def test_a_get_has_no_body(helper):
 async def test_a_status(helper, status, code, title):
     error = await problem(helper, answers(status, b"No key was sent" + b"!" * 600))
     assert (error.code, explain(error.code, error.detail).title) == (code, title)
-    assert error.excerpt == ("No key was sent" + "!" * 600)[:500]
+    assert error.said == "No key was sent" + "!" * 600
     assert not error.is_page
 
 

@@ -32,6 +32,7 @@ def upgrade() -> None:
         sa.Column("problem_detail", sa.String(), nullable=True),
         sa.Column("excerpt", sa.String(), server_default="", nullable=False),
         sa.Column("is_page", sa.Boolean(), server_default="false", nullable=False),
+        sa.Column("shape", JSON, nullable=True),
         sa.Column("answer", JSON, nullable=True),
         sa.PrimaryKeyConstraint("id"),
     )

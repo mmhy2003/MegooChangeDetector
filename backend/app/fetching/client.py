@@ -11,7 +11,6 @@ from app.fetching.request import ApiRequest
 from app.pages.loading import PageError
 
 LIMIT = aiohttp.ClientTimeout(total=35, sock_connect=5)  # the helper itself stops after 30 seconds
-LONGEST_EXCERPT = 500  # characters
 
 # What the helper calls it
 CODES = {
@@ -24,9 +23,9 @@ CODES = {
 
 
 class ApiError(PageError):
-    def __init__(self, code: str, detail: str = "", excerpt: str = "", *, is_page: bool = False):
+    def __init__(self, code: str, detail: str = "", said: str = "", *, is_page: bool = False):
         super().__init__(code, detail)
-        self.excerpt = excerpt  # the start of what the API said. It can contain a key
+        self.said = said  # by the API. It can contain a key, see excerpt_of
         self.is_page = is_page
 
 
@@ -76,7 +75,7 @@ class Fetcher:
         except (aiohttp.ClientError, TimeoutError, OSError, ValueError, KeyError, TypeError):
             raise ApiError("fetcher_down") from None  # not the error itself, which could contain a key
         if code := "api_cloudflare" if challenge else _code(status):
-            raise ApiError(code, str(status), raw.text[:LONGEST_EXCERPT], is_page=is_page)
+            raise ApiError(code, str(status), raw.text, is_page=is_page)
         return raw
 
 

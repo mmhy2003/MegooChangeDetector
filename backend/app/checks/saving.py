@@ -136,7 +136,8 @@ class Saving:
                 watch.missing_areas = []
                 self._set_problem(watch, outcome.problem.code, outcome.problem.detail)
             elif outcome.result:
-                watch.shape = outcome.shape
+                if not outcome.result.decision.missing:  # or it could be an error that nobody recognises
+                    watch.shape = outcome.shape
                 for area in watch.areas:
                     area.new_by = outcome.settled.get(area.id, area.new_by)
                 unused += await self._save_result(db, watch, before, outcome.result)

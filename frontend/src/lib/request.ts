@@ -2,7 +2,8 @@ import type { Method, Watch } from "@/lib/types";
 
 /** What is sent to an API. */
 
-/** A header, or a parameter of the address. `isSaved`: the app has its value, and doesn't show it. */
+/** A header, or a parameter of the address. `isSaved`: the app has its value, and doesn't show it. It stays until
+ * there's another one. */
 export type EditedPair = { key: string; name: string; value: string; isSaved: boolean };
 export type EditedRequest = { method: Method; body: string; headers: EditedPair[]; params: EditedPair[] };
 
@@ -15,7 +16,7 @@ export function requestFrom(saved: Watch["request"]): EditedRequest {
 
 /** As the API takes it. null is the value that it has already. */
 export function toSend({ method, body, headers, params }: EditedRequest) {
-  const pairs = (pairs: EditedPair[]) => pairs.filter(({ name, value }) => name.trim() || value.trim()).map(({ name, value, isSaved }) => ({ name, value: isSaved ? null : value }));
+  const pairs = (pairs: EditedPair[]) => pairs.filter(({ name, value }) => name.trim() || value.trim()).map(({ name, value, isSaved }) => ({ name, value: isSaved && !value ? null : value }));
   return { method, body, headers: pairs(headers), params: pairs(params) };
 }
 

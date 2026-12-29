@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from app.fetching.answer import for_screen, hidden, parse, shape_of, trouble_with
+from app.fetching.answer import excerpt_of, for_screen, hidden, parse, shape_of, trouble_with
 from app.fetching.client import ApiError, Raw
 from app.fetching.values import text_of
 
@@ -25,7 +25,19 @@ def code_of(written):
 )
 def test_not_json(written):
     error = code_of(written)
-    assert (error.code, error.excerpt) == ("not_json", written)
+    assert (error.code, error.said) == ("not_json", written.strip())
+
+
+def test_an_excerpt_can_be_saved():
+    with pytest.raises(ApiError) as error:
+        parse(Raw(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\xff" * 100), [])
+    assert "PNG" in error.value.said and "\x00" not in error.value.said
+    assert len(error.value.said) <= 500
+
+
+def test_a_key_at_the_end_of_an_excerpt():
+    for length in range(470, 500):
+        assert "abcd" not in excerpt_of("x" * length + KEY, [KEY])
 
 
 def test_a_web_page_says_so():
@@ -121,6 +133,8 @@ def test_no_trouble():
     failed = of('{"status": "ok", "error": "x"}')
     assert trouble_with(failed, GOOD, [[{"name": "error"}]]) is None  # that's what is watched
     assert trouble_with(failed, GOOD, [[{"name": "errors"}]]) == "api_error"
+    inside = [{"name": "errors"}, {"at": 0}, {"name": "message"}]
+    assert trouble_with(of('{"status": "ok", "errors": [{"message": "x"}]}'), GOOD, [inside]) is None
     assert trouble_with(failed, shape_of(failed), []) is None
     assert trouble_with(of('{"a": 1}'), shape("{}"), []) is None
     assert trouble_with(of("[]"), shape("[1]"), []) is None

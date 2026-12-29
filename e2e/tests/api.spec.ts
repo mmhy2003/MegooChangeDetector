@@ -259,7 +259,14 @@ test("an answer that looks different asks to choose again", async ({ page }) => 
   await page.goto(`/watches/${id}`);
   await expect(page.getByText("The answer looks completely different")).toBeVisible();
   await page.getByRole("link", { name: "Choose it again" }).click();
-  await expect(row(page, "message, We've moved")).toBeVisible();
+  await row(page, "message, We've moved").click();
+  await done(page);
+  await chosen(page, "Everything").getByRole("button", { name: "Remove Everything" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(`/watches/${id}`);
+  await expect.poll(async () => (await readWatch(page, id)).areas[0].text, { timeout: 30_000 }).toBe("We've moved");
+  await check(page, id);
+  expect((await readWatch(page, id)).problem).toBeNull();
 });
 
 test("with other watches: cards, search, pause, duplicate", async ({ page }) => {

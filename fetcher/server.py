@@ -27,6 +27,8 @@ LARGEST_QUESTION = 1_000_000  # bytes
 OWN_NAMES = ("ai", "api", "browser", "caddy", "checker", "db", "fetcher", "flaresolverr", "frontend")
 LOOK_AGAIN_AFTER = 30  # seconds. The containers can get other addresses
 USUAL = {"Accept": "application/json", "User-Agent": "Change Detector", "Accept-Encoding": "gzip, deflate"}
+# Where some rented servers keep their own secrets. For most of them that's link-local.
+METADATA = {IPv4Address("100.100.100.200"), IPv4Address("192.0.0.192"), IPv6Address("fd00:ec2::254")}
 NAT64 = IPv6Address("64:ff9b::")
 
 type Address = IPv4Address | IPv6Address
@@ -73,7 +75,7 @@ def is_forbidden(address: str, own: frozenset[Address] = frozenset()) -> bool:
     """Addresses in the home network are fine."""
     ip = _plain(address)
     nobody = ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast
-    return nobody or ip == IPv4Address("255.255.255.255") or ip in own
+    return nobody or ip == IPv4Address("255.255.255.255") or ip in METADATA or ip in own
 
 
 async def look_up(host: str) -> list[str]:

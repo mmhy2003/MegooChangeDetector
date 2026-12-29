@@ -1,7 +1,7 @@
 import { Check, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
-import { at, isGroup, isList, keyOf, labelOf, openAtFirst, rows, search as find, shortly, showMore, type MoreRow, type ValueRow } from "@/lib/answer";
+import { at, isGroup, isList, isLong, keyOf, labelOf, openAtFirst, rows, search as find, shortly, showMore, type MoreRow, type ValueRow } from "@/lib/answer";
 import type { Answer, Place } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -29,7 +29,7 @@ export function ValueTree({ answer, search, chosen, isFull, onToggle }: Props) {
   const all = useMemo<Row[]>(
     () =>
       isSearching
-        ? found.places.map((place) => ({ key: keyOf(place), place, label: labelOf(place), level: 0, value: at(answer, place), canOpen: false, isOpen: false }))
+        ? found.places.map((place) => ({ key: keyOf(place), place, label: labelOf(place), level: 0, value: at(answer, place), canOpen: isLong(at(answer, place)), isOpen: opened.has(keyOf(place)) && isLong(at(answer, place)) }))
         : rows(answer, opened, shown),
     [answer, isSearching, found, opened, shown],
   );
@@ -144,7 +144,7 @@ export function ValueTree({ answer, search, chosen, isFull, onToggle }: Props) {
             >
               <ChevronRight aria-hidden="true" className={cn("size-4 shrink-0 text-muted-foreground transition-transform", !canOpen && "invisible", isOpen && "rotate-90")} />
               <span className="grid min-w-0 flex-1 py-1.5 text-sm">
-                <span className={cn("min-w-0", isTicked ? "line-clamp-6 wrap-anywhere" : "truncate")}>
+                <span className={cn("min-w-0", isOpen && !isWhole ? "wrap-anywhere whitespace-pre-line" : "truncate")}>
                   <span className="mr-1.5 text-muted-foreground">
                     {label}
                     {typeof place.at(-1) === "number" && "."}

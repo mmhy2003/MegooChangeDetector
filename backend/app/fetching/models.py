@@ -25,4 +25,5 @@ class ApiLook(Base):
     problem_detail: Mapped[str | None]
     excerpt: Mapped[str] = mapped_column(default="", server_default="")  # of an answer with an error
     is_page: Mapped[bool] = mapped_column(default=False, server_default="false")
+    shape: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))  # as in Watch
     answer: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True))  # see answer.for_screen
