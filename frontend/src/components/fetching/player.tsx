@@ -19,14 +19,16 @@ export function Players({ children }: { children: ReactNode }) {
 
 const NO_SUCH_KIND = 4; // MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
 
-type Problem = { message: string; needsCheck: boolean };
-type Props = { id: string; name: string; type: "video" | "sound"; watch: string; paused: boolean };
+type Problem = { message: string; needsCheck: boolean; checked: string | null };
+/** `checked`: when the watch was. After another check, a problem says nothing any more. */
+type Props = { id: string; name: string; type: "video" | "sound"; watch: string; paused: boolean; checked: string | null };
 
 /** A video or a sound of an API, played through the app. Nothing is loaded before the user wants it. */
-export function Player({ id, name, type, watch, paused }: Props) {
+export function Player({ id, name, type, watch, paused, checked }: Props) {
   const { playing, setPlaying } = useContext(Playing);
   const [source, setSource] = useState<string>(); // once it's known that it works
-  const [problem, setProblem] = useState<Problem>();
+  const [last, setProblem] = useState<Problem>();
+  const problem = last?.checked === checked ? last : undefined;
   const [isTrying, setIsTrying] = useState(false);
   const [hasSize, setHasSize] = useState(false);
   const media = useRef<HTMLVideoElement & HTMLAudioElement>(null);
@@ -51,7 +53,7 @@ export function Player({ id, name, type, watch, paused }: Props) {
       setSource(`/api/media/${id}?${player}`);
     } catch (problem) {
       const known = problem instanceof ApiError ? problem : undefined;
-      setProblem({ message: known?.message ?? expired, needsCheck: known?.code === "not_playable" });
+      setProblem({ message: known?.message ?? expired, needsCheck: known?.code === "not_playable", checked });
     } finally {
       setIsTrying(false);
     }
@@ -60,7 +62,7 @@ export function Player({ id, name, type, watch, paused }: Props) {
   function onError(event: SyntheticEvent<HTMLMediaElement>) {
     const isUnknown = event.currentTarget.error?.code === NO_SUCH_KIND;
     setSource(undefined);
-    setProblem(isUnknown ? { message: `Your browser can't play this kind of ${type}.`, needsCheck: false } : { message: expired, needsCheck: true });
+    setProblem({ message: isUnknown ? `Your browser can't play this kind of ${type}.` : expired, needsCheck: !isUnknown, checked });
   }
 
   const common = { ref: media, tabIndex: 0, src: source, controls: true, autoPlay: true, "aria-label": name, onError };

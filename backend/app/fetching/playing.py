@@ -63,7 +63,7 @@ class Places:
         return True
 
     def leave(self, player: str, end: End) -> None:
-        if self._taken.get(player) is end:
+        if self._taken.get(player) == end:  # not "is": a method is another object each time
             del self._taken[player]
 
 

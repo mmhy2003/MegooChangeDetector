@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Locator } from "@playwright/test";
 
 import { checkScreen, restyle, watchForErrors } from "./screens.ts";
-import { WatchedApi } from "./testsite.ts";
+import { bmp, WatchedApi, WatchedMedia } from "./testsite.ts";
 import { ALL_SIZES, SHOWN, SIGNED_IN, type Shown } from "../sizes.ts";
 
 /** Every page.tsx of the frontend. scripts/test.sh compares this list with the files. */
@@ -76,7 +76,10 @@ for (const colorScheme of ["light", "dark"] as const) {
     const deep = (level: number): object => (level ? { [`level ${level}`]: deep(level - 1) } : { [LONG]: `${LONG} ${LONG}` });
     const api = new WatchedApi();
     const orders = Array.from({ length: 60 }, (_, i) => ({ id: `${LONG}${i}`, state: "موعد تسليم الطلب", ...deep(6) }));
-    await api.answers({ json: { error: LONG }, status: 401 }, { json: { [LONG]: 12.5, orders } });
+    const [picture, video] = [new WatchedMedia(), new WatchedMedia()];
+    await picture.is({ type: "image/bmp" }, bmp(200, 90, 20));
+    await video.is({ type: "video/webm" });
+    await api.answers({ json: { error: LONG }, status: 401 }, { json: { [LONG]: 12.5, picture: `${picture.url}/a.bmp`, video: `${video.url}/b.webm`, orders } });
     const errors = watchForErrors(page);
     const atEverySize = async (what: string) => {
       for (const [size, viewport] of Object.entries(ALL_SIZES)) {
@@ -99,6 +102,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: "Fetch" }).click();
     const row = (name: string | RegExp) => page.getByRole("treeitem", { name });
     await row(new RegExp(`^${LONG}, 12.5`)).click();
+    await row(/^picture/).press(" ");
+    await row(/^video/).press(" ");
     for (let level = 6; level > 0; level--) await row(`level ${level}, 1 value`).first().click();
     await row(new RegExp(`^${LONG}, ${LONG}`)).click(); // opens it
     await row(new RegExp(`^${LONG}, ${LONG}`)).press(" ");
@@ -108,6 +113,11 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: "Done" }).click();
     await page.getByLabel("Tell me when").first().selectOption("it falls below");
     await atEverySize("the values");
+    await page.getByRole("button", { name: "Start watching" }).click();
+    await expect(page.getByRole("img")).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: /^Play/ }).click();
+    await expect(page.locator("video")).toBeVisible();
+    await atEverySize("playing");
     expect(errors).toEqual([]);
   });
 }

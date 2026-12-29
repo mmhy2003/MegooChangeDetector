@@ -12,17 +12,17 @@ const EXPIRED = "This video can't be played. Its address may have expired.";
 
 beforeEach(() => asked.mockReset().mockResolvedValue(undefined));
 
-const show = (paused = false) =>
-  render(
+const page = (paused = false, checked = "10:00") => (
     <Players>
       <section aria-label="one">
-        <Player id="a" name="Latest video" type="video" watch="w" paused={paused} />
+        <Player id="a" name="Latest video" type="video" watch="w" paused={paused} checked={checked} />
       </section>
       <section aria-label="two">
-        <Player id="b" name="Tune" type="sound" watch="w" paused={paused} />
+        <Player id="b" name="Tune" type="sound" watch="w" paused={paused} checked={checked} />
       </section>
-    </Players>,
-  );
+    </Players>
+);
+const show = (paused = false) => render(page(paused));
 const media = (name: string) => screen.queryByLabelText(name, { selector: "video, audio" }) as HTMLVideoElement | null;
 
 test("nothing is loaded before the user wants to play it", async () => {
@@ -58,6 +58,16 @@ test("what can't be played says so, and how to go on", async () => {
   expect(asked.mock.lastCall).toEqual(["/api/watches/w/check", { method: "POST" }]);
   expect(one.queryByRole("alert")).toBeNull();
   expect(one.getByRole("button", { name: "Play Latest video" })).toBeVisible();
+});
+
+test("after another check, the problem is over", async () => {
+  asked.mockRejectedValueOnce(new ApiError(409, "not_playable", EXPIRED));
+  const { rerender } = show();
+  await userEvent.click(screen.getByRole("button", { name: "Play Latest video" }));
+  rerender(page(false, "10:00"));
+  expect(screen.getByRole("alert")).toBeVisible();
+  rerender(page(false, "11:00"));
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("a paused watch has to be resumed for that", async () => {

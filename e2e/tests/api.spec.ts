@@ -71,7 +71,8 @@ test("from an address to a change", async ({ page }) => {
   await page.getByRole("link", { name: /below 1000/ }).click();
   await expect(page.getByText("orders 4821, state")).toBeVisible();
   await expect(page.getByText("shipped")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open page" })).toHaveAttribute("href", api.url);
+  await expect(page.getByRole("link", { name: "Open address" })).toHaveAttribute("href", api.url);
+  await expect(page.getByText("There are no pictures of this change.")).toHaveCount(0);
 });
 
 test("an entry by its place", async ({ page }) => {

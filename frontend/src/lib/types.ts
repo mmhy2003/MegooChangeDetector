@@ -184,6 +184,7 @@ export type Change = ChangeListed & {
   wish: string;
   feedback: "not_useful" | "should_have_told" | null;
   can_correct: boolean;
+  kind: "page" | "api"; // of the watch
   url: string | null; // null: it can't be opened in the user's own browser
   texts: ChangedPart[];
   before_picture: ChangePicture | null;

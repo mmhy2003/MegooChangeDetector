@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { WatchActions } from "@/app/(app)/watches/[id]/watch-actions";
-import { Picture } from "@/components/fetching/media-now";
+import { Picture } from "@/components/fetching/picture";
 import { Player, Players } from "@/components/fetching/player";
 import { SignInLink } from "@/components/login-state";
 import { PageHeader } from "@/components/page-header";
@@ -247,7 +247,7 @@ function AreaMedia({ area, watch }: { area: Area; watch: Watch }) {
         ) : !address ? (
           <span className="text-muted-foreground">Empty now</span>
         ) : type !== "picture" ? (
-          <Player id={id} name={name} type={type === "sound" ? "sound" : "video"} watch={watch.id} paused={watch.paused} />
+          <Player id={id} name={name} type={type === "sound" ? "sound" : "video"} watch={watch.id} paused={watch.paused} checked={watch.last_checked_at} />
         ) : picture ? (
           <a href={`/api/pictures/${picture}`} target="_blank" rel="noopener" className="block w-fit max-w-full rounded-md outline-offset-2 focus-visible:outline-2">
             <Picture src={`/api/pictures/${picture}`} alt={`${name}, as it was last`} className="max-h-80" />

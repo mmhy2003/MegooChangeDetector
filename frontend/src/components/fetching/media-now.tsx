@@ -1,4 +1,8 @@
+"use client";
+
 import { useEffect, useState } from "react";
+
+import { Picture } from "@/components/fetching/picture";
 
 type Loaded = { of: string; picture?: string; problem?: string };
 
@@ -31,9 +35,4 @@ export function PictureNow({ src, name }: { src: string; name: string }) {
       {picture ? <Picture src={picture} alt={`${name}, as it is now`} /> : (problem ?? "Loading the picture…")}
     </div>
   );
-}
-
-export function Picture({ src, alt, className = "max-h-40" }: { src: string; alt: string; className?: string }) {
-  // eslint-disable-next-line @next/next/no-img-element -- it's private, and has its right size already
-  return <img src={src} alt={alt} className={`h-auto min-h-11 w-auto max-w-full min-w-11 rounded-md border bg-white object-contain ${className}`} />;
 }

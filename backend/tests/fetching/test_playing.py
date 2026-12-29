@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 from contextlib import asynccontextmanager
 from uuid import uuid4
@@ -33,6 +34,8 @@ class Fetcher:
         async def pieces():
             for piece in self.pieces:
                 await asyncio.sleep(0)
+                if isinstance(piece, Exception):
+                    raise piece
                 yield piece
 
         headers = {"Content-Type": "video/mp4", "Content-Length": str(len(DATA))}
@@ -85,6 +88,19 @@ async def test_playing(signed_in, area, fetcher):
     }
     assert expected.items() <= dict(r.headers).items()
     assert fetcher.open == 0
+
+
+async def test_each_gives_its_place_back(signed_in, area, fetcher, app):
+    for n in range(6):
+        assert (await signed_in.get(f"/api/media/{area}?player={n}")).status_code == 200
+    fetcher.pieces = [DATA, OSError()]
+    for n in range(6):
+        with contextlib.suppress(Exception):  # it breaks off
+            await signed_in.get(f"/api/media/{area}?player=broken-{n}")
+    fetcher.problem = "not_accepted"
+    for n in range(6):
+        assert (await signed_in.get(f"/api/media/{area}?player=refused-{n}")).status_code == 409
+    assert (app.state.places._taken, fetcher.open) == ({}, 0)
 
 
 async def test_an_odd_range_is_not_passed_on(signed_in, area, fetcher):

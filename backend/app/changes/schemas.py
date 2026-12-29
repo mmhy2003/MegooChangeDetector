@@ -77,6 +77,7 @@ class ChangeOut(ChangeListed):
     wish: str
     feedback: Feedback | None
     can_correct: bool
+    kind: Literal["page", "api"]  # of the watch
     url: str | None  # None: it can't be opened in the user's own browser
     texts: list[TextOut]
     before_picture: PictureOut | None
