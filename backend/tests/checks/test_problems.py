@@ -6,14 +6,16 @@ import pytest
 from app.checks.decide import TROUBLES
 from app.checks.problems import PROBLEMS, explain
 from app.cloudflare import ways
+from app.fetching import client, request
 from app.logins import visits
 from app.pages import browser, loading, preview, ready, steps
 
 
 def test_every_code_has_wording():
     used = set()
-    for module in (browser, loading, preview, ready, steps, visits, ways):
-        used |= set(re.findall(r'PageError\(\s*"(\w+)"', Path(module.__file__).read_text()))
+    for module in (browser, loading, preview, ready, steps, visits, ways, client, request):
+        used |= set(re.findall(r'(?:Page|Api)Error\(\s*"(\w+)"', Path(module.__file__).read_text()))
+    used |= {*client.CODES.values(), *(client._code(status) for status in range(300, 600)), "api_cloudflare"}
     assert used | set(TROUBLES) == set(PROBLEMS)
 
 

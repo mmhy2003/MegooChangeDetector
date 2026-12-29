@@ -84,11 +84,58 @@ PROBLEMS = {
         "Can't find “{detail}”",
         "The page has changed. Pick the area again.",
     ),
+    # Only for watches of an API
+    "api_refused": Problem(
+        "The API refuses the request ({detail})",
+        "Check the key in the request options.",
+    ),
+    "api_too_often": Problem(
+        "The API gets too many requests",
+        "It limits how often it can be asked. Check less often.",
+    ),
+    "api_not_there": Problem(
+        "There's nothing at this address",
+        "Check the address. If the API has moved, edit the watch.",
+    ),
+    "api_not_accepted": Problem(
+        "The API doesn't accept the request ({detail})",
+        "Check the method, the headers and the text to send.",
+    ),
+    "api_too_slow": Problem(
+        "The API takes too long to answer",
+        "The next check tries again. If it stays slow, ask it for less.",
+    ),
+    "answer_too_large": Problem(
+        "The answer is too large",
+        "The app reads up to 2 MB. Many APIs can be asked for less, such as for fewer entries.",
+    ),
+    "api_cloudflare": Problem(
+        "Cloudflare asks for a check",
+        "This API only answers browsers. If the site shows the same on a page, watch that page.",
+    ),
+    "own_address": Problem(
+        "This address belongs to the app itself",
+        "It can't be watched. Use another address.",
+    ),
+    "fetcher_down": Problem(
+        "The app's helper for APIs isn't answering",
+        "It's tried again in 5 minutes. If this stays, run “make up” on the server.",
+    ),
+    "key_unreadable": Problem(
+        "The saved key can't be read",
+        "ENCRYPTION_KEY has changed on the server. Edit the watch, and enter the key again.",
+    ),
+}
+# Where the detail says what to do
+ADVICE = {
+    ("no_answer", "certificate"): "Its certificate isn't valid. If it's your own server, give it one that is, "
+    "or use its http address.",
 }
 
 
 def explain(code: str, detail: str | None = None) -> Problem:
     title, advice = PROBLEMS[code]
+    advice = ADVICE.get((code, detail), advice)
     if not detail:
         title = title.replace(" ({detail})", "").replace("“{detail}”", "a part of the page")
     return Problem(title.replace("{detail}", detail or ""), advice)

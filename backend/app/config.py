@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     api_address: str = "http://api:8000"  # for the checker
     solver_address: str = "http://flaresolverr:8191"
     ai_address: str = "http://ai:8400"
+    fetcher_address: str = "http://fetcher:8500"
     compose_profiles: str = ""  # with "cloudflare" in it, FlareSolverr is on
     push_allow_http: bool = False  # only for tests
     pictures_folder: Path = Path("/data/pictures")
