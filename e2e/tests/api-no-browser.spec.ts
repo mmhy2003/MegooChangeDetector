@@ -10,7 +10,7 @@ test("without the browser, an API is chosen from, checked and alerted about", as
   await api.answers({ json: { price: 5 } });
   await page.goto("/watches/new");
   await page.getByRole("radio", { name: "API" }).check();
-  await page.getByLabel("Address").fill(api.url);
+  await page.getByLabel("Address", { exact: true }).fill(api.url);
   await page.getByRole("button", { name: "Fetch" }).click();
   await page.getByRole("treeitem", { name: "price, 5" }).click();
   await page.getByRole("button", { name: "Done" }).click();

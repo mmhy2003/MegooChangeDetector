@@ -17,7 +17,7 @@ const chosen = (page: Page, name: string) => page.getByRole("list", { name: "Wha
 async function fetchFrom(page: Page, url: string) {
   await page.goto("/watches/new");
   await page.getByRole("radio", { name: "API" }).check();
-  await page.getByLabel("Address").fill(url);
+  await page.getByLabel("Address", { exact: true }).fill(url);
   await page.getByRole("button", { name: "Fetch" }).click();
 }
 
@@ -42,7 +42,7 @@ async function addHeader(page: Page, name: string, value: string) {
   if (!(await headers.isVisible())) await page.getByText("Request options").click();
   await headers.getByRole("button", { name: "Add header" }).click();
   await headers.getByLabel("Name").last().fill(name);
-  await headers.getByLabel(`Value of ${name}`).fill(value);
+  await headers.getByRole("textbox", { name: `Value of ${name}` }).fill(value);
 }
 
 test("from an address to a change", async ({ page }) => {
@@ -67,7 +67,7 @@ test("from an address to a change", async ({ page }) => {
   expect(await changes(page, id)).toEqual([]);
   await api.answers({ json: { ...shop(order(4822, "new"), order(4821, "shipped")), total: 999.9 } });
   await check(page, id);
-  expect(await changes(page, id)).toEqual(["total: 1249.5 → 999.9, below 1000"]);
+  expect(await changes(page, id)).toEqual(["total: 1249.5 → 999.9, below 1000 and 1 more"]);
   await page.getByRole("link", { name: /below 1000/ }).click();
   await expect(page.getByText("orders 4821, state")).toBeVisible();
   await expect(page.getByText("shipped")).toBeVisible();
@@ -134,7 +134,7 @@ test("with a key and POST", async ({ page }) => {
   await api.answers({ json: { message: `Who are you? Not ${KEY}` }, status: 401 }, { json: shop() });
   await page.goto("/watches/new");
   await page.getByRole("radio", { name: "API" }).check();
-  await page.getByLabel("Address").fill(api.url);
+  await page.getByLabel("Address", { exact: true }).fill(api.url);
   await addHeader(page, "X-Key", KEY);
   await expect(page.getByText("This connection isn't encrypted.")).toBeVisible();
   await page.getByText("Request options").click(); // closes it
@@ -169,7 +169,7 @@ test("with a key and POST", async ({ page }) => {
 
   // Another site doesn't get it.
   await page.goto(`/watches/${id}/edit`);
-  await page.getByLabel("Address").fill(api.url.replace("testsite", "other.testsite"));
+  await page.getByLabel("Address", { exact: true }).fill(api.url.replace("testsite", "other.testsite"));
   await expect(page.getByText("This is another site")).toBeVisible();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "They belonged to another site." })).toBeVisible();
@@ -180,10 +180,10 @@ test("a key in the address is hidden", async ({ page }) => {
   await api.answers({ json: shop() });
   await page.goto("/watches/new");
   await page.getByRole("radio", { name: "API" }).check();
-  await page.getByLabel("Address").fill(`${api.url}?page=2&api_key=${KEY}`);
+  await page.getByLabel("Address", { exact: true }).fill(`${api.url}?page=2&api_key=${KEY}`);
   await page.getByRole("button", { name: "Move api_key to the hidden values" }).click();
-  await expect(page.getByLabel("Address")).toHaveValue(`${api.url}?page=2`);
-  await expect(page.getByRole("group", { name: "Address parameters" }).getByLabel("Value of api_key")).toHaveValue(KEY);
+  await expect(page.getByLabel("Address", { exact: true })).toHaveValue(`${api.url}?page=2`);
+  await expect(page.getByRole("group", { name: "Address parameters" }).getByRole("textbox", { name: "Value of api_key" })).toHaveValue(KEY);
   await page.getByRole("button", { name: "Fetch" }).click();
   await row(page, "total, 1249.5").click();
   await done(page);
@@ -198,7 +198,7 @@ test("the switch keeps the address, also by keyboard", async ({ page }) => {
   await page.getByRole("radio", { name: "Web page" }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("radio", { name: "API" })).toBeChecked();
-  await expect(page.getByLabel("Address")).toHaveValue("api.example.com/x");
+  await expect(page.getByLabel("Address", { exact: true })).toHaveValue("api.example.com/x");
   await expect(page.getByRole("combobox", { name: "Login" })).toHaveCount(0);
   await page.keyboard.press("ArrowLeft");
   await expect(page.getByLabel("Page", { exact: true })).toHaveValue("api.example.com/x");
@@ -215,7 +215,7 @@ test("a page that is an API, and an API that is a page", async ({ page }) => {
   await page.getByRole("button", { name: "Switch to API" }).click();
   await expect(row(page, "total, 1249.5")).toBeVisible();
   await done(page);
-  await page.getByLabel("Address").fill(site.url);
+  await page.getByLabel("Address", { exact: true }).fill(site.url);
   await page.getByRole("button", { name: "Fetch" }).click();
   await expect(page.getByText("This is a web page.")).toBeVisible();
   await page.getByRole("button", { name: "Switch to Web page" }).click();

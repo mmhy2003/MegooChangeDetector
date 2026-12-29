@@ -88,14 +88,14 @@ for (const colorScheme of ["light", "dark"] as const) {
     };
     await page.goto("/watches/new");
     await page.getByRole("radio", { name: "API" }).check();
-    await page.getByLabel("Address").fill(`${api.url}?api_key=x`);
+    await page.getByLabel("Address", { exact: true }).fill(`${api.url}?api_key=x`);
     await page.getByRole("button", { name: "Fetch" }).click();
     await expect(page.getByLabel("What the API said")).toBeVisible();
     await page.getByLabel("Method").selectOption("POST");
     await page.getByRole("button", { name: "Add header" }).click();
     await page.getByRole("group", { name: "Headers" }).getByLabel("Name").fill(LONG.replace("ä", "ae"));
     await atEverySize("the request");
-    await page.getByRole("group", { name: "Headers" }).getByLabel(/^Value/).fill("x");
+    await page.getByRole("group", { name: "Headers" }).getByRole("textbox", { name: /^Value/ }).fill("x");
     await page.getByRole("button", { name: "Fetch" }).click();
     const row = (name: string | RegExp) => page.getByRole("treeitem", { name });
     await row(new RegExp(`^${LONG}, 12.5`)).click();

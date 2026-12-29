@@ -59,7 +59,7 @@ run_e2e_changes() { e2e_tests e2e_changes changes; }
 run_e2e_alerts() { e2e_tests e2e_alerts alerts; }
 # An API is watched without the browser. So also when that has stopped.
 run_e2e_api() {
-  e2e_tests e2e_api api &&
+  group e2e_api "${E2E[@]}" up -d --build --wait fetcher && e2e_tests e2e_api api &&
     group e2e_api "${E2E[@]}" stop browser &&
     group e2e_api "${E2E[@]}" run --rm -T --no-deps -e GROUP=api-no-browser e2e &&
     logs_have_no_secrets e2e_api
@@ -73,7 +73,7 @@ run_e2e_ai() { group e2e_ai "${E2E[@]}" up -d --wait ai && e2e_tests e2e_ai ai &
 run_e2e_screens() {
   diff <(cd frontend/src/app && find . -name page.tsx | sed 's,^\./,,' | sort) <(sed -n 's/^  "\(.*page\.tsx\)": .*/\1/p' e2e/tests/every-screen.spec.ts | sort) ||
     { echo "FAILED: the screens in every-screen.spec.ts aren't those of the frontend"; return 1; }
-  e2e_tests e2e_screens screens
+  group e2e_screens "${E2E[@]}" up -d --build --wait fetcher && e2e_tests e2e_screens screens
 }
 run_e2e_logins() { e2e_tests e2e_logins logins && logs_have_no_secrets e2e_logins; }
 
