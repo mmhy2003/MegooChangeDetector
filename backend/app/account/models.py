@@ -15,6 +15,7 @@ class Account(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False, default=1)
     password_hash: Mapped[str]
     timezone: Mapped[str]
+    time_format: Mapped[str] = mapped_column(default="24h", server_default="24h")  # or 12h, with AM and PM
     push_on: Mapped[bool] = mapped_column(default=True, server_default="true")
     telegram_on: Mapped[bool] = mapped_column(default=True, server_default="true")
     app_address: Mapped[str | None]  # such as https://changes.example.com, for links in alerts

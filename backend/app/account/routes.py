@@ -70,6 +70,7 @@ class PasswordChange(BaseModel):
 
 class Preferences(BaseModel):
     timezone: str
+    time_format: Literal["24h", "12h"]
     keep_pictures_days: Literal[30, 90, 365]
     push_on: bool
     telegram_on: bool
@@ -80,6 +81,7 @@ class PreferencesChange(BaseModel):
     """Only what was sent is changed."""
 
     timezone: str = ""
+    time_format: Literal["24h", "12h"] = "24h"
     keep_pictures_days: Literal[30, 90, 365] = 90
     push_on: bool = True
     telegram_on: bool = True
