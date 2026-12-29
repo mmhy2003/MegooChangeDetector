@@ -102,6 +102,29 @@ services:
       interval: 1s
       retries: 60
 
+  # On one network with the app's own services, as in Coolify's normal mode. "own-site" plays these.
+  fetcher-tests:
+    build: {context: fetcher, target: test}
+    volumes: ["./fetcher:/app:ro"]
+    networks: [providers]
+    depends_on:
+      api-site: {condition: service_healthy}
+      own-site: {condition: service_healthy}
+
+  api-site: &site
+    build: {context: testsite, target: production}
+    networks:
+      providers: {aliases: [testsite, other.testsite]}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/control/state')"]
+      interval: 1s
+      retries: 60
+
+  own-site:
+    <<: *site
+    networks:
+      providers: {aliases: [db, api]}
+
   # With the real FlareSolverr
   solver-tests:
     extends: page-tests

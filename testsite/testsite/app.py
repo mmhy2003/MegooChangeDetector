@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from testsite import pages
 from testsite.ai import add_ai
+from testsite.apis import add_apis
 from testsite.challenge import add_challenge
 from testsite.logins import add_logins
 from testsite.push import add_push
@@ -57,6 +58,7 @@ def create_app() -> FastAPI:
     add_push(app)
     add_telegram(app)
     add_ai(app)
+    add_apis(app)
 
     # Signing in and seeing orders. Fixed paths come before "/{kind}/…".
 

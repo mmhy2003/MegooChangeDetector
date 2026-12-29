@@ -74,7 +74,7 @@ services:
       COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}  # whether FlareSolverr is on
     volumes:
       - pictures:/data/pictures
-    networks: [data, pages, solver, ai]
+    networks: [data, pages, solver, ai, fetch]
     depends_on:
       api: {condition: service_healthy}  # it brings the database up to date
       browser: {condition: service_healthy}
@@ -137,6 +137,20 @@ services:
       start_period: 30s
       start_interval: 1s
 
+  # Fetches from APIs, without the browser. By itself, so that no address leads to the database.
+  fetcher:
+    <<: *defaults
+    build: {context: fetcher, target: production}
+    init: true
+    read_only: true
+    mem_limit: 256mb
+    networks: [fetch]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8500/health')"]
+      interval: 10s
+      start_period: 30s
+      start_interval: 1s
+
   db:
     <<: *defaults
     image: postgres:18-alpine
@@ -163,6 +177,7 @@ networks:
   pages:
   solver:
   ai:
+  fetch:
 
 volumes:
   db-data:

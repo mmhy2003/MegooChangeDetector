@@ -26,6 +26,7 @@ services:
       edge: {aliases: [accounts.testsite]}
       solver: {aliases: [accounts.testsite]}
       ai:  # it's also the AI providers
+      fetch: {aliases: [other.testsite]}  # and the APIs
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/control/state')"]
       interval: 1s
