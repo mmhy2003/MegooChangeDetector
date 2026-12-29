@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import timedelta
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -31,6 +32,7 @@ from app.pictures import store
 from app.watches.models import Watch
 from app.watches.schedule import Schedule, next_check
 
+HELPERS_DOWN = ("cloudflare_helper", "fetcher_down")
 HELPER_AGAIN_AFTER = timedelta(minutes=5)
 NOT_SEEN = Shot(None, (0, 0), "not_loaded")
 
@@ -82,6 +84,9 @@ class Outcome:
     signed_out: bool = False
     doubt: "Doubt | None" = None  # it would have to look again, and may not. The next check does
     session: Session | None = None  # to keep, because the site has renewed it
+    # Only of an API, together with a result:
+    shape: dict[str, Any] | None = None  # of the answer, see fetching/answer.py
+    settled: dict[UUID, str] = field(default_factory=dict)  # by what entries of these lists are new now
 
 
 class Doubt(PageError):
@@ -117,7 +122,7 @@ class Saving:
             account = await get_account(db)
             schedule = Schedule(watch.every_minutes, watch.active_from, watch.active_to, watch.active_days)
             next_time = next_check(now, schedule, account.timezone if account else "UTC")
-            if outcome.problem and outcome.problem.code == "cloudflare_helper":
+            if outcome.problem and outcome.problem.code in HELPERS_DOWN:
                 next_time = min(next_time, now + HELPER_AGAIN_AFTER)
             if not await queue.put_back(db, job, next_time):
                 await transaction.rollback()  # another checker has it by now
@@ -131,6 +136,9 @@ class Saving:
                 watch.missing_areas = []
                 self._set_problem(watch, outcome.problem.code, outcome.problem.detail)
             elif outcome.result:
+                watch.shape = outcome.shape
+                for area in watch.areas:
+                    area.new_by = outcome.settled.get(area.id, area.new_by)
                 unused += await self._save_result(db, watch, before, outcome.result)
             if not outcome.doubt:
                 await alert_about_problem(db, watch, now, self.channels)

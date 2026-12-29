@@ -25,6 +25,7 @@ from app.cloudflare.solver import make_solver
 from app.cloudflare.state import watch_helper
 from app.cloudflare.ways import make_doors
 from app.config import get_settings
+from app.fetching.checks import ApiChecks
 from app.fetching.client import Fetcher
 from app.fetching.looks import Looks
 from app.jobs import queue
@@ -181,6 +182,7 @@ async def main() -> None:
             {
                 "check": Checks(sessions, chrome, clock, channels, doors).run,
                 "preview": Previews(sessions, chrome, clock, doors).run,
+                "fetch": ApiChecks(sessions, fetcher, clock, channels).run,
                 "look": Looks(sessions, fetcher, clock).run,
                 "ready": Ready(sessions, chrome, clock, doors).run,
                 "clean_up": CleanUp(sessions, clock).run,

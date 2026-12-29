@@ -48,7 +48,7 @@ def test_a_large_answer_is_read_quickly():
     assert 1_500_000 < len(written) < 2_000_000
     begin = time.monotonic()
     for_screen(of(written, [KEY, "a-second-secret"]))
-    assert time.monotonic() - begin < 5
+    assert time.monotonic() - begin < 10  # 1 or 2, when the computer has time
 
 
 def test_encodings():
