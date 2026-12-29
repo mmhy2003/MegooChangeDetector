@@ -58,6 +58,8 @@ Many sites and services give their data as JSON. The app can ask such an API dir
 - **Your key is stored encrypted and never shown again.** It's only sent to the site you entered it for, also when that site redirects to another one.
 - **An error is never a change.** If the API doesn't answer, refuses, or sends something else than JSON, you get a problem. Only an API that reports errors in a way of its own, such as `"status": "error"` with everything else in place, can't be told from a change.
 - **With POST, the app sends the same text at every check.** Use it only for requests that ask for something.
+- **Pictures, video and sound:** if a value is the address of one, the app suggests to show it as that. A picture is kept and compared, so you only hear about it when it's really a different one. Video and sound play through your server, and nothing of them is stored.
+- **Such addresses often expire.** Then a video plays again after the next check. Your key isn't sent for media, so pictures that need it can't be shown.
 - The app reads up to 2 MB, and only the page of the answer that the address gives. Tokens that expire can't be renewed yet.
 
 ## Watch pages behind a login

@@ -91,6 +91,8 @@ If the app can't find a part again although it's still there, write down what ki
 
 - [ ] One that needs a key: enter it under **Request options**, and choose a value. A day later it's still checked, and **Edit** shows the key only as "Saved".
 - [ ] One with a list: choose a value of one entry, and "something new is added" for the list. After a few days: did you hear about new entries, and only about those?
+- [ ] One with an avatar or another picture: **Show as** suggests **Picture**, and after a few days there was no false change.
+- [ ] One with a video: it plays on your phone, also after jumping forward. A day later, too, or it says that the address may have expired.
 - [ ] One in your home network, if you have any, such as a smart home.
 - [ ] One behind Cloudflare, if you know any. The watch says that it asks for a check, and there's no false change.
 

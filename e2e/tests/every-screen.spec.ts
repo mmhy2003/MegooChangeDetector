@@ -62,8 +62,8 @@ for (const [file, paths] of Object.entries(SCREENS)) {
           });
         }
       }
-      // The browser itself notes an address that doesn't exist.
-      expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+      // The browser itself notes an address that doesn't exist, and a picture that doesn't load (409).
+      expect(errors.filter((error) => !/\b(404|409)\b/.test(error))).toEqual([]);
     });
   }
 }
@@ -113,8 +113,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: "Done" }).click();
     await page.getByLabel("Tell me when").first().selectOption("it falls below");
     await atEverySize("the values");
+    await page.getByLabel("Number").fill("5");
     await page.getByRole("button", { name: "Start watching" }).click();
-    await expect(page.getByRole("img")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("img", { name: /as it was last$/ })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: /^Play/ }).click();
     await expect(page.locator("video")).toBeVisible();
     await atEverySize("playing");

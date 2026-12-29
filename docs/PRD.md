@@ -159,6 +159,8 @@ Schedule, tags, alert channels and AI options sit in a closed "More options" sec
 
 **Watching an API** (since December 2026). A watch is either a web page or an API that answers with JSON. An API is asked without the browser, by a container of its own, with GET or POST and with fixed headers and address parameters. The user ticks values in the answer, and an entry of a list is found by its id. An error, also one with status 200, and an answer of another shape are problems and never changes. Details are in the [design](superpowers/specs/2026-12-29-api-watches-design.md).
 
+A value that is the address of a picture, a video or a sound is shown as that. The app suggests the type, and the user can change it. Pictures are downloaded at each check, kept as a small copy, and compared as pictures. Video and sound play through the app, and aren't stored. Details are in the [design](superpowers/specs/2026-12-30-api-media-design.md).
+
 **Comparing pictures** (since milestone 11). "It's a different picture" compares the image itself, whatever its address, size or quality. "It looks different" compares what can be seen there. The app takes a new picture only as the starting point when it tells about a change, so small steps add up. A difference is believed when it's still there a few seconds later, and also when the page is loaded once more. If something covers the area, if it keeps moving, or if its picture doesn't load, that's a problem and never a change.
 
 **Deciding what happened.** Steps 1 to 3 are about the whole page, and the first match ends the check. Steps 4 to 6 are done for each area separately, so a missing area never hides a change in another one **(proposed)**.
@@ -338,7 +340,8 @@ Yellow works like a highlighter: it marks what changed. The one exception is the
 - A saved password can be replaced or deleted, but never viewed.
 - Passwords, cookies and tokens never appear in logs, error messages or API responses. Screenshots are never taken while signing in.
 - The browser, FlareSolverr and the fetcher run on networks that can't reach the database. The fetcher also refuses the app's own addresses, for installations where all containers share one network.
-- What was entered for one API is never sent to another site, also not through a redirect.
+- What was entered for one API is never sent to another site, also not through a redirect. It's never sent for pictures, video and sound.
+- For playing, the app's API reaches the fetcher over a network that only these two are on. It asks for the address of a saved value, so nobody can have it fetch something else. Pictures are unpacked in the fetcher, each in a process of its own with limits.
 - Checks can't open the app's own internal services, including through a redirect. Pages on the user's home network are allowed **(proposed)**.
 - Only Caddy is reachable from outside.
 - Backups contain encrypted data but not the key. `make backup` reminds the user to store the key separately. Without it, logins, model keys, the keys of APIs and the Telegram token must be entered again.
@@ -363,7 +366,8 @@ The product owner chose **approach 2**.
 ```
                  ┌─ everything else ─→ frontend (Next.js 16)
 Browser → Caddy ─┤
-                 └─ /api/* ─→ api (FastAPI) ───→ db (PostgreSQL: data and jobs)
+                 └─ /api/* ─→ api (FastAPI) ─┬─→ db (PostgreSQL: data and jobs)
+                                             └─→ fetcher (video and sound)
 
 checker (same code as api) ─┬─→ db
                             ├─→ api (pictures and touches of the login browser)
@@ -381,7 +385,7 @@ checker (same code as api) ─┬─→ db
 | `api` | FastAPI: accounts, data, live updates. Passes the login browser's pictures and touches on |
 | `checker` | Schedule, checks, alerts, login browser. Decides what AI is asked |
 | `ai` | Asks AI models, for the checker only |
-| `fetcher` | Asks APIs, for the checker only |
+| `fetcher` | Asks APIs, and gets the pictures, videos and sounds in their answers |
 | `browser` | Chromium for checks and the login browser |
 | `flaresolverr` | Cloudflare challenges, if it's turned on |
 | `db` | PostgreSQL, with Alembic migrations |
