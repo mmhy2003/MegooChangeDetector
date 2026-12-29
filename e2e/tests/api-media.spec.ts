@@ -197,6 +197,23 @@ test("leaving the page ends the video", async ({ page }) => {
   await expect.poll(async () => (await media.asked()).every(({ ended }) => ended), { timeout: 8_000 }).toBe(true);
 });
 
+test("so does a link to another page", async ({ page }) => {
+  const [api, media] = [new WatchedApi(), new WatchedMedia()];
+  await media.is({ type: "video/webm", size: 300_000_000, jumps: false, drip: 0.05 });
+  await api.answers({ json: { clip: `${media.url}/c.webm` } });
+  const id = await addWatch(page, api, [{ name: "clip", show_as: "video", rule: "other_file" }]);
+  await page.goto(`/watches/${id}`);
+  for (let time = 0; time < 5; time++) { // there are four places
+    await page.getByRole("button", { name: "Play clip" }).click();
+    await expect(page.locator("video")).toBeVisible();
+    await expect.poll(async () => (await media.asked()).some(({ ended }) => !ended)).toBe(true);
+    await page.getByRole("link", { name: "Watches", exact: true }).first().click();
+    await expect(page).toHaveURL("/watches");
+    await expect.poll(async () => (await media.asked()).every(({ ended }) => ended), { timeout: 8_000 }).toBe(true);
+    await page.goBack();
+  }
+});
+
 test("a page that says it's a video isn't passed on", async ({ page }) => {
   const [api, media] = [new WatchedApi(), new WatchedMedia()];
   await media.is({ type: "text/html" }, Buffer.from("<script>alert(1)</script>"));

@@ -103,6 +103,24 @@ async def test_each_gives_its_place_back(signed_in, area, fetcher, app):
     assert (app.state.places._taken, fetcher.open) == ({}, 0)
 
 
+async def test_the_database_is_not_kept_while_playing(signed_in, area, fetcher, app):
+    """Somebody may watch for hours, and there are only a few connections."""
+    pool, used = app.state.sessions.kw["bind"].pool, []
+
+    async def pieces():
+        used.append(pool.checkedout())
+        yield DATA
+
+    @asynccontextmanager
+    async def play(url, part):
+        used.append(pool.checkedout())
+        yield Playing(200, {"Content-Type": "video/mp4"}, pieces())
+
+    fetcher.play = play
+    assert (await signed_in.get(f"/api/media/{area}")).content == DATA
+    assert used == [1, 0]  # while asking, and while playing
+
+
 async def test_an_odd_range_is_not_passed_on(signed_in, area, fetcher):
     for odd in ("bytes=0-1,5-9", "bytes=a-", "bytes=-5\r\nX: y".replace("\r\n", " "), "x" * 500):
         await signed_in.get(f"/api/media/{area}", headers={"Range": odd})

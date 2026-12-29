@@ -1,7 +1,7 @@
 "use client";
 
 import { Play, RefreshCw } from "lucide-react";
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 
 import { FormError } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -9,12 +9,18 @@ import { useAction } from "@/components/use-action";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-const Playing = createContext<{ playing?: string; setPlaying: (id: string) => void }>({ setPlaying: () => {} });
+/** `begin` says what the app knows the player by, however many parts of a file it asks for. */
+const Playing = createContext<{ playing?: string; begin: (id: string) => string }>({ begin: () => "" });
 
-/** Of the players inside, one plays at a time. */
+/** Of the players inside, one plays at a time. For the app, all of them are one. */
 export function Players({ children }: { children: ReactNode }) {
   const [playing, setPlaying] = useState<string>();
-  return <Playing value={useMemo(() => ({ playing, setPlaying }), [playing])}>{children}</Playing>;
+  const player = useRef<string>(undefined);
+  const begin = useCallback((id: string) => {
+    setPlaying(id);
+    return (player.current ??= crypto.getRandomValues(new Uint32Array(3)).join("-"));
+  }, []);
+  return <Playing value={useMemo(() => ({ playing, begin }), [playing, begin])}>{children}</Playing>;
 }
 
 const NO_SUCH_KIND = 4; // MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
@@ -25,7 +31,7 @@ type Props = { id: string; name: string; type: "video" | "sound"; watch: string;
 
 /** A video or a sound of an API, played through the app. Nothing is loaded before the user wants it. */
 export function Player({ id, name, type, watch, paused, checked }: Props) {
-  const { playing, setPlaying } = useContext(Playing);
+  const { playing, begin } = useContext(Playing);
   const [source, setSource] = useState<string>(); // once it's known that it works
   const [last, setProblem] = useState<Problem>();
   const problem = last?.checked === checked ? last : undefined;
@@ -37,13 +43,20 @@ export function Player({ id, name, type, watch, paused, checked }: Props) {
   const expired = `This ${type} can't be played. Its address may have expired.`;
 
   useEffect(() => {
-    if (isPlaying) media.current?.focus();
-  }, [isPlaying]);
+    const element = media.current;
+    if (!isPlaying || !element) return;
+    element.src = source;
+    element.focus();
+    return () => {
+      // A browser goes on loading what has only left the page, and that keeps its place.
+      element.pause();
+      element.removeAttribute("src");
+      element.load();
+    };
+  }, [isPlaying, source]);
 
   async function start() {
-    // The app knows a player by this, however many parts of the file it asks for.
-    const player = `player=${crypto.getRandomValues(new Uint32Array(3)).join("-")}`;
-    setPlaying(id);
+    const player = `player=${begin(id)}`;
     setSource(undefined);
     setHasSize(false);
     setProblem(undefined);
@@ -65,7 +78,7 @@ export function Player({ id, name, type, watch, paused, checked }: Props) {
     setProblem({ message: isUnknown ? `Your browser can't play this kind of ${type}.` : expired, needsCheck: !isUnknown, checked });
   }
 
-  const common = { ref: media, tabIndex: 0, src: source, controls: true, autoPlay: true, "aria-label": name, onError };
+  const common = { ref: media, tabIndex: 0, controls: true, autoPlay: true, "aria-label": name, onError };
   const looks = "outline-offset-2 focus-visible:outline-2";
   return (
     <div className="grid max-w-xl grid-cols-[minmax(0,1fr)] gap-2">

@@ -377,6 +377,11 @@ async def _pass_on(request: web.Request, source: aiohttp.ClientResponse, ending:
     if source.status not in (200, 206):
         raise Failed("not_accepted", str(source.status))
     headers = {name: source.headers[name] for name in PASSED_ON if name in source.headers}
+    if source.headers.get("Content-Encoding", "identity").strip().lower() != "identity":
+        # We ask for none, but some do it anyway. It's unpacked here, so what the site says about its length is wrong.
+        if source.status == 206:
+            raise Failed("not_media")
+        headers = {}
     response = web.StreamResponse(status=source.status, headers=headers | {"Content-Type": _type_of(source, ending)})
     try:
         await response.prepare(request)

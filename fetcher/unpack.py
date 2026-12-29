@@ -25,6 +25,9 @@ def unpack(data: bytes) -> tuple[bytes, int, int]:
     image = Image.open(io.BytesIO(data), formats=FORMATS)
     if image.width * image.height > MOST_PIXELS:
         raise SystemExit(TOO_LARGE)
+    if image.mode.startswith("I"):  # grey, in 16 bits. Pillow would make all of it white
+        image = image.point(lambda value: value * (1 / 256) + 0).convert("L")
+        image.info.pop("transparency", None)  # that was one of the old values
     is_clear = image.mode in ("LA", "PA", "RGBA", "RGBa", "La") or "transparency" in image.info
     if is_clear and image.mode != "RGBA":
         image = image.convert("RGBA")

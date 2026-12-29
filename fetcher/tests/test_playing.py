@@ -1,4 +1,5 @@
 import asyncio
+import gzip
 import json
 from contextlib import asynccontextmanager
 
@@ -51,6 +52,17 @@ async def test_a_part_after_a_redirect_to_another_site(play, media, make_media):
     await media.has(status=302, headers=json.dumps({"location": there.url}))
     async with play(media.url, range="bytes=5-") as response:
         assert (response.status, await response.read()) == (206, DATA[5:])
+
+
+async def test_a_site_that_compresses_anyway(play, media):
+    """What comes out is longer than what the site says."""
+    squeezed = {"type": "video/mp4", "jumps": False, "headers": json.dumps({"content-encoding": "gzip"})}
+    await media.has(gzip.compress(DATA), **squeezed)
+    async with play(media.url, range="bytes=0-") as response:
+        assert (response.status, await response.read()) == (200, DATA)
+        assert "Content-Length" not in response.headers
+    await media.has(gzip.compress(DATA), **squeezed | {"jumps": True})  # nobody can unpack a part
+    assert await error_of(play(media.url, range="bytes=5-")) == {"error": "not_media", "detail": ""}
 
 
 async def test_a_site_that_gives_no_parts(play, media):

@@ -10,7 +10,14 @@ vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/
 const asked = vi.mocked(api);
 const EXPIRED = "This video can't be played. Its address may have expired.";
 
-beforeEach(() => asked.mockReset().mockResolvedValue(undefined));
+const load = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+
+beforeEach(() => {
+  asked.mockReset().mockResolvedValue(undefined);
+  load.mockClear();
+  pause.mockClear();
+});
 
 const page = (paused = false, checked = "10:00") => (
     <Players>
@@ -46,6 +53,24 @@ test("one at a time", async () => {
   expect(media("Tune")?.tagName).toBe("AUDIO");
   expect(media("Latest video")).toBeNull();
   expect(screen.getByRole("button", { name: "Play Latest video" })).toBeVisible();
+});
+
+test("a browser goes on loading what has only left the page, so it's told to stop", async () => {
+  const { unmount } = show();
+  await userEvent.click(screen.getByRole("button", { name: "Play Latest video" }));
+  const video = media("Latest video")!;
+  expect(load).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Play Tune" }));
+  expect([video.hasAttribute("src"), pause.mock.contexts, load.mock.contexts]).toEqual([false, [video], [video]]);
+  const sound = media("Tune")!;
+  unmount();
+  expect([sound.hasAttribute("src"), load.mock.contexts]).toEqual([false, [video, sound]]);
+});
+
+test("the app knows them all as one player, so the next one ends the last", async () => {
+  show();
+  for (const name of ["Play Latest video", "Play Tune", "Play Latest video"]) await userEvent.click(screen.getByRole("button", { name }));
+  expect(new Set(asked.mock.calls.map(([url]) => url.split("?")[1])).size).toBe(1);
 });
 
 test("what can't be played says so, and how to go on", async () => {

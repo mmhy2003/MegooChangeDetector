@@ -87,6 +87,17 @@ async def test_other_colours(picture, media):
         assert (await picture(media.url)).mode == "RGB"
 
 
+async def test_grey_in_16_bits(picture, media):
+    row = struct.pack("<H", 60 * 256) * 30 + struct.pack("<H", 180 * 256) * 30
+    image = Image.frombytes("I;16", (60, 40), row * 40)
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    await media.has(out.getvalue())
+    copy = await picture(media.url)
+    assert nearly(copy.getpixel((10, 20)), (60, 60, 60))
+    assert nearly(copy.getpixel((50, 20)), (180, 180, 180))
+
+
 async def test_the_largest_ones(server, picture, media):
     for format in ("PNG", "JPEG", "WEBP"):
         await media.has(file((8000, 5000), format))
