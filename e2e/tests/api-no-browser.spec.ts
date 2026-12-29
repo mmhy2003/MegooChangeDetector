@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { check, readWatch, signUp, WatchedApi } from "./testsite.ts";
+import { bmp, check, readWatch, signUp, WatchedApi, WatchedMedia } from "./testsite.ts";
 
 test.setTimeout(90_000);
 
@@ -22,4 +22,18 @@ test("without the browser, an API is chosen from, checked and alerted about", as
   await check(page, id);
   await page.goto("/");
   await expect(page.getByRole("link", { name: /price: 5 → 6/ })).toBeVisible();
+});
+
+test("without the browser, pictures are compared", async ({ page }) => {
+  await signUp(page);
+  const [api, media] = [new WatchedApi(), new WatchedMedia()];
+  await media.is({ type: "image/bmp" }, bmp(220, 30, 30));
+  await api.answers({ json: { avatar: `${media.url}/a.bmp` } });
+  const areas = [{ name: "avatar", selector: null, path: [{ name: "avatar" }], show_as: "picture", rule: "replaced" }];
+  const { id } = await (await page.request.post("/api/watches", { data: { kind: "api", url: api.url, areas } })).json();
+  await expect.poll(async () => (await readWatch(page, id)).areas[0].picture_id, { timeout: 30_000 }).not.toBeNull();
+  await media.is({ type: "image/bmp" }, bmp(30, 30, 220));
+  await check(page, id);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: /avatar is different/ })).toBeVisible();
 });

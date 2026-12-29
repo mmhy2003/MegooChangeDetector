@@ -14,7 +14,7 @@ const watch = (more: object) =>
     id: "1",
     name: "Order 4821",
     created_at: "2026-05-29T12:00:00Z",
-    areas: [{ now: "Shipped" }],
+    areas: [{ name: "State", now: "Shipped", show_as: "text", address: null, picture_id: null }],
     login: null,
     paused: false,
     checking: false,
@@ -47,4 +47,27 @@ test("also while selecting, without becoming part of the checkbox's name", () =>
 test("with AM and PM", () => {
   render(<WatchItem watch={watch({})} clock={{ ...CLOCK, time_format: "12h" }} now={NOW} />);
   expect(screen.getByText("Checked at 10:42 AM")).toBeVisible();
+});
+
+const AVATAR = { name: "Avatar", now: "Looks the same", show_as: "picture", address: "https://a.example/a.jpg", picture_id: "p" };
+
+test("a picture of an API is shown in place of the text", () => {
+  render(<WatchItem watch={watch({ areas: [AVATAR] })} clock={CLOCK} now={NOW} />);
+  expect(screen.getByRole("img", { name: "Avatar" })).toHaveAttribute("src", "/api/pictures/p");
+  expect(screen.queryByText("Looks the same")).toBeNull();
+});
+
+test("one that has changed, too", () => {
+  const change = { id: "c", found_at: "2026-06-10T08:42:00Z", read: false, before: null, after: "Avatar is different", picture_id: "new" };
+  render(<WatchItem watch={watch({ last_change: change })} clock={CLOCK} now={NOW} />);
+  expect(screen.getByRole("img", { name: "Avatar is different" })).toHaveAttribute("src", "/api/pictures/new");
+});
+
+test("without a picture at the moment", () => {
+  for (const [area, text] of [[{ ...AVATAR, address: null }, "Empty now"], [{ ...AVATAR, address: null, picture_id: null, now: null }, "…"]] as const) {
+    const { unmount } = render(<WatchItem watch={watch({ areas: [area] })} clock={CLOCK} now={NOW} />);
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByText(text)).toBeVisible();
+    unmount();
+  }
 });

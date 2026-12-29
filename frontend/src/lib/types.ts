@@ -97,7 +97,7 @@ export type Watch = {
   problem: Problem | null;
   missing_areas: string[];
   shortened: boolean; // only the start of a text is compared
-  last_change: { id: string; found_at: string; read: boolean; before: string | null; after: string } | null;
+  last_change: { id: string; found_at: string; read: boolean; before: string | null; after: string; picture_id: string | null } | null; // the picture is only there for an API
 };
 
 /** x, y, width, height */

@@ -42,6 +42,7 @@ async def _out(request: Request, db: AsyncSession, watches: Sequence[Watch]) -> 
                 read=last.change.read_at is not None,
                 before=None if last.said and not last.before else last.before,
                 after=last.after or last.said or "",
+                picture_id=last.picture_id if watch.kind == "api" else None,
             ),
             "login": login,
             "by_flaresolverr": watch.kind == "page" and urlsplit(watch.url).netloc in solved,

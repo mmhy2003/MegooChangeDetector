@@ -92,3 +92,4 @@ class LastChange(BaseModel):
     # The start of the first area that changed
     before: str | None  # None: there's nothing to compare it with
     after: str
+    picture_id: UUID | None = None  # of an API: what it looks like now

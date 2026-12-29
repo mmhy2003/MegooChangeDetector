@@ -4,6 +4,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { WatchActions } from "@/app/(app)/watches/[id]/watch-actions";
+import { Picture } from "@/components/fetching/media-now";
+import { Player, Players } from "@/components/fetching/player";
 import { SignInLink } from "@/components/login-state";
 import { PageHeader } from "@/components/page-header";
 import { ProblemPanel } from "@/components/problem-panel";
@@ -93,11 +95,13 @@ export default async function WatchPage({ params }: PageProps<"/watches/[id]">) 
           </div>
         )}
 
-        <dl className="grid gap-2">
-          {watch.areas.map((area) => (
-            <AreaText key={area.id} area={area} isValue={watch.kind === "api"} />
-          ))}
-        </dl>
+        <Players>
+          <dl className="grid grid-cols-[minmax(0,1fr)] gap-2">
+            {watch.areas.map((area) =>
+              area.show_as === "text" ? <AreaText key={area.id} area={area} isValue={watch.kind === "api"} /> : <AreaMedia key={area.id} area={area} watch={watch} />,
+            )}
+          </dl>
+        </Players>
 
         {watch.steps.length > 0 && (
           <section className="grid gap-2">
@@ -225,6 +229,46 @@ function AreaText({ area, isValue }: { area: Area; isValue: boolean }) {
         )}
       </dd>
       <dd className="mt-1 text-sm wrap-anywhere text-muted-foreground">Tells you when {sentence(area, isValue ? "value" : area.selector === null && !area.box ? "page" : null)}</dd>
+    </div>
+  );
+}
+
+/** A picture, a video or a sound of an API. */
+function AreaMedia({ area, watch }: { area: Area; watch: Watch }) {
+  const { id, name, show_as: type, address, picture_id: picture } = area;
+  return (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 rounded-lg border bg-card p-3">
+      <dt className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
+        {name}
+      </dt>
+      <dd>
+        {area.text === null ? (
+          "Reading it for the first time…"
+        ) : !address ? (
+          <span className="text-muted-foreground">Empty now</span>
+        ) : type !== "picture" ? (
+          <Player id={id} name={name} type={type === "sound" ? "sound" : "video"} watch={watch.id} paused={watch.paused} />
+        ) : picture ? (
+          <a href={`/api/pictures/${picture}`} target="_blank" rel="noopener" className="block w-fit max-w-full rounded-md outline-offset-2 focus-visible:outline-2">
+            <Picture src={`/api/pictures/${picture}`} alt={`${name}, as it was last`} className="max-h-80" />
+          </a>
+        ) : (
+          "No picture yet."
+        )}
+      </dd>
+      <dd className="text-sm wrap-anywhere text-muted-foreground">Tells you when {sentence(area, "value")}</dd>
+      {address && (
+        <dd className="text-sm">
+          <details>
+            <summary className="flex min-h-11 w-fit cursor-pointer items-center rounded-sm underline underline-offset-4 outline-offset-2 focus-visible:outline-2">Show the address</summary>
+            <p className="pb-1 wrap-anywhere">
+              <a href={address} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 outline-offset-2 focus-visible:outline-2" dir="ltr">
+                {address}
+              </a>
+            </p>
+          </details>
+        </dd>
+      )}
     </div>
   );
 }

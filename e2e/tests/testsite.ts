@@ -43,6 +43,52 @@ export class WatchedApi {
   }
 }
 
+type MediaHow = { type?: string; status?: number; jumps?: boolean; size?: number; drip?: number; stops_after?: number; headers?: string };
+
+/** A picture, a video or a sound of the test site. Without `data` it's a video of 2 seconds. */
+export class WatchedMedia {
+  readonly name = randomUUID();
+  readonly url = `${SITE}/media/${this.name}`;
+
+  async is(how: MediaHow, data?: Buffer) {
+    const query = new URLSearchParams(Object.entries(how).map(([name, value]) => [name, String(value)]));
+    const response = await fetch(`${SITE}/control/media/${this.name}?${query}`, { method: "PUT", ...(data && { body: new Uint8Array(data) }) });
+    expect(response.status).toBe(204);
+  }
+
+  async asked(): Promise<{ headers: Record<string, string>; query: string; sent: number; ended: boolean }[]> {
+    return (await fetch(`${SITE}/control/media/${this.name}`)).json();
+  }
+}
+
+/** A picture that anybody can tell from another colour. */
+export function bmp(red: number, green: number, blue: number, size = 60): Buffer {
+  const row = Math.ceil((size * 3) / 4) * 4;
+  const file = Buffer.alloc(54 + row * size);
+  file.write("BM");
+  file.writeUInt32LE(file.length, 2);
+  file.writeUInt32LE(54, 10);
+  file.writeUInt32LE(40, 14);
+  file.writeInt32LE(size, 18);
+  file.writeInt32LE(size, 22);
+  file.writeUInt16LE(1, 26);
+  file.writeUInt16LE(24, 28);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) file.set(x < size / 2 ? [blue, green, red] : [255, 255, 255], 54 + y * row + x * 3);
+  return file;
+}
+
+/** A second of a quiet tone. */
+export function wav(): Buffer {
+  const samples = 8000;
+  const file = Buffer.alloc(44 + samples, 128);
+  file.write("RIFF"); file.writeUInt32LE(36 + samples, 4); file.write("WAVEfmt ", 8);
+  file.writeUInt32LE(16, 16); file.writeUInt16LE(1, 20); file.writeUInt16LE(1, 22);
+  file.writeUInt32LE(8000, 24); file.writeUInt32LE(8000, 28); file.writeUInt16LE(1, 32); file.writeUInt16LE(8, 34);
+  file.write("data", 36); file.writeUInt32LE(samples, 40);
+  for (let i = 0; i < samples; i++) file[44 + i] = 128 + Math.round(10 * Math.sin(i / 3));
+  return file;
+}
+
 export const order = (date: string, status = "Confirmed") => `<title>Order 4821</title>
   <body style="margin:0;font:20px sans-serif"><h1>Order 4821</h1>
   <div id="order"><p>Delivery date: <b>${date}</b></p><p><span>Status</span> <b>${status}</b></p></div>`;

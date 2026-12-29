@@ -40,7 +40,10 @@ export function WatchItem({ watch, clock, now, selection }: Props) {
   const nameId = useId();
   // The area that changed says more than the first one.
   const change = recentChange(watch, now);
-  const text = change ? change.after : watch.areas[0].now;
+  const [first] = watch.areas;
+  const isMedia = first.show_as !== "text" && first.now !== null;
+  const text = change ? change.after : isMedia && !first.address ? "" : first.now;
+  const picture = change ? change.picture_id : first.show_as === "picture" && first.address ? first.picture_id : null;
   const isNew = change?.read === false;
   const content = (
     <>
@@ -48,7 +51,10 @@ export function WatchItem({ watch, clock, now, selection }: Props) {
         {watch.name}
       </span>
       <span className="truncate text-base font-semibold" dir="auto">
-        {text === null ? "…" : text === "" ? <span className="text-muted-foreground">Empty now</span> : isNew ? <Mark>{text}</Mark> : text}
+        {picture ? (
+          // eslint-disable-next-line @next/next/no-img-element -- it's private, and small already
+          <img src={`/api/pictures/${picture}`} alt={change ? change.after : first.name} className={cn("my-0.5 h-11 w-auto max-w-full rounded-md border bg-white object-contain", isNew && "outline-2 outline-highlight")} />
+        ) : text === null ? "…" : text === "" ? <span className="text-muted-foreground">Empty now</span> : isNew ? <Mark>{text}</Mark> : text}
       </span>
       <span className={cn("line-clamp-2 text-sm wrap-anywhere", watch.problem || waits(watch) ? "font-medium text-attention" : "text-muted-foreground")}>
         {happening(watch, clock, now)}
