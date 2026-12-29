@@ -17,7 +17,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from app.account.models import SignIn, Tries
+from app.account.models import Account, SignIn, Tries
 from app.account.service import change_password, get_account, setup_code
 from app.changes.models import Change
 from app.config import get_settings
@@ -81,6 +81,7 @@ def _fingerprint() -> str:
 
 
 async def _about(db: AsyncSession) -> int:
+    """Only counts, because the database can be older than this version, such as in the middle of an update."""
     print(
         json.dumps(
             {
@@ -88,7 +89,7 @@ async def _about(db: AsyncSession) -> int:
                 "made_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "revision": await db.scalar(text("SELECT version_num FROM alembic_version")),
                 "key": _fingerprint(),
-                "account": await get_account(db) is not None,
+                "account": await db.scalar(select(func.count()).select_from(Account)) > 0,
                 "watches": await db.scalar(select(func.count()).select_from(Watch)),
                 "changes": await db.scalar(select(func.count()).select_from(Change)),
             }
