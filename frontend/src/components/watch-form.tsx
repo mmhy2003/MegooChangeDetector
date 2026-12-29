@@ -47,14 +47,18 @@ type Props = {
   pickAgain?: Area; // can't be found any more
   askAi?: boolean; // to find it
   getReady?: boolean; // a step doesn't work any more
+  firstUrl?: string;
+  onUrl?: (url: string) => void;
+  loads?: boolean; // the page, at once
+  onSwitch?: () => void; // to an API
 };
 
 /** Creates a watch, or edits the one it's given. */
-export function WatchForm({ logins, models, watch, pickAgain, askAi = false, getReady = false }: Props) {
+export function WatchForm({ logins, models, watch, pickAgain, askAi = false, getReady = false, firstUrl = "", onUrl, loads = false, onSwitch }: Props) {
   const router = useRouter();
   const urlId = useId();
   const formId = useId();
-  const [url, setUrl] = useState(watch?.url ?? "");
+  const [url, setUrl] = useState(watch?.url ?? firstUrl);
   const [name, setName] = useState(watch?.name ?? "");
   const [login, setLogin] = useState(watch?.login?.id ?? null);
   const [areas, setAreas] = useState<EditedArea[]>(() => (watch?.areas ?? []).map((area) => ({ ...area, key: area.id, kind: area.box ? "box" : area.selector === null ? "page" : null })));
@@ -91,9 +95,9 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
       return [...kept, ...fresh.map((area) => ({ ...EVERY_CHANGE, ...area, box: null, kind: null, key: newKey(), suggested: true }))];
     });
   }, [replace]);
-  const page = usePreview(onSuggestion, ({ needs_login }) => {
-    // First the user has to see that a login may be missing.
-    if (opensNext.current && !needs_login) setChoosing(true);
+  const page = usePreview(onSuggestion, ({ needs_login, is_data }) => {
+    // First the user has to see that a login may be missing, or that it isn't a page.
+    if (opensNext.current && !needs_login && !(is_data && onSwitch)) setChoosing(true);
     opensNext.current = false;
   });
 
@@ -146,6 +150,13 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
     opensNext.current = !askAi;
     void load(watch.url, watch.login?.id, watch.steps, askAi && find ? { wish: watch.wish, ai_model_id: watch.ai_model_id, find } : undefined);
   }, [pickAgain, askAi, getReady, watch, load]);
+
+  const hasStarted = useRef(false);
+  useEffect(() => {
+    if (!loads || !url || hasStarted.current) return;
+    hasStarted.current = true;
+    loadPage(null, true);
+  });
 
   function add({ selector, box, text, name, kind, rule, wanted, point }: Chosen, exact = selector !== null) {
     setUnsaved(true);
@@ -208,7 +219,10 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
             <Input
               id={urlId}
               value={url}
-              onChange={(event) => setUrl(event.target.value)}
+              onChange={(event) => {
+                setUrl(event.target.value);
+                onUrl?.(event.target.value);
+              }}
               placeholder="example.com/orders"
               inputMode="url"
               autoCapitalize="none"
@@ -225,6 +239,14 @@ export function WatchForm({ logins, models, watch, pickAgain, askAi = false, get
             {page.loading && "Opening the page…"}
           </p>
           <FormError>{page.error}</FormError>
+          {page.preview?.is_data && !page.loading && onSwitch && (
+            <div role="status" className="mt-1 grid gap-2 rounded-lg border bg-card p-3 text-sm sm:justify-items-start">
+              <p>This address gives data, not a page. As an API, you can watch single values in it.</p>
+              <Button type="button" variant="outline" onClick={onSwitch}>
+                Switch to API
+              </Button>
+            </div>
+          )}
         </form>
         <LoginChoice
           logins={logins}

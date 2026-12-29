@@ -21,6 +21,28 @@ export class WatchedPage {
   }
 }
 
+type ApiStep = { json?: unknown; text?: string; status?: number; headers?: Record<string, string>; delay?: number };
+
+/** One API of the test site. Each test makes its own. */
+export class WatchedApi {
+  readonly name = randomUUID();
+  readonly url = `${SITE}/api-of/${this.name}`;
+
+  /** One answer after another, and the last one again and again. */
+  async answers(...steps: ApiStep[]) {
+    const response = await fetch(`${SITE}/control/api`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: this.name, steps }),
+    });
+    expect(response.status).toBe(204);
+  }
+
+  async asked(): Promise<{ method: string; headers: Record<string, string>; query: [string, string][]; body: string }[]> {
+    return (await fetch(`${SITE}/control/api/${this.name}`)).json();
+  }
+}
+
 export const order = (date: string, status = "Confirmed") => `<title>Order 4821</title>
   <body style="margin:0;font:20px sans-serif"><h1>Order 4821</h1>
   <div id="order"><p>Delivery date: <b>${date}</b></p><p><span>Status</span> <b>${status}</b></p></div>`;

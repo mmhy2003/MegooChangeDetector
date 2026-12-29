@@ -109,7 +109,7 @@ export function RuleSelect({ choices, kind, value, onChange, form }: Props & { f
 }
 
 /** The word or the number that a rule is about. */
-function Wanted({ value, onChange, problem, ...props }: { value: Rule; onChange: Props["onChange"]; problem?: string } & Omit<React.ComponentProps<"input">, "value" | "onChange">) {
+export function Wanted({ value, onChange, problem, ...props }: { value: Rule; onChange: Props["onChange"]; problem?: string } & Omit<React.ComponentProps<"input">, "value" | "onChange">) {
   const id = useId();
   const isNumber = needs(value.rule) === "number";
   return (

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/page-header";
-import { WatchForm } from "@/components/watch-form";
+import { NewWatch } from "@/components/fetching/new-watch";
 import { requireSignedIn, serverApi } from "@/lib/server-api";
 import type { AiModel, Login } from "@/lib/types";
 
@@ -13,7 +13,7 @@ export default async function NewWatchPage() {
   return (
     <>
       <PageHeader title="New watch" back="/watches" />
-      <WatchForm logins={logins ?? []} models={models ?? []} />
+      <NewWatch logins={logins ?? []} models={models ?? []} />
     </>
   );
 }

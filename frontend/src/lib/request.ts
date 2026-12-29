@@ -1,4 +1,23 @@
+import type { Method, Watch } from "@/lib/types";
+
 /** What is sent to an API. */
+
+/** A header, or a parameter of the address. `isSaved`: the app has its value, and doesn't show it. */
+export type EditedPair = { key: string; name: string; value: string; isSaved: boolean };
+export type EditedRequest = { method: Method; body: string; headers: EditedPair[]; params: EditedPair[] };
+
+export const newPair = (name = "", value = "", isSaved = false): EditedPair => ({ key: crypto.getRandomValues(new Uint32Array(2)).join("-"), name, value, isSaved });
+
+export function requestFrom(saved: Watch["request"]): EditedRequest {
+  const pairs = (names: string[] = []) => names.map((name) => newPair(name, "", true));
+  return { method: saved?.method ?? "GET", body: saved?.body ?? "", headers: pairs(saved?.headers), params: pairs(saved?.params) };
+}
+
+/** As the API takes it. null is the value that it has already. */
+export function toSend({ method, body, headers, params }: EditedRequest) {
+  const pairs = (pairs: EditedPair[]) => pairs.filter(({ name, value }) => name.trim() || value.trim()).map(({ name, value, isSaved }) => ({ name, value: isSaved ? null : value }));
+  return { method, body, headers: pairs(headers), params: pairs(params) };
+}
 
 const SECRET = /^(access|api|app|auth|bearer|client|private|refresh|secret|session)?(key|token|secret|password|signature)$/;
 
@@ -29,7 +48,13 @@ export function secretParams(url: string): { url: string; found: { name: string;
   return { url: start + (rest && `?${rest}`) + end, found: pairs.filter(isFound).map(({ name, value }) => ({ name, value })) };
 }
 
-const parse = (url: string) => URL.parse(/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(url.trim()) ? url.trim() : `https://${url.trim()}`);
+function parse(url: string): URL | undefined {
+  try {
+    return new URL(/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(url.trim()) ? url.trim() : `https://${url.trim()}`);
+  } catch {
+    return undefined;
+  }
+}
 
 /** Whether what was entered for one address may be sent to the other, as in backend/app/fetching/request.py. */
 export function sameSite(old: string, now: string): boolean {

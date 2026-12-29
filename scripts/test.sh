@@ -57,6 +57,13 @@ run_e2e_pictures() { e2e_tests e2e_pictures pictures; }
 run_e2e_watches() { e2e_tests e2e_watches watches; }
 run_e2e_changes() { e2e_tests e2e_changes changes; }
 run_e2e_alerts() { e2e_tests e2e_alerts alerts; }
+# An API is watched without the browser. So also when that has stopped.
+run_e2e_api() {
+  e2e_tests e2e_api api &&
+    group e2e_api "${E2E[@]}" stop browser &&
+    group e2e_api "${E2E[@]}" run --rm -T --no-deps -e GROUP=api-no-browser e2e &&
+    logs_have_no_secrets e2e_api
+}
 run_e2e_cloudflare() {
   export COMPOSE_PROFILES=cloudflare  # as in .env
   group e2e_cloudflare "${E2E[@]}" up -d --wait flaresolverr && e2e_tests e2e_cloudflare cloudflare
@@ -72,7 +79,7 @@ run_e2e_logins() { e2e_tests e2e_logins logins && logs_have_no_secrets e2e_login
 
 # "correct horse" is also the password of the test site, and "demo-…" are its users and cookies.
 logs_have_no_secrets() {
-  group "$1" "${E2E[@]}" logs api checker browser frontend caddy db ai |
+  group "$1" "${E2E[@]}" logs api checker browser frontend caddy db ai fetcher |
     grep -F -e only-for-tests -e sk-SECRET -e "correct horse" -e "correct%20horse" -e demo- > /dev/null || return 0
   echo "FAILED: a password, session or key is in the logs"; return 1
 }
@@ -121,7 +128,7 @@ take_down() {
   esac
 }
 
-groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages checks frontend testsite ai fetcher setup backup e2e e2e_watching e2e_ready e2e_pictures e2e_watches e2e_changes e2e_alerts e2e_ai e2e_screens e2e_logins e2e_cloudflare)
+groups=("$@"); [ $# -gt 0 ] || groups=(backend solver pages checks frontend testsite ai fetcher setup backup e2e e2e_watching e2e_ready e2e_pictures e2e_watches e2e_changes e2e_alerts e2e_ai e2e_api e2e_screens e2e_logins e2e_cloudflare)
 logs=$(mktemp -d)
 # Each e2e group needs six networks, and Docker has room for about 30 in all. So two at a time.
 mkfifo "$logs/.slots"; exec 9<> "$logs/.slots"; printf 'xx' >&9
