@@ -42,6 +42,7 @@ const WORDS: Record<RuleCode, string> = {
   appears: "something appears in it",
   replaced: "it's a different picture",
   looks: "it looks different",
+  becomes: "it becomes",
 };
 
 export const LEVELS: Record<Level, string> = { little: "A little", clearly: "Clearly", very: "Very" };
@@ -72,8 +73,10 @@ export function wordsFor(code: RuleCode, kind: Kind | null): string {
   return kind === "number" ? "the number changes" : "anything in it changes";
 }
 
-/** After "Tells you when". */
-export function sentence({ rule, wanted }: Rule, kind: Kind | null = null): string {
+/** After "Tells you when". "value": of an API. */
+export function sentence({ rule, wanted }: Rule, kind: Kind | "value" | null = null): string {
+  if (rule === "becomes") return `it becomes ${wanted}`;
+  if (kind === "value") return rule === "changes" ? "it changes" : sentence({ rule, wanted, point: null });
   if (rule === "word") return `“${wanted}” appears in it`;
   if (rule === "looks") return `it looks ${wanted === "little" ? "a little" : (wanted ?? USUAL_LEVEL)} different`;
   const words = wordsFor(rule, kind);

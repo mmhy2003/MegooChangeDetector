@@ -2,7 +2,7 @@
 
 export type Problem = { code: string; title: string; advice: string; since: string | null; failures: number };
 
-export type RuleCode = "changes" | "contains" | "lacks" | "below" | "above" | "gone" | "added" | "word" | "picture" | "appears" | "replaced" | "looks";
+export type RuleCode = "changes" | "contains" | "lacks" | "below" | "above" | "gone" | "added" | "word" | "picture" | "appears" | "replaced" | "looks" | "becomes";
 
 /** The sign that a page writes before decimals. */
 export type Point = "." | ",";
@@ -29,15 +29,42 @@ export type Area = Rule & {
   exact: boolean; // picked, so it has to match one element
   box: Box | null; // drawn on the page. Then there's no selector
   may_disappear: boolean;
+  path: PathPart[] | null; // the way to a value in the answer of an API. Then there's no selector either
+  new_by: string | null; // for a list there: the name that tells whether an entry is new. "": anything in it
   picture_id: string | null; // what it's compared with, if it's about how it looks
   text: string | null;
   now: string | null; // its state in words, such as "Not there"
+};
+
+// From an API
+
+export type Method = "GET" | "POST";
+
+/** One step on the way to a value. As in backend/app/fetching/values.py. */
+export type PathPart = { name: string } | { at: number } | { by: string; is: string };
+
+/** Where something is in an answer: names in groups, and places in lists. */
+export type Place = (string | number)[];
+
+/** Numbers with all their digits, a text with a number in it, lists and groups. */
+export type Answer = string | boolean | null | { n: string } | { t: string; number: NonNullable<PageElement["number"]> } | { l: Answer[]; ids: string[] } | { g: [string, Answer][] };
+
+export type Fetched = {
+  id: string;
+  state: "working" | "ready" | "failed";
+  problem: Problem | null;
+  excerpt: string; // the start of what the API said, if it failed
+  is_page: boolean; // and that was a web page
+  answer: Answer;
 };
 
 export type Loading = "automatic" | "quick" | "browser";
 
 export type Watch = {
   id: string;
+  kind: "page" | "api";
+  request: { method: Method; body: string; headers: string[]; params: string[] } | null; // of an API. Its values are secret
+  can_be_opened: boolean; // in the user's own browser
   name: string;
   url: string;
   tags: string[];
@@ -89,6 +116,7 @@ export type Preview = {
   state: "working" | "ready" | "failed";
   problem: Problem | null;
   needs_login: boolean; // it was opened without a login, and seems to need one
+  is_data: boolean; // it's from an API, which can be watched without the browser
   title: string;
   picture_id: string | null;
   width: number;
@@ -151,7 +179,7 @@ export type Change = ChangeListed & {
   wish: string;
   feedback: "not_useful" | "should_have_told" | null;
   can_correct: boolean;
-  url: string;
+  url: string | null; // null: it can't be opened in the user's own browser
   texts: ChangedPart[];
   before_picture: ChangePicture | null;
   after_picture: ChangePicture | null;
