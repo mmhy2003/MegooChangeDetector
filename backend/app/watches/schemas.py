@@ -80,6 +80,7 @@ ByPlace = _exactly(TypedDict("ByPlace", {"at": Annotated[int, Field(ge=0, le=2_0
 ById = _exactly(TypedDict("ById", {"by": Key, "is": Key}))
 
 
+Path = Annotated[list[ByName | ByPlace | ById], Field(max_length=200)]
 ShowAs = Literal["text", "picture", "video", "sound"]
 
 
@@ -94,7 +95,7 @@ class AreaIn(BaseModel):
     point: Point | None = None  # how the page writes decimals
     box: list[int] | None = None  # x, y, width and height, if it was drawn on the page
     # Only for an API. The first is the way to the value, and [] everything
-    path: Annotated[list[ByName | ByPlace | ById], Field(max_length=200)] | None = None
+    path: Path | None = None
     new_by: Key | None = None
     show_as: ShowAs = "text"
 

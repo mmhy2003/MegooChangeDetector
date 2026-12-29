@@ -129,3 +129,14 @@ def for_screen(value: Value) -> Any:
             number = number_in(value) if re.search(r"\d", value[:LONGEST_NUMBER]) else None
             return {"t": value, "number": number} if number else value
     return value
+
+
+def from_screen(shown: Any) -> Value:
+    """The way back."""
+    if not isinstance(shown, dict):
+        return shown
+    if "g" in shown:
+        return {name: from_screen(value) for name, value in shown["g"]}
+    if "l" in shown:
+        return [from_screen(entry) for entry in shown["l"]]
+    return Num(shown["n"]) if "n" in shown else shown["t"]

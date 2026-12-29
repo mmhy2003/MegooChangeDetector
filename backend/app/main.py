@@ -21,7 +21,9 @@ from app.cloudflare import state as cloudflare
 from app.config import Settings, get_settings
 from app.db import Db
 from app.errors import AppError, add_error_handlers
+from app.fetching import playing
 from app.fetching import routes as fetches
+from app.fetching.client import Fetcher
 from app.logins import bridge
 from app.logins import routes as logins
 from app.pages import routes as previews
@@ -75,6 +77,8 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
     app.state.events = events.Events(settings.database_url)
     app.state.sessions = sessions
     app.state.bridge = bridge.Bridge()
+    app.state.fetcher = Fetcher(settings.fetcher_address)
+    app.state.places = playing.Places()
     app.state.throttle = Throttle(async_sessionmaker(throttle_engine), clock)
     add_error_handlers(app)
 
@@ -93,6 +97,7 @@ def create_app(settings: Settings | None = None, clock: Clock = real_clock.now) 
     api.include_router(pictures.router)
     api.include_router(previews.router)
     api.include_router(fetches.router)
+    api.include_router(playing.router)
     api.include_router(changes.router)
     api.include_router(events.router)
     api.include_router(alerts.router)
