@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Locator } from "@playwright/test";
 
 import { checkScreen, restyle, watchForErrors } from "./screens.ts";
+import { WatchedApi } from "./testsite.ts";
 import { ALL_SIZES, SHOWN, SIGNED_IN, type Shown } from "../sizes.ts";
 
 /** Every page.tsx of the frontend. scripts/test.sh compares this list with the files. */
@@ -21,8 +22,8 @@ const SCREENS: Record<string, (shown: Shown) => string[]> = {
   "(app)/settings/cloudflare/page.tsx": () => ["/settings/cloudflare"],
   "(app)/settings/general/page.tsx": () => ["/settings/general"],
   "(app)/settings/page.tsx": () => ["/settings"],
-  "(app)/watches/[id]/edit/page.tsx": ({ arabic, looks }) => [`/watches/${arabic}/edit`, `/watches/${looks}/edit`],
-  "(app)/watches/[id]/page.tsx": ({ long, arabic, looks }) => [`/watches/${long}`, `/watches/${arabic}`, `/watches/${looks}`],
+  "(app)/watches/[id]/edit/page.tsx": ({ arabic, looks, api }) => [`/watches/${arabic}/edit`, `/watches/${looks}/edit`, `/watches/${api}/edit`],
+  "(app)/watches/[id]/page.tsx": ({ long, arabic, looks, api }) => [`/watches/${long}`, `/watches/${arabic}`, `/watches/${looks}`, `/watches/${api}`],
   "(app)/watches/new/page.tsx": () => ["/watches/new"],
   "(app)/watches/page.tsx": () => ["/watches"],
   "(login-browser)/logins/[id]/sign-in/page.tsx": ({ login }) => [`/logins/${login}/sign-in`],
@@ -65,6 +66,49 @@ for (const [file, paths] of Object.entries(SCREENS)) {
       expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
     });
   }
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`asking an API and choosing in its answer, ${colorScheme}`, async ({ page }) => {
+    test.setTimeout(240_000);
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const LONG = "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft";
+    const deep = (level: number): object => (level ? { [`level ${level}`]: deep(level - 1) } : { [LONG]: `${LONG} ${LONG}` });
+    const api = new WatchedApi();
+    const orders = Array.from({ length: 60 }, (_, i) => ({ id: `${LONG}${i}`, state: "موعد تسليم الطلب", ...deep(6) }));
+    await api.answers({ json: { error: LONG }, status: 401 }, { json: { [LONG]: 12.5, orders } });
+    const errors = watchForErrors(page);
+    const atEverySize = async (what: string) => {
+      for (const [size, viewport] of Object.entries(ALL_SIZES)) {
+        await test.step(`${what} at ${size}`, async () => {
+          await page.setViewportSize(viewport);
+          await checkScreen(page, { largeText: viewport.width <= 390, strict: true });
+        });
+      }
+    };
+    await page.goto("/watches/new");
+    await page.getByRole("radio", { name: "API" }).check();
+    await page.getByLabel("Address").fill(`${api.url}?api_key=x`);
+    await page.getByRole("button", { name: "Fetch" }).click();
+    await expect(page.getByLabel("What the API said")).toBeVisible();
+    await page.getByLabel("Method").selectOption("POST");
+    await page.getByRole("button", { name: "Add header" }).click();
+    await page.getByRole("group", { name: "Headers" }).getByLabel("Name").fill(LONG.replace("ä", "ae"));
+    await atEverySize("the request");
+    await page.getByRole("group", { name: "Headers" }).getByLabel(/^Value/).fill("x");
+    await page.getByRole("button", { name: "Fetch" }).click();
+    const row = (name: string | RegExp) => page.getByRole("treeitem", { name });
+    await row(new RegExp(`^${LONG}, 12.5`)).click();
+    for (let level = 6; level > 0; level--) await row(`level ${level}, 1 value`).first().click();
+    await row(new RegExp(`^${LONG}, ${LONG}`)).click();
+    await atEverySize("choosing");
+    await page.getByRole("searchbox").fill("level");
+    await atEverySize("searching");
+    await page.getByRole("button", { name: "Done" }).click();
+    await page.getByLabel("Tell me when").first().selectOption("it falls below");
+    await atEverySize("the values");
+    expect(errors).toEqual([]);
+  });
 }
 
 test("titles say what's open", async ({ page }) => {

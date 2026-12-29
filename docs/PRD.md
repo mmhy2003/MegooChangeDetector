@@ -40,7 +40,7 @@ changedetection.io already offers AI rules and summaries, so having AI isn't the
 | Later | Not planned |
 |---|---|
 | Price and stock tracking with graphs | Teams, roles and sign-ups |
-| PDF and JSON/API monitoring | Billing, or hosting for other people |
+| PDF monitoring | Billing, or hosting for other people |
 | Typing and choosing from lists before a check | Solving every captcha |
 | Browser extension | A plugin system |
 | Importing from changedetection.io | Email, Slack, Discord and other alert channels |
@@ -156,6 +156,8 @@ Schedule, tags, alert channels and AI options sit in a closed "More options" sec
 - If a quick fetch stops finding an area or meets a Cloudflare challenge, the check is repeated in the browser **(proposed)**.
 
 **Getting the page ready.** A watch can have up to 20 steps that are done before its areas are read: tapping, scrolling to the end, and hiding a part. A tap is only done if it's certain that it's the same thing. A step that has to work and doesn't is the problem **Can't tap**, and never a change. A tap that the user was asked about is done at most once in a check.
+
+**Watching an API** (since December 2026). A watch is either a web page or an API that answers with JSON. An API is asked without the browser, by a container of its own, with GET or POST and with fixed headers and address parameters. The user ticks values in the answer, and an entry of a list is found by its id. An error, also one with status 200, and an answer of another shape are problems and never changes. Details are in the [design](superpowers/specs/2026-12-29-api-watches-design.md).
 
 **Comparing pictures** (since milestone 11). "It's a different picture" compares the image itself, whatever its address, size or quality. "It looks different" compares what can be seen there. The app takes a new picture only as the starting point when it tells about a change, so small steps add up. A difference is believed when it's still there a few seconds later, and also when the page is loaded once more. If something covers the area, if it keeps moving, or if its picture doesn't load, that's a problem and never a change.
 
@@ -332,12 +334,14 @@ Yellow works like a highlighter: it marks what changed. The one exception is the
 
 ## 6. Security
 
-- Passwords, sessions, model keys and the Telegram token are encrypted in the database. The key is in the server's `.env` file, not in the database.
+- Passwords, sessions, model keys, the headers and parameters for APIs and the Telegram token are encrypted in the database. The key is in the server's `.env` file, not in the database.
 - A saved password can be replaced or deleted, but never viewed.
 - Passwords, cookies and tokens never appear in logs, error messages or API responses. Screenshots are never taken while signing in.
-- The browser and FlareSolverr run on a network that can't reach the database. Checks can't open the app's own internal services, including through a redirect. Pages on the user's home network are allowed **(proposed)**.
+- The browser, FlareSolverr and the fetcher run on networks that can't reach the database. The fetcher also refuses the app's own addresses, for installations where all containers share one network.
+- What was entered for one API is never sent to another site, also not through a redirect.
+- Checks can't open the app's own internal services, including through a redirect. Pages on the user's home network are allowed **(proposed)**.
 - Only Caddy is reachable from outside.
-- Backups contain encrypted data but not the key. `make backup` reminds the user to store the key separately. Without it, logins, model keys and the Telegram token must be entered again.
+- Backups contain encrypted data but not the key. `make backup` reminds the user to store the key separately. Without it, logins, model keys, the keys of APIs and the Telegram token must be entered again.
 - A restore that fails changes nothing. Before it starts, what's there is backed up. Afterwards everybody has to sign in again, or a device that was signed out after the backup would be back **(proposed)**.
 
 The user is responsible for respecting the terms of the sites they watch. The setup screen says so once **(proposed)**.
@@ -366,6 +370,7 @@ checker (same code as api) ─┬─→ db
                             ├─→ browser (Chromium through Playwright)
                             ├─→ flaresolverr
                             ├─→ ai (LiteLLM) ──→ AI models
+                            ├─→ fetcher ───────→ APIs
                             └─→ Telegram, push services
 ```
 
@@ -376,6 +381,7 @@ checker (same code as api) ─┬─→ db
 | `api` | FastAPI: accounts, data, live updates. Passes the login browser's pictures and touches on |
 | `checker` | Schedule, checks, alerts, login browser. Decides what AI is asked |
 | `ai` | Asks AI models, for the checker only |
+| `fetcher` | Asks APIs, for the checker only |
 | `browser` | Chromium for checks and the login browser |
 | `flaresolverr` | Cloudflare challenges, if it's turned on |
 | `db` | PostgreSQL, with Alembic migrations |

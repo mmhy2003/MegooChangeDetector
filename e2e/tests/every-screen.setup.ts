@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
 import { reset, setupCode } from "./database.ts";
-import { check, WatchedPage } from "./testsite.ts";
+import { check, WatchedApi, WatchedPage } from "./testsite.ts";
 import { SHOWN, SIGNED_IN, type Shown } from "../sizes.ts";
 
 const LONG = "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft";
@@ -37,16 +37,28 @@ test("fill the app", async ({ page }) => {
   await check(page, long);
   for (let n = 0; n < 4; n++) await post(`/api/watches/${await watch(`Order ${n}`)}/pause`, {});
   const pictures = new WatchedPage();
-  const shop = (colour: string) => `<body style="margin:0"><div id="wide" style="width:900px;height:200px;background:${colour}">Sale</div><div id="tall" style="width:200px;height:2500px;background:${colour}"></div>`;
-  await pictures.shows(shop("#def"));
+  const banner = (colour: string) => `<body style="margin:0"><div id="wide" style="width:900px;height:200px;background:${colour}">Sale</div><div id="tall" style="width:200px;height:2500px;background:${colour}"></div>`;
+  await pictures.shows(banner("#def"));
   const part = (name: string, selector: string) => ({ name, selector, exact: true, rule: "looks", wanted: "clearly" });
   const looks = (await post("/api/watches", { url: pictures.url, name: "Banner", areas: [part(LONG, "#wide"), part(ARABIC, "#tall")] })).id;
   await expect.poll(async () => (await (await request.get(`/api/watches/${looks}`)).json()).last_checked_at, { timeout: 60_000 }).not.toBeNull();
-  await pictures.shows(shop("#d00"));
+  await pictures.shows(banner("#d00"));
   await check(page, looks);
   const lookDifferent = (await (await request.get(`/api/changes?watch=${looks}`)).json()).changes[0].id;
+  const shop = { [LONG]: ARABIC, orders: [{ id: LONG, state: ARABIC }] };
+  const values = [
+    { name: LONG, selector: null, path: [{ name: LONG }] },
+    { name: ARABIC, selector: null, path: [{ name: "orders" }, { by: "id", is: LONG }, { name: "state" }] },
+  ];
+  const source = new WatchedApi();
+  await source.answers({ json: shop });
+  const asked = { method: "POST", body: LONG, headers: [{ name: LONG.replace("ä", "ae"), value: "x" }], params: [{ name: "key", value: "x" }] };
+  const api = (await post("/api/watches", { kind: "api", url: source.url, name: LONG, areas: values, request: asked })).id;
+  await expect.poll(async () => (await (await request.get(`/api/watches/${api}`)).json()).last_checked_at, { timeout: 60_000 }).not.toBeNull();
+  await source.answers({ json: { orders: [] } });
+  await check(page, api);
   const { changes } = await (await request.get("/api/changes")).json();
   const ai = { provider: "other", model: LONG.slice(0, 40), address: `http://testsite:8000/${"ai".repeat(20)}`, key: "x", understood: true };
   await post("/api/ai/models", ai);
-  writeFileSync(SHOWN, JSON.stringify({ long, arabic, change: changes.find((change: { id: string }) => change.id !== lookDifferent).id, login: login.id, looks, lookDifferent } satisfies Shown));
+  writeFileSync(SHOWN, JSON.stringify({ long, arabic, change: changes.find((change: { id: string }) => change.id !== lookDifferent).id, login: login.id, looks, lookDifferent, api } satisfies Shown));
 });
