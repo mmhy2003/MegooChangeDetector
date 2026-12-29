@@ -3,12 +3,14 @@ import { useId, type ReactNode } from "react";
 import { Field } from "@/components/form";
 import { Check } from "@/components/more-options";
 import { Wanted } from "@/components/chooser/rule-choice";
+import { Picture, PictureNow } from "@/components/fetching/media-now";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { SELECT } from "@/components/ui/select";
-import { at, isList, kindOf, nameFor, placeOf, rulesFor, sentenceFor, shortly, waysTo, wordsOf, type ValueKind } from "@/lib/answer";
+import { at, isList, kindOf, nameFor, placeOf, rulesFor, sentenceFor, shortly, waysTo, wordsIn, wordsOf, type ValueKind } from "@/lib/answer";
+import { fileName, hasEnding, isAddress, rulesForMedia } from "@/lib/media";
 import { needs, withRule } from "@/lib/rules";
-import type { Answer, PathPart, Rule } from "@/lib/types";
+import type { Answer, PathPart, Rule, ShowAs } from "@/lib/types";
 
 /** A value that is watched, as the form keeps it. */
 export type EditedValue = Rule & {
@@ -18,9 +20,13 @@ export type EditedValue = Rule & {
   path: PathPart[];
   new_by: string | null;
   text: string | null;
+  show_as: ShowAs;
+  address: string | null;
+  picture_id: string | null;
   may_disappear: boolean;
 };
 
+const TYPES: Record<ShowAs, string> = { text: "Text", picture: "Picture", video: "Video", sound: "Sound" };
 const WITH_ENTRIES = ["added", "word"];
 
 /** What it is, if the answer hasn't been fetched. */
@@ -35,19 +41,24 @@ const idOf = ({ rule, wanted }: Rule) => (rule === "becomes" ? `${rule} ${wanted
 type Props = {
   form: string; // the id of the form it belongs to, which is further down on the page
   answer?: Answer;
+  lookId?: string; // of this answer
   value: EditedValue;
   onChange: (changed: Partial<EditedValue>) => void;
   onRemove: () => void;
 };
 
-export function ValueItem({ form, answer, value, onChange, onRemove }: Props) {
+export function ValueItem({ form, answer, lookId, value, onChange, onRemove }: Props) {
   const id = useId();
   const place = answer === undefined ? null : placeOf(answer, value.path);
   const now = answer !== undefined && place ? at(answer, place) : undefined;
   const kind = now === undefined ? guess(value) : kindOf(now);
-  const usual = rulesFor(kind);
+  const { show_as: type } = value;
+  const isMedia = type !== "text";
+  const usual = isMedia ? rulesForMedia(type) : rulesFor(kind);
   const choices = usual.some((rule) => idOf(rule) === idOf(value)) ? usual : [...usual, value];
   const ways = answer !== undefined && place ? waysTo(answer, place, value.path) : [];
+  const text = now === undefined ? (value.address ?? value.text ?? "") : wordsIn(now);
+  const typeId = `${id}-type`;
   const hasEntries = WITH_ENTRIES.includes(value.rule);
 
   function changePath(step: number, way: PathPart) {
@@ -59,9 +70,35 @@ export function ValueItem({ form, answer, value, onChange, onRemove }: Props) {
   return (
     <li className="grid min-w-0 gap-3 rounded-lg border bg-card p-3">
       <Field form={form} label="Name" value={value.name} onChange={(event) => onChange({ name: event.target.value })} maxLength={100} required />
-      <p className="line-clamp-3 text-sm wrap-anywhere text-muted-foreground" dir="auto">
-        {answer !== undefined && !place ? "Not in this answer" : `Now: ${now === undefined ? value.text || "Empty now" : shortly(now)}`}
-      </p>
+      {(isMedia || isAddress(text)) && (
+        <div className="grid gap-1.5">
+          <Label htmlFor={typeId}>Show as</Label>
+          <select
+            id={typeId}
+            className={SELECT}
+            value={type}
+            onChange={(event) => {
+              const show_as = event.target.value as ShowAs;
+              onChange({ show_as, ...(show_as === "text" ? rulesFor(kind) : rulesForMedia(show_as))[0], point: value.point });
+            }}
+          >
+            {Object.entries(TYPES).map(([type, words]) => (
+              <option key={type} value={type}>
+                {words}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {answer !== undefined && !place ? (
+        <p className="text-sm text-muted-foreground">Not in this answer</p>
+      ) : type === "picture" ? (
+        <PictureOf value={value} lookId={lookId} />
+      ) : (
+        <p className="line-clamp-3 text-sm wrap-anywhere text-muted-foreground" dir="auto">
+          Now: {isMedia && isAddress(text) ? fileName(text) : now === undefined ? value.text || "Empty now" : shortly(now)}
+        </p>
+      )}
       {ways.map(({ step, list, ways }) => (
         <Radios
           key={step}
@@ -99,6 +136,9 @@ export function ValueItem({ form, answer, value, onChange, onRemove }: Props) {
           </div>
         )}
       </div>
+      {value.rule === "other_file" && isAddress(text) && !hasEnding(text) && (
+        <p className="text-sm text-muted-foreground">If this address is new each time, you&apos;ll hear about it at every check. Then choose “it disappears or comes back”.</p>
+      )}
       {hasEntries && now !== undefined && isList(now) && now.l.length > 0 && (
         <Radios
           title="An entry is new when"
@@ -115,6 +155,13 @@ export function ValueItem({ form, answer, value, onChange, onRemove }: Props) {
       </div>
     </li>
   );
+}
+
+/** The kept one, or if there's none yet, what's at its address. */
+function PictureOf({ value, lookId }: { value: EditedValue; lookId?: string }) {
+  if (lookId !== undefined) return <PictureNow src={`/api/fetches/${lookId}/picture?path=${encodeURIComponent(JSON.stringify(value.path))}`} name={value.name} />;
+  if (value.picture_id) return <Picture src={`/api/pictures/${value.picture_id}`} alt={`${value.name}, as it was last`} />;
+  return value.id ? <PictureNow src={`/api/areas/${value.id}/picture`} name={value.name} /> : null;
 }
 
 function Radios({ title, choices, value, onChange }: { title: string; choices: { id: string; words: ReactNode }[]; value: string; onChange: (id: string) => void }) {

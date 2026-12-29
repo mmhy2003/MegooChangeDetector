@@ -2,7 +2,7 @@
 
 export type Problem = { code: string; title: string; advice: string; since: string | null; failures: number };
 
-export type RuleCode = "changes" | "contains" | "lacks" | "below" | "above" | "gone" | "added" | "word" | "picture" | "appears" | "replaced" | "looks" | "becomes";
+export type RuleCode = "changes" | "contains" | "lacks" | "below" | "above" | "gone" | "added" | "word" | "picture" | "appears" | "replaced" | "looks" | "becomes" | "other_file";
 
 /** The sign that a page writes before decimals. */
 export type Point = "." | ",";
@@ -31,12 +31,17 @@ export type Area = Rule & {
   may_disappear: boolean;
   path: PathPart[] | null; // the way to a value in the answer of an API. Then there's no selector either
   new_by: string | null; // for a list there: the name that tells whether an entry is new. "": anything in it
+  show_as: ShowAs; // other than "text" only for an API
+  address: string | null; // of a picture, a video or a sound, from the last check. null: there's none
   picture_id: string | null; // what it's compared with, if it's about how it looks
   text: string | null;
   now: string | null; // its state in words, such as "Not there"
 };
 
 // From an API
+
+/** What a value is. All but a text are at an address. */
+export type ShowAs = "text" | "picture" | "video" | "sound";
 
 export type Method = "GET" | "POST";
 

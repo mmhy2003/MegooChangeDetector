@@ -13,11 +13,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { WishField } from "@/components/wish-field";
-import { at, isList, keyOf, kindOf, nameFor, pathTo, placeOf, rulesFor, shortly } from "@/lib/answer";
+import { at, isList, keyOf, kindOf, nameFor, pathTo, placeOf, rulesFor, wordsIn } from "@/lib/answer";
 import { api } from "@/lib/api";
+import { isAddress, nameIn, rulesForMedia, suggest } from "@/lib/media";
 import { isUnencrypted, newPair, requestFrom, sameSite, secretParams, toSend } from "@/lib/request";
 import { pointOf } from "@/lib/rules";
-import type { AiModel, Answer, Area, PageElement, Place, Watch } from "@/lib/types";
+import type { AiModel, Answer, Area, PageElement, Place, ShowAs, Watch } from "@/lib/types";
 
 const newKey = () => crypto.getRandomValues(new Uint32Array(2)).join("-");
 // What the request options may solve.
@@ -31,7 +32,9 @@ function chosenAt(answer: Answer, place: Place) {
     path: pathTo(answer, place),
     new_by: isList(value) && value.l.length > 0 ? (value.ids[0] ?? "") : null,
     point: isText ? pointOf({ number: value.number, text: value.t } as PageElement) : null,
-    text: shortly(value),
+    text: wordsIn(value) || null,
+    address: null,
+    picture_id: null,
   };
 }
 
@@ -74,7 +77,7 @@ export function ApiForm({ models, watch, firstUrl = "", onUrl, fetches = false, 
       name,
       request: toSend(request),
       look_id: fetched?.id ?? null,
-      areas: values.map(({ id, name, path, new_by, may_disappear, rule, wanted, point }) => ({ id, name, selector: null, path, new_by, may_disappear, rule, wanted, point })),
+      areas: values.map(({ id, name, path, new_by, show_as, may_disappear, rule, wanted, point }) => ({ id, name, selector: null, path, new_by, show_as, may_disappear, rule, wanted, point })),
       ...optionsFrom(fields, form),
       wish,
       ai_off: ai === "off",
@@ -108,13 +111,15 @@ export function ApiForm({ models, watch, firstUrl = "", onUrl, fetches = false, 
     const answer = fetched!.answer;
     setUnsaved(true);
     const found = chosenAt(answer, place);
-    const rules = rulesFor(kindOf(at(answer, place)));
+    const text = wordsIn(at(answer, place));
+    const rulesOf = (type: ShowAs) => (type === "text" ? rulesFor(kindOf(at(answer, place))) : rulesForMedia(type));
     if (again) {
       setValues((values) =>
         values.map((value) => {
           if (value.id !== again) return value;
-          const fits = rules.some(({ rule }) => rule === value.rule);
-          return { ...value, ...found, ...(!fits && rules[0]) };
+          const show_as = isAddress(text) ? value.show_as : "text";
+          const fits = rulesOf(show_as).some(({ rule }) => rule === value.rule);
+          return { ...value, ...found, show_as, ...(!fits && rulesOf(show_as)[0]) };
         }),
       );
       setAgain(undefined);
@@ -126,7 +131,8 @@ export function ApiForm({ models, watch, firstUrl = "", onUrl, fetches = false, 
         return other !== null && keyOf(other) === keyOf(place);
       };
       if (values.some(isSame)) return values.filter((value) => !isSame(value));
-      return [...values, { ...rules[0], ...found, key: newKey(), name: nameFor(found.path), may_disappear: false }];
+      const show_as = suggest(text, nameIn(found.path));
+      return [...values, { ...rulesOf(show_as)[0], ...found, show_as, key: newKey(), name: nameFor(found.path), may_disappear: false }];
     });
   }
 
@@ -213,6 +219,7 @@ export function ApiForm({ models, watch, firstUrl = "", onUrl, fetches = false, 
                   key={value.key}
                   form={formId}
                   answer={fetched?.answer}
+                  lookId={fetched?.id}
                   value={value}
                   onChange={(changed) => change(value.key, changed)}
                   onRemove={() => {

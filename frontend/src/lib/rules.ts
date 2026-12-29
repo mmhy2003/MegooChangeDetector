@@ -43,6 +43,7 @@ const WORDS: Record<RuleCode, string> = {
   replaced: "it's a different picture",
   looks: "it looks different",
   becomes: "it becomes",
+  other_file: "it's another file",
 };
 
 export const LEVELS: Record<Level, string> = { little: "A little", clearly: "Clearly", very: "Very" };

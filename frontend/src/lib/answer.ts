@@ -16,7 +16,7 @@ export const isList = (value: Answer): value is List => typeof value === "object
 export const isGroup = (value: Answer): value is Group => typeof value === "object" && value !== null && "g" in value;
 
 /** What a single value says. Lists and groups say nothing by themselves. */
-function wordsIn(value: Answer): string {
+export function wordsIn(value: Answer): string {
   if (typeof value === "string") return value;
   if (typeof value === "boolean") return String(value);
   if (value === null || isList(value) || isGroup(value)) return "";
